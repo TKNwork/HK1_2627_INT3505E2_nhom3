@@ -35,6 +35,10 @@ Swagger qua Gateway hiển thị các thao tác Core đã triển khai. Đăng n
 
 Các thành viên xem [điểm bắt đầu, phụ thuộc và tiêu chí nghiệm thu](docs/05-trien-khai-song-song.md) trước khi mở nhánh riêng.
 
+## Skill Codex dùng chung
+
+Mở repo hoặc thư mục `BTL nhom 3` trong Codex. Với issue đã chốt, dùng `Dùng $smartschedule-dev để thực hiện issue #23.` Khi cần rà soát, dùng `Dùng $smartschedule-dev để review diff theo checklist của issue #23.` Thay số issue theo phần việc được giao. [Skill SmartSchedule](../.agents/skills/smartschedule-dev/SKILL.md)
+
 ## Tài liệu dự án
 
 - [Project brief](docs/01-project-brief.md) mô tả bài toán, người dùng, bên sử dụng API, các use case và phạm vi MVP.
