@@ -284,7 +284,7 @@ paths:
       tags:
       - Quản trị
       summary: Xem danh sách tài khoản
-      description: Chỉ vai trò admin. Thứ tự cố định theo thời điểm tạo giảm dần rồi ID tăng dần.
+      description: Chỉ vai trò admin. Danh sách chỉ gồm tài khoản chưa bị xóa. Thứ tự cố định theo thời điểm tạo giảm dần rồi ID tăng dần.
       parameters:
       - name: status
         in: query
@@ -365,7 +365,7 @@ paths:
       - Quản trị
       summary: Khóa hoặc mở khóa tài khoản
       description: Chỉ vai trò admin. Khi khóa tài khoản, Core thu hồi các phiên và từ chối token của
-        các phiên đã thu hồi.
+        các phiên đã thu hồi. Tài khoản đã xóa trả 404.
       parameters:
       - name: userId
         in: path
@@ -442,6 +442,95 @@ paths:
                 code: INTERNAL_ERROR
                 message: Core Service gặp lỗi khi xử lý yêu cầu.
                 requestId: req-01HZX9
+    get:
+      operationId: getAdminUser
+      tags:
+      - Quản trị
+      summary: Xem chi tiết tài khoản
+      description: Chỉ vai trò admin. Trả thông tin theo schema User của tài khoản chưa bị xóa.
+      parameters: &adminUserIdParameters
+      - name: userId
+        in: path
+        required: true
+        description: ID tài khoản.
+        schema: *id008
+      responses:
+        '200':
+          description: Thông tin chi tiết tài khoản.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401': &adminUserUnauthenticated
+          description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: UNAUTHENTICATED
+                message: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+                requestId: req-01HZX9
+        '403': &adminUserForbidden
+          description: Chỉ Admin có quyền thực hiện thao tác.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: Chỉ Admin có quyền thực hiện thao tác.
+                requestId: req-01HZX9
+        '404': &adminUserNotFound
+          description: Tài khoản không tồn tại hoặc đã xóa.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: Không tìm thấy tài khoản.
+                requestId: req-01HZX9
+        '422': &adminUserValidationError
+          description: userId không đúng định dạng UUID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: VALIDATION_ERROR
+                message: userId không đúng định dạng UUID.
+                requestId: req-01HZX9
+        '500': &adminUserInternalError
+          description: Core Service gặp lỗi khi xử lý yêu cầu.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INTERNAL_ERROR
+                message: Core Service gặp lỗi khi xử lý yêu cầu.
+                requestId: req-01HZX9
+    delete:
+      operationId: deleteAdminUser
+      tags:
+      - Quản trị
+      summary: Xóa tài khoản
+      description: >-
+        Chỉ vai trò admin. Core thu hồi toàn bộ phiên và từ chối đăng nhập hoặc sử dụng token của tài khoản đã xóa.
+        Phòng và lịch sử tin nhắn được giữ lại. Các tham chiếu còn lại hiển thị tên **Người dùng ứng dụng**.
+        Thành viên còn lại tiếp tục gửi, đọc và trả lời tin nhắn theo quyền hiện có.
+        Nếu tài khoản bị xóa là chủ phòng, phòng tiếp tục hoạt động với chủ phòng đã ngừng hoạt động.
+        Core không tự chuyển quyền chủ phòng. Các thao tác dành riêng cho chủ phòng không khả dụng trong phòng đó.
+      parameters: *adminUserIdParameters
+      responses:
+        '204':
+          description: Đã xóa tài khoản. Body rỗng.
+        '401': *adminUserUnauthenticated
+        '403': *adminUserForbidden
+        '404': *adminUserNotFound
+        '422': *adminUserValidationError
+        '500': *adminUserInternalError
   /groups:
     post:
       operationId: createGroup
@@ -789,7 +878,10 @@ paths:
       tags:
       - Phòng chat
       summary: Chủ phòng thêm thành viên bằng ID
-      description: Người gọi phải có vai trò owner trong phòng. Core tạo duy nhất một Membership cho mỗi cặp groupId và userId với role member. Thành viên được thêm có thể vào phòng mà không cần mã mời.
+      description: >-
+        Người gọi phải có vai trò owner trong phòng. Tài khoản đích phải tồn tại, chưa bị xóa và chưa thuộc phòng.
+        Core tạo duy nhất một Membership cho mỗi cặp groupId và userId với role member.
+        Thành viên được thêm có thể vào phòng mà không cần mã mời.
       security:
       - bearerAuth: []
       parameters:
@@ -845,7 +937,7 @@ paths:
                 message: Chỉ chủ phòng có quyền thêm thành viên.
                 requestId: req-01HZX9
         '404':
-          description: Không tìm thấy phòng hoặc tài khoản đích.
+          description: Không tìm thấy phòng, hoặc tài khoản đích không tồn tại hay đã bị xóa.
           content:
             application/json:
               schema:
@@ -1561,7 +1653,10 @@ components:
         userId: *id008
         role: *id011
         joinedAt: *id010
-        displayName: *id004
+        displayName:
+          type: string
+          minLength: 1
+          description: Dùng tên Người dùng ứng dụng nếu bản ghi thành viên tham chiếu tài khoản đã xóa.
       additionalProperties: false
     Message:
       type: object
@@ -1586,6 +1681,12 @@ components:
           anyOf:
           - *id008
           - type: 'null'
+          description: ID tác giả được giữ lại trong lịch sử chat khi tài khoản bị xóa.
+        senderDisplayName:
+          type: string
+          minLength: 1
+          description: Core trả tên Người dùng ứng dụng cho tin nhắn do tài khoản đã xóa gửi.
+          example: Người dùng ứng dụng
         text: *id004
         replyToId:
           anyOf:

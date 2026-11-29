@@ -2,7 +2,7 @@
 
 Đặc tả các API HTTP của **Core Service** cho Design Review tuần 12. Web React gọi API qua Gateway. Phiên bản hiện tại dùng tiền tố `/api/v1`.
 
-OpenAPI tham chiếu tại [docs/api/openapi.yaml](api/openapi.yaml). Bản đặc tả có **19 thao tác**, gồm **17 thao tác trong phạm vi MVP** và **2 thao tác Admin ngoài MVP** theo project brief. Tài liệu dùng tên trường JSON trong OpenAPI, ví dụ `text`, `sentAt`, `startsAt` và `leadMinutes`.
+OpenAPI tham chiếu tại [docs/api/openapi.yaml](api/openapi.yaml). Bản đặc tả có **21 thao tác**, gồm **17 thao tác trong phạm vi MVP** và **4 thao tác Admin ngoài MVP** theo project brief. Tài liệu dùng tên trường JSON trong OpenAPI, ví dụ `text`, `sentAt`, `startsAt` và `leadMinutes`.
 
 ## Quy ước đọc hợp đồng
 
@@ -27,7 +27,13 @@ OpenAPI tham chiếu tại [docs/api/openapi.yaml](api/openapi.yaml). Bản đ�
 | Chức năng | Method và URL path | Parameters | Request body | Phản hồi thành công | Mã lỗi HTTP |
 |---|---|---|---|---|---|
 | Xem danh sách tài khoản | `GET /api/v1/admin/users` | `status`? (query), `cursor`? (query), `limit`? (query) | — | `200` · `UserPage` | `400`, `401`, `403`, `500` |
+| Xem chi tiết tài khoản | `GET /api/v1/admin/users/{userId}` | `userId` (path) | — | `200` · `User` | `401`, `403`, `404`, `422`, `500` |
 | Khóa hoặc mở khóa tài khoản | `PATCH /api/v1/admin/users/{userId}` | `userId` (path) | `{status: active / locked}` | `200` · `User` | `401`, `403`, `404`, `422`, `500` |
+| Xóa tài khoản | `DELETE /api/v1/admin/users/{userId}` | `userId` (path) | — | `204` · body rỗng | `401`, `403`, `404`, `422`, `500` |
+
+Các API quản trị yêu cầu access token còn hiệu lực và vai trò `admin`. API chi tiết trả các trường trong schema `User`. Với API chi tiết và xóa, `userId` sai định dạng UUID trả `422`. Tài khoản không tồn tại hoặc đã xóa trả `404` khi xem chi tiết, đổi trạng thái hoặc xóa, và được loại khỏi danh sách tài khoản Admin.
+
+Khi xóa thành công, Core thu hồi toàn bộ phiên và từ chối đăng nhập hoặc sử dụng token của tài khoản đã xóa. Phòng và lịch sử tin nhắn được giữ lại. Tên hiển thị của tài khoản ở các tham chiếu còn lại là **Người dùng ứng dụng**. Thành viên còn lại tiếp tục gửi, đọc và trả lời tin nhắn theo quyền hiện có. Nếu tài khoản bị xóa là chủ phòng, phòng tiếp tục hoạt động với chủ phòng đã ngừng hoạt động. Core không tự chuyển quyền chủ phòng. Các thao tác dành riêng cho chủ phòng không khả dụng trong phòng đó.
 
 ## Phòng chat
 
@@ -48,7 +54,7 @@ OpenAPI tham chiếu tại [docs/api/openapi.yaml](api/openapi.yaml). Bản đ�
 2. Core xác thực người gọi bằng access token, kiểm tra vai trò `owner` trong phòng và tra tài khoản đích theo `userId`.
 3. Core tạo một `Membership` cho cặp `(groupId, userId)` với `role: member` và trả `201 Created`. Người được thêm có thể mở phòng ngay mà không cần nhập mã mời.
 
-Nếu người gọi thiếu quyền chủ phòng, Core trả `403`. Nếu phòng hoặc tài khoản đích không tồn tại, Core trả `404`. Nếu người đó đã thuộc phòng, kể cả khi hai yêu cầu thêm đến đồng thời, Core giữ một membership duy nhất và trả `409` cho yêu cầu trùng. Body thiếu `userId` hoặc chứa `userId` sai định dạng UUID nhận `422`. Các lỗi dùng schema `Error` chung.
+Nếu người gọi thiếu quyền chủ phòng, Core trả `403`. Nếu phòng hoặc tài khoản đích không tồn tại, hoặc tài khoản đích đã bị xóa, Core trả `404`. Nếu người đó đã thuộc phòng, kể cả khi hai yêu cầu thêm đến đồng thời, Core giữ một membership duy nhất và trả `409` cho yêu cầu trùng. Body thiếu `userId` hoặc chứa `userId` sai định dạng UUID nhận `422`. Các lỗi dùng schema `Error` chung.
 
 ## Phân tích AI
 
@@ -84,7 +90,7 @@ Nếu người gọi thiếu quyền chủ phòng, Core trả `403`. Nếu phòn
 | `Session` | `{accessToken: string tối thiểu 1 ký tự, tokenType: Bearer, expiresIn: integer ≥ 1, user: User}` |
 | `Group` | `{id: uuid, name: string tối thiểu 1 ký tự, myRole: owner / member, inviteCode?: string tối thiểu 1 ký tự}` |
 | `Membership` | `{id: uuid, groupId: uuid, userId: uuid, role: owner / member, joinedAt: date-time, displayName?: string tối thiểu 1 ký tự}` |
-| `Message` | `{id: uuid, groupId: uuid, senderType: user / ai, senderId: uuid hoặc null, text: string tối thiểu 1 ký tự, replyToId: uuid hoặc null, seq: integer ≥ 1, sentAt: date-time}` |
+| `Message` | `{id: uuid, groupId: uuid, senderType: user / ai, senderId: uuid hoặc null, senderDisplayName?: string tối thiểu 1 ký tự, text: string tối thiểu 1 ký tự, replyToId: uuid hoặc null, seq: integer ≥ 1, sentAt: date-time}` |
 | `AnalysisAccepted` | `{id: uuid, status: queued / processing / completed / failed}` |
 | `AnalysisRun` | `{id: uuid, status: queued / processing / completed / failed, outcome: scheduled / needs_clarification / no_action hoặc null, evidenceMessageIds: uuid[], reminderId: uuid hoặc null, question: string hoặc null, errorCode: string hoặc null}` |
 | `Reminder` | `{id: uuid, groupId: uuid, title: string tối thiểu 1 ký tự, startsAt: date-time, timezone: string tối thiểu 1 ký tự, location: string hoặc null, leadMinutes: integer ≥ 0, status: active / cancelled, version: integer ≥ 1}` |
@@ -96,6 +102,8 @@ Nếu người gọi thiếu quyền chủ phòng, Core trả `403`. Nếu phòn
 | `ReminderPage` | `{items: Reminder[], nextCursor: string tối thiểu 1 ký tự hoặc null}` |
 
 Trong `Group`, `inviteCode` chỉ xuất hiện với chủ phòng. API danh sách thành viên trả thêm `displayName` trong mỗi `Membership`.
+
+Với tin nhắn do tài khoản đã xóa gửi, Core giữ `senderId` và trả `senderDisplayName` bằng **Người dùng ứng dụng**. Nếu danh sách thành viên còn hiển thị bản ghi của tài khoản đã xóa, `Membership.displayName` dùng cùng giá trị.
 
 `POST /api/v1/groups/{groupId}/analysis-runs` trả `202` khi tiếp nhận xử lý. Frontend dùng `Location` để lấy kết quả. Khi xử lý xong, `scheduled` đi kèm `reminderId`, `needs_clarification` đi kèm `question`, còn `no_action` nghĩa là hội thoại không dẫn đến lịch nhắc. Lần phân tích có trạng thái `failed` vẫn đọc được bằng `GET` với `200`. Frontend đọc `errorCode` để biết lỗi xử lý của lần phân tích.
 
@@ -121,7 +129,7 @@ Ví dụ User đã đăng nhập nhưng chưa tham gia phòng nhận HTTP `403` 
 | `404` | `NOT_FOUND` | Tài nguyên hoặc mã mời không tồn tại trong phạm vi yêu cầu. |
 | `409` | `CONFLICT` | Email trùng, đã tham gia phòng hoặc trùng khóa idempotency với payload khác. |
 | `412` | `VERSION_MISMATCH` | Phiên bản trong `If-Match` không khớp phiên bản lịch hiện tại. |
-| `422` | `VALIDATION_ERROR` | Body sai cấu trúc, thiếu khóa idempotency hoặc tin tham chiếu không hợp lệ. |
+| `422` | `VALIDATION_ERROR` | Body sai cấu trúc, UUID không hợp lệ ở API quy định kiểm tra tham số path, thiếu khóa idempotency hoặc tin tham chiếu không hợp lệ. |
 | `428` | `PRECONDITION_REQUIRED` | Thiếu `If-Match` khi sửa hoặc hủy lịch. |
 | `500` | `INTERNAL_ERROR` | Core gặp lỗi nội bộ khi xử lý request. |
 
