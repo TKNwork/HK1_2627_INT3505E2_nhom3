@@ -1,6 +1,39 @@
-# SmartSchedule · SOA Design Review tuần 12
+# SmartSchedule
 
 SmartSchedule được thiết kế để chuyển cuộc trao đổi trong phòng chat thành lịch nhắc chung. Khi thành viên gọi `@AI`, hệ thống phân tích các đề xuất, thay đổi và lời chốt. Core tạo lịch nhắc khi đủ thông tin hoặc trả về câu hỏi làm rõ. Theo thiết kế, Notification Service gửi thông báo qua Telegram cho các thành viên đã liên kết bot.
+
+## Chạy nền tảng tuần 13
+
+Cần Docker Desktop với Docker Compose v2 trở lên và Python 3.12 để chạy bộ kiểm tra từ máy host. Từ bản clone mới, chạy trong PowerShell:
+
+```powershell
+Set-Location 'BTL nhom 3'
+Copy-Item .env.example .env
+$secret = python -c "import secrets; print(secrets.token_hex(32))"
+(Get-Content -Raw .env).Replace('CORE_JWT_SECRET=', "CORE_JWT_SECRET=$secret") | Set-Content -Encoding ascii .env
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose exec -T core python -m app.seed
+python tests/smoke_core.py
+```
+
+Chỉ sao chép `.env.example` khi thiết lập lần đầu. Khoá JWT nên giữ ổn định giữa các lần chạy để phiên hiện tại còn hiệu lực. Compose tự chạy [migration Core](services/core/migrations/) trước khi mở API. Để chạy lại migration, dùng `docker compose exec -T core python -m app.migrate`. Seed có thể chạy nhiều lần và in ID để dùng trong API thêm thành viên. Ba email mẫu là `owner@smartschedule.example.com`, `member@smartschedule.example.com` và `outsider@smartschedule.example.com`. Mật khẩu demo mặc định là `SmartSchedule-demo-13`. Khi đổi mật khẩu trong `.env` trước lần seed đầu, đặt cùng giá trị vào `$env:DEMO_PASSWORD` để bộ test sử dụng. Seed giữ nguyên tài khoản đã có.
+
+| Thành phần | Địa chỉ từ máy host | Địa chỉ nội bộ |
+|---|---|---|
+| Web React | [127.0.0.1:5173](http://127.0.0.1:5173/) | `web:5173` |
+| API Gateway | [Swagger backend thật](http://127.0.0.1:8080/docs) | `gateway:8080` |
+| Core | [Core health](http://127.0.0.1:8000/health) | `core:8000` |
+| AI | [AI health](http://127.0.0.1:8001/health) | `ai:8001` |
+| Notification | [Notification health](http://127.0.0.1:8003/health) | `notification:8003` |
+| PostgreSQL Core và Notification | Qua `docker compose exec` | `core-db:5432`, `notification-db:5432` |
+| Redis | Qua `docker compose exec` | `redis:6379` |
+
+Swagger qua Gateway hiển thị các thao tác Core đã triển khai. Đăng nhập bằng tài khoản demo và nhập access token vào **Authorize** để chạy thao tác phòng. [Bộ kiểm tra Core](tests/smoke_core.py) tự lấy ID từ phản hồi và tạo một phòng mới cho mỗi lần chạy. Có thể truyền `--base-url http://127.0.0.1:<GATEWAY_PORT>` nếu đổi cổng.
+
+Để kiểm tra phụ thuộc của Notification riêng, dùng `docker compose exec -T notification python -m worker`. Các dịch vụ nền tảng khởi động khi chưa có khóa AI hoặc token Telegram. Dừng môi trường bằng `docker compose down`. Dữ liệu PostgreSQL và Redis nằm trong volume Compose.
+
+Các thành viên xem [điểm bắt đầu, phụ thuộc và tiêu chí nghiệm thu](docs/05-trien-khai-song-song.md) trước khi mở nhánh riêng.
 
 ## Tài liệu dự án
 

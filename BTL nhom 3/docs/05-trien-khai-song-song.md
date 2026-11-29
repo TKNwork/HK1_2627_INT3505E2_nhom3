@@ -1,0 +1,90 @@
+# Triển khai song song tuần 13
+
+| Phụ trách | Điểm bắt đầu và phụ thuộc | Tiêu chí nghiệm thu |
+|---|---|---|
+| TV1 · Core và Gateway | `services/core/app/auth.py` xử lý phiên và xác thực. `rooms.py` xử lý quyền và chat. Migration SQL trong `services/core/migrations/`, seed trong `app/seed.py`, tuyến `/api/v1` ở `gateway/default.conf`. Dùng OpenAPI làm hợp đồng chung. | Core qua Gateway dùng PostgreSQL thật. Hai tài khoản chat được, người ngoài nhận `403`, thêm trùng nhận `409`. |
+| TV2 · Web | `web/` dùng React và proxy Vite. Bắt đầu với Prism, chuyển mục tiêu proxy sang Gateway khi endpoint có backend. Các dữ liệu mock có thể có ID cố định. | Đăng nhập, thấy phòng đã tham gia, gửi và đọc tin. Chủ phòng thêm thành viên bằng `userId`. |
+| TV3 · AI | `services/ai/` có HTTP health. Thống nhất schema nội bộ với TV1 dựa trên hai ví dụ bên dưới. Chạy riêng bằng hội thoại mẫu. | Đầu ra đúng schema cho ca đã chốt và cần làm rõ, có ID tin nhắn làm căn cứ. |
+| TV4 · Notification và kiểm thử | `services/notification/worker.py` kiểm tra DB và Redis. Dùng các sự kiện mẫu bên dưới để phát triển worker và luồng liên kết Telegram. Bộ kiểm tra Core ở `tests/smoke_core.py`. | Chạy được bộ kiểm tra Core. Xác minh sự kiện thử và hai tài khoản nhận Telegram khi đã có bot token. |
+
+## Core và Gateway
+
+Năm thao tác đã triển khai gồm đăng nhập, tạo phòng, chủ phòng thêm thành viên, gửi hoặc trả lời tin và đọc lịch sử theo cursor. Các thao tác tuần 13 còn lại gồm đăng ký, refresh, đăng xuất, xem tài khoản hiện tại, tham gia bằng mã mời, liệt kê phòng của mình, xem phòng và danh sách thành viên. Thêm route vào module tương ứng, dùng cùng phương thức và đường dẫn như [API contract](03-api-contract.md), rồi bổ sung ca kiểm thử. Giữ migration đã áp dụng. Mọi đổi schema tiếp theo dùng file SQL có số phiên bản mới. UC quản trị tài khoản nằm ngoài MVP.
+
+## Web
+
+| Màn hình hoặc hành động | API |
+|---|---|
+| Đăng nhập | `POST /api/v1/sessions` |
+| Danh sách phòng | `GET /api/v1/me/groups` · dùng mock trong khi TV1 triển khai |
+| Gửi và đọc tin | `POST` và `GET /api/v1/groups/{groupId}/messages` |
+| Chủ phòng thêm thành viên | `POST /api/v1/groups/{groupId}/memberships` với `{ "userId": "…" }` |
+
+Web gọi đường dẫn tương đối `/api/v1/...`. Vite proxy đến Gateway mặc định. Để dùng Prism từ container Web, khởi động Prism theo README ở `0.0.0.0:4010` trên máy host, đặt `WEB_API_TARGET=http://host.docker.internal:4010` và `WEB_API_STRIP_PREFIX=true` trong `.env`, rồi chạy `docker compose up -d --force-recreate web`. Nếu Web chạy ngoài Docker, đặt `WEB_API_TARGET=http://127.0.0.1:4010` cùng cờ bỏ tiền tố trong môi trường của Vite. Dùng `npm ci` và `npm run dev` trong `web/` để phát triển ngoài Docker. Khi quay lại Gateway, đặt `WEB_API_TARGET=http://gateway:8080` và `WEB_API_STRIP_PREFIX=false` cho Compose.
+
+## Dữ liệu mẫu AI
+
+Đây là ví dụ cho hợp đồng nội bộ để TV1 và TV3 review. Mỗi tin có ID UUID, thứ tự và nội dung. Múi giờ giúp diễn giải giờ địa phương. `triggerMessageId` chỉ tin gọi AI.
+
+**Ca đã chốt giờ**
+
+```json
+{
+  "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "triggerMessageId": "11000000-0000-4000-8000-000000000004",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "messages": [
+    {"id":"11000000-0000-4000-8000-000000000001","seq":1,"text":"Họp ngày 02/12/2026 lúc 8h30 nhé?"},
+    {"id":"11000000-0000-4000-8000-000000000002","seq":2,"text":"Chuyển sang 10h được không?"},
+    {"id":"11000000-0000-4000-8000-000000000003","seq":3,"text":"Chốt 10h ngày 02/12, nhắc trước 15 phút."},
+    {"id":"11000000-0000-4000-8000-000000000004","seq":4,"text":"@AI tạo lịch giúp nhóm."}
+  ]
+}
+```
+
+```json
+{
+  "outcome":"scheduled",
+  "evidenceMessageIds":["11000000-0000-4000-8000-000000000003"],
+  "reminder":{"title":"Họp nhóm","startsAt":"2026-12-02T10:00:00+07:00","timezone":"Asia/Ho_Chi_Minh","leadMinutes":15},
+  "question":null
+}
+```
+
+**Ca cần hỏi lại**
+
+```json
+{
+  "groupId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "triggerMessageId":"22000000-0000-4000-8000-000000000003",
+  "timezone":"Asia/Ho_Chi_Minh",
+  "messages":[
+    {"id":"22000000-0000-4000-8000-000000000001","seq":1,"text":"Họp ngày 02/12/2026 lúc 8h30 nhé?"},
+    {"id":"22000000-0000-4000-8000-000000000002","seq":2,"text":"Mình chỉ họp được lúc 10h."},
+    {"id":"22000000-0000-4000-8000-000000000003","seq":3,"text":"@AI nhóm họp lúc nào?"}
+  ]
+}
+```
+
+```json
+{
+  "outcome":"needs_clarification",
+  "evidenceMessageIds":["22000000-0000-4000-8000-000000000001","22000000-0000-4000-8000-000000000002"],
+  "reminder":null,
+  "question":"Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12?"
+}
+```
+
+## Dữ liệu mẫu Notification
+
+TV1 và TV4 dùng ba sự kiện sau để review hợp đồng. `eventId` xác định lần phát, `version` tăng theo mỗi thay đổi của cùng một lịch và `sendAt` là giờ gửi của phiên bản đó. `recipientUserIds` tham chiếu tài khoản của Core.
+
+```json
+[
+  {"eventId":"33000000-0000-4000-8000-000000000001","type":"reminder.created","reminderId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","groupId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","version":1,"sendAt":"2026-12-02T09:45:00+07:00","recipientUserIds":["44000000-0000-4000-8000-000000000001"]},
+  {"eventId":"33000000-0000-4000-8000-000000000002","type":"reminder.updated","reminderId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","groupId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","version":2,"sendAt":"2026-12-02T10:45:00+07:00","recipientUserIds":["44000000-0000-4000-8000-000000000001"]},
+  {"eventId":"33000000-0000-4000-8000-000000000003","type":"reminder.cancelled","reminderId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","groupId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","version":3,"sendAt":null,"recipientUserIds":["44000000-0000-4000-8000-000000000001"]}
+]
+```
+
+Chạy `docker compose exec -T notification python -m worker` để xác minh PostgreSQL và Redis khi chưa có token. Để thử schema, lưu một đối tượng sự kiện trong ví dụ thành `event.json`, rồi chạy `Get-Content -Raw event.json | docker compose exec -T notification python -m worker --validate-event`. Phần còn lại là triển khai consumer, lưu trạng thái gửi, luồng liên kết bot và gửi thử Telegram. Dùng tài khoản thử khi tích hợp Telegram và chỉ đặt token trong `.env` local.

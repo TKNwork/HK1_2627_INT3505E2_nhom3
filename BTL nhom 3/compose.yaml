@@ -1,0 +1,138 @@
+name: smartschedule
+
+x-core-database: &core-database
+  DB_HOST: core-db
+  DB_NAME: smartschedule_core
+  DB_USER: smartschedule
+  DB_PASSWORD: ${CORE_DB_PASSWORD:-core-local}
+
+services:
+  core-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: smartschedule_core
+      POSTGRES_USER: smartschedule
+      POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:-core-local}
+    volumes:
+      - core-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  notification-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: smartschedule_notification
+      POSTGRES_USER: smartschedule
+      POSTGRES_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification-local}
+    volumes:
+      - notification-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --appendonly, 'yes']
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  core:
+    build: ./services/core
+    environment:
+      <<: *core-database
+      JWT_SECRET: ${CORE_JWT_SECRET:?Set CORE_JWT_SECRET in .env}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-SmartSchedule-demo-13}
+      CORE_OPENAPI_FILE: /app/spec/openapi.yaml
+    depends_on:
+      core-db:
+        condition: service_healthy
+    command: [sh, -c, 'python -m app.migrate && exec uvicorn app.main:app --host 0.0.0.0 --port 8000']
+    volumes:
+      - ./docs/api:/app/spec:ro
+    ports:
+      - '127.0.0.1:${CORE_PORT:-8000}:8000'
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=2)']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  ai:
+    build: ./services/ai
+    environment:
+      AI_API_KEY: ${AI_API_KEY:-}
+    ports:
+      - '127.0.0.1:${AI_PORT:-8001}:8001'
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8001/health", timeout=2)']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  notification:
+    build: ./services/notification
+    environment:
+      DB_HOST: notification-db
+      DB_NAME: smartschedule_notification
+      DB_USER: smartschedule
+      DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification-local}
+      REDIS_URL: redis://redis:6379/0
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    depends_on:
+      notification-db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:${NOTIFICATION_PORT:-8003}:8003'
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8003/health", timeout=2)']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  gateway:
+    image: nginx:alpine
+    volumes:
+      - ./gateway/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      core:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:${GATEWAY_PORT:-8080}:8080'
+    healthcheck:
+      test: [CMD, wget, -qO-, 'http://127.0.0.1:8080/health']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build: ./web
+    environment:
+      WEB_API_TARGET: ${WEB_API_TARGET:-http://gateway:8080}
+      WEB_API_STRIP_PREFIX: ${WEB_API_STRIP_PREFIX:-false}
+    depends_on:
+      gateway:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:${WEB_PORT:-5173}:5173'
+    healthcheck:
+      test: [CMD, wget, -qO-, 'http://127.0.0.1:5173/health']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  core-data:
+  notification-data:
+  redis-data:
