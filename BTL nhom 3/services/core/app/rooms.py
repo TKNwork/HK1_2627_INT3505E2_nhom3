@@ -1,3 +1,5 @@
+import base64
+from datetime import datetime
 import secrets
 from uuid import UUID
 
@@ -37,6 +39,27 @@ def group_id_from_path(raw_id):
         return UUID(raw_id)
     except ValueError:
         raise not_found("Không tìm thấy phòng.") from None
+
+
+def encode_cursor(timestamp: datetime, item_id: UUID) -> str:
+    raw = f"{timestamp.isoformat()}|{item_id}".encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def decode_cursor(cursor: str) -> tuple[datetime, UUID]:
+    try:
+        if not cursor:
+            raise ValueError
+        padded = cursor + "=" * (-len(cursor) % 4)
+        raw = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+        ts_raw, id_raw = raw.split("|", 1)
+        timestamp = datetime.fromisoformat(ts_raw)
+        item_id = UUID(id_raw)
+        if timestamp.tzinfo is None or encode_cursor(timestamp, item_id) != cursor:
+            raise ValueError
+        return timestamp, item_id
+    except (ValueError, UnicodeDecodeError, TypeError):
+        raise ApiError(400, "INVALID_QUERY", "Cursor không hợp lệ.") from None
 
 
 def group_response(row):
@@ -103,6 +126,36 @@ def join_group(body: JoinGroupInput, user_id=Depends(room_user), connection=Depe
     if group is None:
         raise not_found("Không tìm thấy mã mời.")
     return insert_member(connection, group["id"], user_id, "Tài khoản đã tham gia phòng.")
+
+
+@router.get("/me/groups", operation_id="listMyGroups")
+def list_my_groups(
+    cursor: str | None = None,
+    limit: int = Query(20, ge=1, le=100),
+    user_id=Depends(room_user),
+    connection=Depends(database),
+):
+    where = "m.user_id = %s"
+    params = [user_id]
+    if cursor is not None:
+        cursor_joined_at, cursor_group_id = decode_cursor(cursor)
+        where += " AND (m.joined_at < %s OR (m.joined_at = %s AND g.id > %s))"
+        params.extend((cursor_joined_at, cursor_joined_at, cursor_group_id))
+    params.append(limit + 1)
+    rows = connection.execute(
+        f"""SELECT g.id, g.name, g.invite_code, m.role, m.joined_at
+            FROM memberships m
+            JOIN groups g ON g.id = m.group_id
+            WHERE {where}
+            ORDER BY m.joined_at DESC, g.id ASC
+            LIMIT %s""",
+        tuple(params),
+    ).fetchall()
+    page = rows[:limit]
+    return {
+        "items": [group_response(row) for row in page],
+        "nextCursor": encode_cursor(page[-1]["joined_at"], page[-1]["id"]) if len(rows) > limit else None,
+    }
 
 
 @router.post("/groups/{groupId}/memberships", status_code=201, operation_id="addGroupMember")

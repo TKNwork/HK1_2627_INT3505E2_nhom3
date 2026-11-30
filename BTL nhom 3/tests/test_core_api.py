@@ -208,6 +208,28 @@ class FakeDatabase:
                 self.memberships[(group_id, user_id)] = row
                 return FakeResult([row])
 
+            if sql.startswith("SELECT g.id, g.name, g.invite_code, m.role, m.joined_at FROM memberships m JOIN groups g"):
+                user_id = params[0]
+                limit = params[-1]
+                rows = []
+                for m in self.memberships.values():
+                    if m["user_id"] != user_id:
+                        continue
+                    g = self.groups[m["group_id"]]
+                    if len(params) == 5:
+                        c_ts, _, c_id = params[1], params[2], params[3]
+                        if not (m["joined_at"] < c_ts or (m["joined_at"] == c_ts and str(g["id"]) > str(c_id))):
+                            continue
+                    rows.append({
+                        "id": g["id"],
+                        "name": g["name"],
+                        "invite_code": g["invite_code"],
+                        "role": m["role"],
+                        "joined_at": m["joined_at"],
+                    })
+                rows.sort(key=lambda r: (-r["joined_at"].timestamp(), str(r["id"])))
+                return FakeResult(rows[:limit])
+
             raise AssertionError(f"Unhandled SQL in FakeDatabase: {sql}")
 
 
@@ -314,11 +336,13 @@ def test_openapi_exposes_implemented_endpoints(client):
     assert ("/sessions/refresh", "post") in implemented
     assert ("/sessions/current", "delete") in implemented
     assert ("/memberships", "post") in implemented
+    assert ("/me/groups", "get") in implemented
     assert spec["paths"]["/users"]["post"]["operationId"] == "registerUser"
     assert spec["paths"]["/me"]["get"]["operationId"] == "getMe"
     assert spec["paths"]["/sessions/refresh"]["post"]["operationId"] == "refreshSession"
     assert spec["paths"]["/sessions/current"]["delete"]["operationId"] == "deleteCurrentSession"
     assert spec["paths"]["/memberships"]["post"]["operationId"] == "joinGroup"
+    assert spec["paths"]["/me/groups"]["get"]["operationId"] == "listMyGroups"
     if all(hasattr(route, "path") for route in app.routes):
         live_spec = client.get("/openapi.json").json()
         assert "/users" in live_spec["paths"]
@@ -326,6 +350,7 @@ def test_openapi_exposes_implemented_endpoints(client):
         assert "/sessions/refresh" in live_spec["paths"]
         assert "/sessions/current" in live_spec["paths"]
         assert "/memberships" in live_spec["paths"]
+        assert "/me/groups" in live_spec["paths"]
 
 
 def _register_and_login(client, email="user@example.com", display_name="User", password="pw"):
@@ -513,3 +538,66 @@ def test_join_group_by_invite_code(client, fake_db):
     )
     assert dup_owner.status_code == 409
     assert dup_owner.json()["code"] == "CONFLICT"
+
+
+def test_list_my_groups_ordering_pagination_and_isolation(client, fake_db):
+    owner_token, _ = _register_and_login(client, "gowner@example.com", "Owner")
+    member_token, member = _register_and_login(client, "gmember@example.com", "Member")
+    other_token, _ = _register_and_login(client, "gother@example.com", "Other")
+
+    # Create 3 rooms as owner, add member by userId to first 2, and create 1 room as other
+    g1 = client.post("/api/v1/groups", headers={"Authorization": f"Bearer {owner_token}"}, json={"name": "Room 1"}).json()
+    g2 = client.post("/api/v1/groups", headers={"Authorization": f"Bearer {owner_token}"}, json={"name": "Room 2"}).json()
+    g3 = client.post("/api/v1/groups", headers={"Authorization": f"Bearer {owner_token}"}, json={"name": "Room 3"}).json()
+    client.post("/api/v1/groups", headers={"Authorization": f"Bearer {other_token}"}, json={"name": "Other Room"})
+
+    assert client.post(
+        f"/api/v1/groups/{g1['id']}/memberships",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={"userId": member["id"]},
+    ).status_code == 201
+    assert client.post(
+        f"/api/v1/groups/{g2['id']}/memberships",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={"userId": member["id"]},
+    ).status_code == 201
+
+    # Adjust joined_at timestamps deterministically, including a tie for secondary id ASC ordering
+    t_old = datetime(2026, 11, 1, 10, 0, tzinfo=UTC)
+    t_new = datetime(2026, 11, 2, 10, 0, tzinfo=UTC)
+    fake_db.memberships[(UUID(g1["id"]), UUID(member["id"]))]["joined_at"] = t_old
+    fake_db.memberships[(UUID(g2["id"]), UUID(member["id"]))]["joined_at"] = t_new
+
+    # Member sees g2 (newest) then g1 (older), no inviteCode, and does NOT see g3 or Other Room
+    page1 = client.get("/api/v1/me/groups?limit=1", headers={"Authorization": f"Bearer {member_token}"})
+    assert page1.status_code == 200
+    p1_data = page1.json()
+    assert len(p1_data["items"]) == 1
+    assert p1_data["items"][0] == {"id": g2["id"], "name": "Room 2", "myRole": "member"}
+    assert "inviteCode" not in p1_data["items"][0]
+    assert p1_data["nextCursor"] is not None
+
+    page2 = client.get(
+        f"/api/v1/me/groups?limit=1&cursor={p1_data['nextCursor']}",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert page2.status_code == 200
+    assert page2.json() == {"items": [{"id": g1["id"], "name": "Room 1", "myRole": "member"}], "nextCursor": None}
+
+    # Owner sees inviteCode in their list
+    owner_groups = client.get("/api/v1/me/groups", headers={"Authorization": f"Bearer {owner_token}"}).json()
+    assert len(owner_groups["items"]) == 3
+    assert all(item["myRole"] == "owner" and "inviteCode" in item for item in owner_groups["items"])
+
+    # Tie-breaker: same joined_at -> ID ASC
+    uid = next(u["id"] for u in fake_db.users.values() if u["email"] == "gowner@example.com")
+    for gid in (UUID(g1["id"]), UUID(g2["id"]), UUID(g3["id"])):
+        fake_db.memberships[(gid, uid)]["joined_at"] = t_new
+    tied = client.get("/api/v1/me/groups", headers={"Authorization": f"Bearer {owner_token}"}).json()
+    assert [item["id"] for item in tied["items"]] == sorted([g1["id"], g2["id"], g3["id"]])
+
+    # Invalid query params return 400 INVALID_QUERY
+    for bad_qs in ["limit=0", "limit=101", "cursor=", "cursor=not-valid"]:
+        bad = client.get(f"/api/v1/me/groups?{bad_qs}", headers={"Authorization": f"Bearer {member_token}"})
+        assert bad.status_code == 400
+        assert bad.json()["code"] == "INVALID_QUERY"
