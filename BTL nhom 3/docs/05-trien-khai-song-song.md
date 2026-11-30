@@ -107,4 +107,49 @@ TV1 và TV4 dùng ba sự kiện sau để review hợp đồng. `eventId` xác 
 ]
 ```
 
-Chạy `docker compose exec -T notification python -m worker` để xác minh PostgreSQL và Redis khi chưa có token. Để thử schema, lưu một đối tượng sự kiện trong ví dụ thành `event.json`, rồi chạy `Get-Content -Raw event.json | docker compose exec -T notification python -m worker --validate-event`. Phần còn lại là triển khai consumer, lưu trạng thái gửi, luồng liên kết bot và gửi thử Telegram. Dùng tài khoản thử khi tích hợp Telegram và chỉ đặt token trong `.env` local.
+Chạy `docker compose exec -T notification python -m worker` để xác minh PostgreSQL và Redis khi chưa có token. Để thử schema, lưu một đối tượng sự kiện trong ví dụ thành `event.json`, rồi chạy `Get-Content -Raw event.json | docker compose exec -T notification python -m worker --validate-event`. Phần gửi tin thử thuộc issue #30. Consumer và lưu trạng thái gửi sẽ được triển khai khi tích hợp lịch nhắc.
+
+### Liên kết tài khoản với Telegram (W13-16)
+
+Notification tự chạy migration khi container khởi động. API nội bộ dùng header `X-Internal-Api-Key` lấy từ `NOTIFICATION_INTERNAL_API_KEY`. Hai thao tác có thể dùng trực tiếp ở cổng Notification local để thử. Core sẽ gọi chúng qua `http://notification:8003` khi tích hợp.
+
+| Thao tác | Hợp đồng nội bộ đề xuất cho TV1 |
+| --- | --- |
+| `POST /internal/v1/telegram/link-codes` | Nhận `{"userId":"<UUID>"}`. Trả `201` với `deepLink` và `expiresAt`. Mã có hiệu lực 10 phút. Tạo mã mới làm mã đang chờ cũ hết hiệu lực. Tài khoản đã liên kết trả `409`. |
+| `GET /internal/v1/telegram/links/{userId}` | Trả `200` với `linked` và `linkedAt`. Khi chưa liên kết, `linked` là `false` và `linkedAt` là `null`. |
+
+Khóa sai hoặc thiếu khi API đã được cấu hình trả `401`. UUID sai trả `422`. Khi thiếu khóa cấu hình, API trả `503`. Tạo mã cũng trả `503` nếu thiếu username bot hợp lệ. Mỗi tài khoản SmartSchedule liên kết với một chat Telegram riêng. Notification lưu mã dưới dạng hash, giữ `telegram_chat_id` trong DB và chỉ xác nhận `/start` từ chat riêng của tài khoản Telegram.
+
+**Kiểm thử với Telegram mô phỏng.** Trong `.env` local, đặt `TELEGRAM_BOT_USERNAME=SmartScheduleDemoBot` cho ca mock và một giá trị ngẫu nhiên cho `NOTIFICATION_INTERNAL_API_KEY`. Có thể để `TELEGRAM_BOT_TOKEN` trống. Từ thư mục `BTL nhom 3`, dùng dự án Compose riêng và chọn cổng host đang rảnh nếu cần.
+
+```powershell
+docker compose -p smartschedule-link-test up -d --build --wait core notification
+$testPath = (Resolve-Path './services/notification/tests').Path
+docker compose -p smartschedule-link-test run --rm --no-deps -T -v "${testPath}:/tests:ro" notification python -m unittest discover -s /tests -v
+docker compose -p smartschedule-link-test down
+```
+
+Bộ kiểm thử đăng ký hai tài khoản demo riêng qua Core, giả lập Telegram gửi `/start`, kiểm tra trạng thái Notification và lưu dữ liệu trên PostgreSQL. Không bật poller Telegram trong bài test.
+
+**Thử với bot thật.** Tạo bot thử bằng BotFather. Điền `TELEGRAM_BOT_USERNAME` và `TELEGRAM_BOT_TOKEN` vào `.env` local, rồi chạy lại `docker compose up -d --build --wait core notification`. Dùng bot thử dành riêng cho một poller và chưa cấu hình webhook. Chạy lệnh sau trong một terminal để nhận cập nhật Telegram.
+
+```powershell
+docker compose exec notification python -m telegram_bot
+```
+
+Trong terminal khác, dùng hai UUID tài khoản từ `docker compose exec -T core python -m app.seed`. Chạy lần lượt với mỗi UUID, mở `deepLink` bằng một tài khoản Telegram thử khác nhau và bấm **Start**. Gọi lệnh đọc trạng thái sau khi bot xác nhận. Nếu đổi `NOTIFICATION_PORT`, cập nhật `$base` tương ứng.
+
+```powershell
+$keyLine = Get-Content .env | Where-Object { $_ -like 'NOTIFICATION_INTERNAL_API_KEY=*' } | Select-Object -First 1
+$key = $keyLine.Substring('NOTIFICATION_INTERNAL_API_KEY='.Length)
+$headers = @{ 'X-Internal-Api-Key' = $key }
+$base = 'http://127.0.0.1:8003/internal/v1/telegram'
+$accountId = '<UUID tài khoản demo>'
+Invoke-RestMethod "$base/link-codes" -Method Post -Headers $headers -ContentType 'application/json' -Body (@{userId=$accountId} | ConvertTo-Json)
+# Mở deepLink bằng Telegram và bấm Start, rồi chạy lệnh đọc trạng thái.
+Invoke-RestMethod "$base/links/$accountId" -Headers $headers
+```
+
+Kết quả mong đợi cho cả hai tài khoản là `linked: true` và `linkedAt` có giá trị. [Telegram Bot API và cách nhận cập nhật](https://core.telegram.org/bots/api#getupdates) · [Telegram deep links](https://core.telegram.org/bots/features#deep-linking)
+
+**Điểm phối hợp với TV1.** Chốt đường dẫn và schema cho API công khai trên Core. Core cần xác thực phiên và lấy `userId` từ người đang đăng nhập trước khi gọi Notification bằng khóa nội bộ. Giữ khóa và chat ID Telegram ở phía server. OpenAPI công khai hiện chưa có hai thao tác này.

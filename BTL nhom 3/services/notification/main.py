@@ -2,9 +2,11 @@ import psycopg
 from fastapi import FastAPI, HTTPException
 from redis.exceptions import RedisError
 
+from links import router
 from worker import check_dependencies
 
 app = FastAPI(title="SmartSchedule Notification Service")
+app.include_router(router)
 
 
 @app.get("/health")
