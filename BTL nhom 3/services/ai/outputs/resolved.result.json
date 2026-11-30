@@ -1,0 +1,13 @@
+{
+  "outcome": "scheduled",
+  "evidenceMessageIds": [
+    "11000000-0000-4000-8000-000000000003"
+  ],
+  "reminder": {
+    "title": "Họp nhóm",
+    "startsAt": "2026-12-02T10:00:00+07:00",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "leadMinutes": 15
+  },
+  "question": null
+}
