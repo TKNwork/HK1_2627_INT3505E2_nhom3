@@ -38,6 +38,8 @@ Core Service quản lý tài khoản, phiên, phòng, thành viên, tin nhắn, 
 
 Notification Service quản lý lượt gửi và trạng thái gửi. Các ID người nhận và lịch được truyền qua hàng đợi và dùng làm tham chiếu giữa các dịch vụ.
 
+Khi triển khai Core phát sự kiện và Notification đọc hàng đợi, dùng [hợp đồng sự kiện lịch nhắc W13-18](05-trien-khai-song-song.md#hợp-đồng-sự-kiện-lịch-nhắc-w13-18).
+
 ![ERD của Notification DB](assets/notification-erd.png)
 
 ### Lược đồ bảng

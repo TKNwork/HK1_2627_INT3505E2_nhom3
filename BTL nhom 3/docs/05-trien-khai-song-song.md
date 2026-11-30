@@ -97,17 +97,41 @@ Quy tắc:
 
 ## Dữ liệu mẫu Notification
 
-TV1 và TV4 dùng ba sự kiện sau để review hợp đồng. `eventId` xác định lần phát, `version` tăng theo mỗi thay đổi của cùng một lịch và `sendAt` là giờ gửi của phiên bản đó. `recipientUserIds` tham chiếu tài khoản của Core.
+### Hợp đồng sự kiện lịch nhắc (W13-18)
 
-```json
-[
-  {"eventId":"33000000-0000-4000-8000-000000000001","type":"reminder.created","reminderId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","groupId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","version":1,"sendAt":"2026-12-02T09:45:00+07:00","recipientUserIds":["44000000-0000-4000-8000-000000000001"]},
-  {"eventId":"33000000-0000-4000-8000-000000000002","type":"reminder.updated","reminderId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","groupId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","version":2,"sendAt":"2026-12-02T10:45:00+07:00","recipientUserIds":["44000000-0000-4000-8000-000000000001"]},
-  {"eventId":"33000000-0000-4000-8000-000000000003","type":"reminder.cancelled","reminderId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","groupId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","version":3,"sendAt":null,"recipientUserIds":["44000000-0000-4000-8000-000000000001"]}
-]
+Core phát một đối tượng JSON cho mỗi lần tạo, đổi hoặc hủy lịch. Notification xác thực bằng [model `ReminderEvent`](../services/notification/worker.py). Cả bảy trường đều bắt buộc và schema từ chối trường bổ sung.
+
+| Trường | Kiểu JSON | Ý nghĩa |
+| --- | --- | --- |
+| `eventId` | Chuỗi UUID | ID của một sự kiện nghiệp vụ. Core cấp ID mới khi tạo sự kiện và dùng lại ID đó cùng payload khi phát lại. |
+| `type` | `reminder.created`, `reminder.updated` hoặc `reminder.cancelled` | Hành động đã xảy ra trên lịch. |
+| `reminderId` | Chuỗi UUID | ID của lịch trong Core. Giữ nguyên qua các phiên bản của cùng một lịch. |
+| `groupId` | Chuỗi UUID | ID phòng chat của lịch trong Core. |
+| `version` | Số nguyên JSON từ `1` trở lên | Giá trị `Reminder.version` sau thay đổi. Core bắt đầu từ `1` khi tạo và tăng khi cập nhật hoặc hủy thành công. |
+| `sendAt` | Chuỗi thời điểm ISO 8601 có độ lệch múi giờ hoặc `Z`, hoặc `null` | Với `created` và `updated`, đây là thời điểm gửi do Core tính từ `startsAt` và `leadMinutes`. Với `cancelled`, trường này bắt buộc có giá trị `null`. |
+| `recipientUserIds` | Mảng chuỗi UUID | Danh sách ID tài khoản Core hưởng nhắc ở phiên bản này. Khi mảng rỗng, phiên bản đó không có người nhận. Chat ID Telegram được tra tại Notification. |
+
+Ba mẫu mô tả cùng một `reminderId` và `groupId`, với ba `eventId` khác nhau.
+
+| Mẫu JSON | Phiên bản | Kết quả mong đợi |
+| --- | ---: | --- |
+| [Tạo lịch](../services/notification/samples/reminder.created.json) | 1 | Gửi lúc 09h45 ngày 02/12, theo múi giờ `+07:00`. |
+| [Đổi lịch](../services/notification/samples/reminder.updated.json) | 2 | Thay giờ gửi bằng 10h45 cùng ngày. |
+| [Hủy lịch](../services/notification/samples/reminder.cancelled.json) | 3 | Hủy lượt gửi chưa thực hiện của lịch theo `reminderId` và `version`. |
+
+TV1 và TV4 dùng [note triển khai cạnh `ReminderEvent`](../services/notification/REMINDER_EVENT_CONTRACT.md) để tra cách phát lại, chọn người nhận, tính `sendAt` và áp dụng các phiên bản.
+
+**Kiểm tra các mẫu.** Từ `BTL nhom 3`, sau khi đã build và chạy Notification, đưa từng đối tượng vào validator qua stdin.
+
+```powershell
+foreach ($kind in @('created', 'updated', 'cancelled')) {
+  Get-Content -Raw "services/notification/samples/reminder.$kind.json" |
+    docker compose exec -T notification python -m worker --validate-event
+  if ($LASTEXITCODE -ne 0) { throw "Mẫu $kind không hợp lệ." }
+}
 ```
 
-Chạy `docker compose exec -T notification python -m worker` để xác minh PostgreSQL và Redis khi chưa có token. Để thử schema, lưu một đối tượng sự kiện trong ví dụ thành `event.json`, rồi chạy `Get-Content -Raw event.json | docker compose exec -T notification python -m worker --validate-event`. Phần gửi tin thử thuộc issue #30. Consumer và lưu trạng thái gửi sẽ được triển khai khi tích hợp lịch nhắc.
+Chế độ `--validate-event` chỉ kiểm tra JSON. Chạy `docker compose exec -T notification python -m worker` khi cần kiểm tra kết nối PostgreSQL và Redis.
 
 ### Liên kết tài khoản với Telegram (W13-16)
 
@@ -124,8 +148,8 @@ Khóa sai hoặc thiếu khi API đã được cấu hình trả `401`. UUID sai
 
 ```powershell
 docker compose -p smartschedule-link-test up -d --build --wait core notification
-$testPath = (Resolve-Path './services/notification/tests').Path
-docker compose -p smartschedule-link-test run --rm --no-deps -T -v "${testPath}:/tests:ro" notification python -m unittest discover -s /tests -v
+$notificationPath = (Resolve-Path './services/notification').Path
+docker compose -p smartschedule-link-test run --rm --no-deps -T -v "${notificationPath}:/review:ro" notification python -m unittest discover -s /review/tests -v
 docker compose -p smartschedule-link-test down
 ```
 
@@ -158,7 +182,7 @@ Kết quả mong đợi cho cả hai tài khoản là `linked: true` và `linked
 
 Chạy CLI `send_test_message` trong Notification với UUID của từng tài khoản SmartSchedule đã liên kết. CLI tra chat từ Notification PostgreSQL, xác minh bot trong `.env` và gọi Telegram một lần cho mỗi UUID khác nhau. Lệnh báo kết quả theo từng UUID. Khi Telegram chấp nhận tin, kết quả gồm `telegramMessageId` và `acceptedAt` để lưu làm bằng chứng. Người nhận xác nhận riêng rằng đã thấy tin. [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage)
 
-**Kiểm thử mock.** Chạy cùng stack kiểm thử PostgreSQL của W13-16, với lệnh `python -m unittest discover -s /tests -v` bên trong container. Các ca gửi tin mock bao gồm hai tài khoản đã liên kết, tài khoản chưa liên kết, Telegram từ chối, kết quả chưa xác định và UUID bị lặp.
+**Kiểm thử mock.** Chạy cùng stack kiểm thử PostgreSQL của W13-16, với lệnh `python -m unittest discover -s /review/tests -v` bên trong container. Các ca gửi tin mock bao gồm hai tài khoản đã liên kết, tài khoản chưa liên kết, Telegram từ chối, kết quả chưa xác định và UUID bị lặp.
 
 **Thử thật với dữ liệu đã liên kết.** Từ `BTL nhom 3`, giữ nguyên project và volume đã dùng cho W13-16. Ví dụ sau dùng project `smartschedule-telegram-demo`. Xác minh hai UUID là `owner` và `member` đã liên kết trong project đó. Đặt token đang dùng của bot trong `.env` local. Chạy lệnh một lần và lưu kết quả vào tệp ở thư mục tạm của máy.
 

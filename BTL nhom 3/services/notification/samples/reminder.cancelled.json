@@ -1,0 +1,9 @@
+{
+  "eventId": "33000000-0000-4000-8000-000000000003",
+  "type": "reminder.cancelled",
+  "reminderId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "version": 3,
+  "sendAt": null,
+  "recipientUserIds": ["44000000-0000-4000-8000-000000000001"]
+}
