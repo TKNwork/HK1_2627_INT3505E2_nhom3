@@ -8,7 +8,7 @@ from .auth import room_user
 from .database import database
 from .errors import ApiError, forbidden, invalid_input, not_found
 
-router = APIRouter(prefix="/api/v1/groups", tags=["Phòng chat"])
+router = APIRouter(prefix="/api/v1", tags=["Phòng chat"])
 
 
 class RequestBody(BaseModel):
@@ -23,6 +23,10 @@ class MembershipInput(RequestBody):
     userId: UUID
 
 
+class JoinGroupInput(RequestBody):
+    inviteCode: str = Field(min_length=1)
+
+
 class MessageInput(RequestBody):
     text: str = Field(min_length=1)
     replyToId: UUID = None
@@ -33,6 +37,37 @@ def group_id_from_path(raw_id):
         return UUID(raw_id)
     except ValueError:
         raise not_found("Không tìm thấy phòng.") from None
+
+
+def group_response(row):
+    group = {"id": row["id"], "name": row["name"], "myRole": row["role"]}
+    if row["role"] == "owner":
+        group["inviteCode"] = row["invite_code"]
+    return group
+
+
+def membership_response(row, display_name=None):
+    membership = {
+        "id": row["id"],
+        "groupId": row["group_id"],
+        "userId": row["user_id"],
+        "role": row["role"],
+        "joinedAt": row["joined_at"],
+    }
+    if display_name is not None:
+        membership["displayName"] = display_name
+    return membership
+
+
+def insert_member(connection, group_id, target_user_id, conflict_message):
+    membership = connection.execute(
+        """INSERT INTO memberships (group_id, user_id, role) VALUES (%s, %s, 'member')
+           ON CONFLICT (group_id, user_id) DO NOTHING RETURNING id, group_id, user_id, role, joined_at""",
+        (group_id, target_user_id),
+    ).fetchone()
+    if membership is None:
+        raise ApiError(409, "CONFLICT", conflict_message)
+    return membership_response(membership)
 
 
 def require_membership(connection, group_id, user_id, *, owner=False):
@@ -48,7 +83,7 @@ def require_membership(connection, group_id, user_id, *, owner=False):
         raise forbidden("Cần tư cách thành viên trong phòng.")
 
 
-@router.post("", status_code=201, operation_id="createGroup")
+@router.post("/groups", status_code=201, operation_id="createGroup")
 def create_group(body: GroupInput, user_id=Depends(room_user), connection=Depends(database)):
     group = connection.execute(
         "INSERT INTO groups (name, invite_code) VALUES (%s, %s) RETURNING id, name, invite_code",
@@ -57,10 +92,20 @@ def create_group(body: GroupInput, user_id=Depends(room_user), connection=Depend
     connection.execute(
         "INSERT INTO memberships (group_id, user_id, role) VALUES (%s, %s, 'owner')", (group["id"], user_id)
     )
-    return {"id": group["id"], "name": group["name"], "myRole": "owner", "inviteCode": group["invite_code"]}
+    return group_response({**group, "role": "owner"})
 
 
-@router.post("/{groupId}/memberships", status_code=201, operation_id="addGroupMember")
+@router.post("/memberships", status_code=201, operation_id="joinGroup")
+def join_group(body: JoinGroupInput, user_id=Depends(room_user), connection=Depends(database)):
+    group = connection.execute(
+        "SELECT id FROM groups WHERE invite_code = %s", (body.inviteCode,)
+    ).fetchone()
+    if group is None:
+        raise not_found("Không tìm thấy mã mời.")
+    return insert_member(connection, group["id"], user_id, "Tài khoản đã tham gia phòng.")
+
+
+@router.post("/groups/{groupId}/memberships", status_code=201, operation_id="addGroupMember")
 def add_member(groupId: str, body: MembershipInput, user_id=Depends(room_user), connection=Depends(database)):
     group_id = group_id_from_path(groupId)
     require_membership(connection, group_id, user_id, owner=True)
@@ -69,14 +114,7 @@ def add_member(groupId: str, body: MembershipInput, user_id=Depends(room_user), 
     ).fetchone()
     if target is None:
         raise not_found("Không tìm thấy tài khoản đích.")
-    membership = connection.execute(
-        """INSERT INTO memberships (group_id, user_id, role) VALUES (%s, %s, 'member')
-           ON CONFLICT (group_id, user_id) DO NOTHING RETURNING id, joined_at""", (group_id, body.userId),
-    ).fetchone()
-    if membership is None:
-        raise ApiError(409, "CONFLICT", "Tài khoản đã là thành viên của phòng.")
-    return {"id": membership["id"], "groupId": group_id, "userId": body.userId,
-            "role": "member", "joinedAt": membership["joined_at"]}
+    return insert_member(connection, group_id, body.userId, "Tài khoản đã là thành viên của phòng.")
 
 
 def message_response(row):
@@ -88,7 +126,7 @@ def message_response(row):
     return message
 
 
-@router.post("/{groupId}/messages", status_code=201, operation_id="createMessage")
+@router.post("/groups/{groupId}/messages", status_code=201, operation_id="createMessage")
 def create_message(groupId: str, body: MessageInput, user_id=Depends(room_user), connection=Depends(database)):
     group_id = group_id_from_path(groupId)
     require_membership(connection, group_id, user_id)
@@ -110,7 +148,7 @@ def create_message(groupId: str, body: MessageInput, user_id=Depends(room_user),
     return message_response(message)
 
 
-@router.get("/{groupId}/messages", operation_id="listMessages")
+@router.get("/groups/{groupId}/messages", operation_id="listMessages")
 def list_messages(groupId: str, after: str | None = None, limit: int = Query(20, ge=1, le=100),
                   user_id=Depends(room_user), connection=Depends(database)):
     group_id = group_id_from_path(groupId)

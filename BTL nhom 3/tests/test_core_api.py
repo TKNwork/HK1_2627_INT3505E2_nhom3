@@ -153,6 +153,61 @@ class FakeDatabase:
                     return FakeResult([])
                 return FakeResult([user])
 
+            if sql.startswith("INSERT INTO groups (name, invite_code)"):
+                name, invite_code = params
+                gid = uuid4()
+                row = {"id": gid, "name": name, "invite_code": invite_code, "last_message_seq": 0}
+                self.groups[gid] = row
+                return FakeResult([{"id": gid, "name": name, "invite_code": invite_code}])
+
+            if sql.startswith("INSERT INTO memberships (group_id, user_id, role) VALUES (%s, %s, 'owner')"):
+                group_id, user_id = params
+                mid = uuid4()
+                row = {
+                    "id": mid,
+                    "group_id": group_id,
+                    "user_id": user_id,
+                    "role": "owner",
+                    "joined_at": datetime.now(UTC),
+                }
+                self.memberships[(group_id, user_id)] = row
+                return FakeResult([])
+
+            if sql == "SELECT id FROM groups WHERE invite_code = %s":
+                invite_code = params[0]
+                rows = [{"id": g["id"]} for g in self.groups.values() if g["invite_code"] == invite_code]
+                return FakeResult(rows)
+
+            if sql.startswith("SELECT m.role FROM groups g LEFT JOIN memberships m"):
+                user_id, group_id = params
+                group = self.groups.get(group_id)
+                if group is None:
+                    return FakeResult([])
+                m = self.memberships.get((group_id, user_id))
+                return FakeResult([{"role": m["role"] if m else None}])
+
+            if sql == "SELECT id FROM users WHERE id = %s AND deleted_at IS NULL FOR SHARE":
+                uid = params[0]
+                user = self.users.get(uid)
+                if user is None or user["deleted_at"] is not None:
+                    return FakeResult([])
+                return FakeResult([{"id": uid}])
+
+            if sql.startswith("INSERT INTO memberships (group_id, user_id, role) VALUES (%s, %s, 'member')"):
+                group_id, user_id = params
+                if (group_id, user_id) in self.memberships:
+                    return FakeResult([])
+                mid = uuid4()
+                row = {
+                    "id": mid,
+                    "group_id": group_id,
+                    "user_id": user_id,
+                    "role": "member",
+                    "joined_at": datetime.now(UTC),
+                }
+                self.memberships[(group_id, user_id)] = row
+                return FakeResult([row])
+
             raise AssertionError(f"Unhandled SQL in FakeDatabase: {sql}")
 
 
@@ -258,16 +313,19 @@ def test_openapi_exposes_implemented_endpoints(client):
     assert ("/me", "get") in implemented
     assert ("/sessions/refresh", "post") in implemented
     assert ("/sessions/current", "delete") in implemented
+    assert ("/memberships", "post") in implemented
     assert spec["paths"]["/users"]["post"]["operationId"] == "registerUser"
     assert spec["paths"]["/me"]["get"]["operationId"] == "getMe"
     assert spec["paths"]["/sessions/refresh"]["post"]["operationId"] == "refreshSession"
     assert spec["paths"]["/sessions/current"]["delete"]["operationId"] == "deleteCurrentSession"
+    assert spec["paths"]["/memberships"]["post"]["operationId"] == "joinGroup"
     if all(hasattr(route, "path") for route in app.routes):
         live_spec = client.get("/openapi.json").json()
         assert "/users" in live_spec["paths"]
         assert "/me" in live_spec["paths"]
         assert "/sessions/refresh" in live_spec["paths"]
         assert "/sessions/current" in live_spec["paths"]
+        assert "/memberships" in live_spec["paths"]
 
 
 def _register_and_login(client, email="user@example.com", display_name="User", password="pw"):
@@ -387,3 +445,71 @@ def test_delete_current_session_revokes_session_and_clears_cookie(client):
     client.cookies.set("refreshToken", refresh_cookie)
     assert client.delete("/api/v1/sessions/current").status_code == 401
     assert client.post("/api/v1/sessions/refresh").status_code == 401
+
+
+def test_join_group_by_invite_code(client, fake_db):
+    owner_token, _ = _register_and_login(client, "owner@example.com", "Owner")
+    joiner_token, joiner = _register_and_login(client, "joiner@example.com", "Joiner")
+    admin_token, admin = _register_and_login(client, "admin2@example.com", "Admin")
+    fake_db.users[UUID(admin["id"])]["system_role"] = "admin"
+
+    group_resp = client.post(
+        "/api/v1/groups",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={"name": "Invite Room"},
+    )
+    assert group_resp.status_code == 201
+    group = group_resp.json()
+    invite_code = group["inviteCode"]
+
+    # Unauthenticated and admin checks
+    assert client.post("/api/v1/memberships", json={"inviteCode": invite_code}).status_code == 401
+    assert client.post(
+        "/api/v1/memberships",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"inviteCode": invite_code},
+    ).status_code == 403
+
+    # Invalid inviteCode returns 404
+    not_found_resp = client.post(
+        "/api/v1/memberships",
+        headers={"Authorization": f"Bearer {joiner_token}"},
+        json={"inviteCode": "non-existent-code"},
+    )
+    assert not_found_resp.status_code == 404
+    assert not_found_resp.json()["code"] == "NOT_FOUND"
+
+    # Validation error returns 422
+    assert client.post(
+        "/api/v1/memberships",
+        headers={"Authorization": f"Bearer {joiner_token}"},
+        json={"inviteCode": ""},
+    ).status_code == 422
+
+    # Concurrent join by same user creates only one membership and returns 201 + 409
+    def join():
+        return client.post(
+            "/api/v1/memberships",
+            headers={"Authorization": f"Bearer {joiner_token}"},
+            json={"inviteCode": invite_code},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = [f.result() for f in (executor.submit(join), executor.submit(join))]
+
+    assert sorted(r.status_code for r in responses) == [201, 409]
+    created = next(r.json() for r in responses if r.status_code == 201)
+    assert set(created) == {"id", "groupId", "userId", "role", "joinedAt"}
+    assert created["groupId"] == group["id"]
+    assert created["userId"] == joiner["id"]
+    assert created["role"] == "member"
+    assert len(fake_db.memberships) == 2
+
+    # Owner joining own room returns 409
+    dup_owner = client.post(
+        "/api/v1/memberships",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={"inviteCode": invite_code},
+    )
+    assert dup_owner.status_code == 409
+    assert dup_owner.json()["code"] == "CONFLICT"
