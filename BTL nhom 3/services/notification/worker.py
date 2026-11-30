@@ -1,25 +1,44 @@
 import argparse
 import os
 import sys
-from typing import Literal
+from datetime import datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, PositiveInt, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 from redis import Redis
 
 from database import connect
 
 
 class ReminderEvent(BaseModel):
+    """Hợp đồng Core–Notification nằm trong REMINDER_EVENT_CONTRACT.md cạnh file này.
+
+    Core phát bản đã commit với version đã lưu và danh sách thành viên tại
+    thời điểm lưu. Khi phát lại, giữ nguyên eventId và payload. Core tính
+    sendAt từ startsAt và leadMinutes đã lưu. Bản hủy có sendAt là null.
+    Consumer đối chiếu eventId và version theo reminderId. Khi hủy, áp dụng
+    theo reminderId và version cho các lượt chưa gửi.
+    """
+
     model_config = ConfigDict(extra="forbid")
 
     eventId: UUID
     type: Literal["reminder.created", "reminder.updated", "reminder.cancelled"]
     reminderId: UUID
     groupId: UUID
-    version: PositiveInt
+    version: Annotated[int, Field(strict=True, ge=1)]
     sendAt: AwareDatetime | None
     recipientUserIds: list[UUID]
+
+    @field_validator("sendAt", mode="before")
+    @classmethod
+    def parse_send_at(cls, value):
+        if value is None or isinstance(value, datetime):
+            return value
+        if not isinstance(value, str):
+            raise ValueError("sendAt must be an ISO 8601 datetime string or null")
+        return datetime.fromisoformat(value)
 
     @model_validator(mode="after")
     def check_schedule(self):
