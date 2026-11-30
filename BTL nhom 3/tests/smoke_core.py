@@ -50,7 +50,11 @@ def smoke(base_url, password):
     request("POST", "/api/v1/users", 409, body={"displayName": "Dup", "email": email, "password": password}, code="CONFLICT")
     request("POST", "/api/v1/users", 422, body={"displayName": "", "email": "bad", "password": ""}, code="VALIDATION_ERROR")
 
-    owner, _ = login("owner")
+    owner, owner_id = login("owner")
+    me, _ = request("GET", "/api/v1/me", 200, token=owner)
+    assert me["id"] == owner_id and me["email"] == "owner@smartschedule.example.com"
+    request("GET", "/api/v1/me", 401, code="UNAUTHENTICATED")
+    request("GET", "/api/v1/me", 401, token="invalid-token", code="UNAUTHENTICATED")
     member, member_id = login("member")
     outsider, outsider_id = login("outsider")
     group, _ = request("POST", "/api/v1/groups", 201, token=owner, body={"name": f"Smoke {uuid4()}"})
@@ -97,7 +101,7 @@ def smoke(base_url, password):
 
     spec, _ = request("GET", "/openapi.json", 200)
     assert set(spec["paths"]) == {
-        "/users", "/sessions", "/groups", "/groups/{groupId}/memberships", "/groups/{groupId}/messages",
+        "/users", "/sessions", "/me", "/groups", "/groups/{groupId}/memberships", "/groups/{groupId}/messages",
     }
     assert spec["paths"]["/groups/{groupId}/memberships"]["post"]["operationId"] == "addGroupMember"
     with urlopen(base_url + "/docs", timeout=10) as response:

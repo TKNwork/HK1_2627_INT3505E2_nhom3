@@ -92,6 +92,22 @@ class FakeDatabase:
                 self.sessions[sid] = row
                 return FakeResult([{"id": sid}])
 
+            if sql.startswith("SELECT u.id, u.display_name, u.email, u.system_role, u.status FROM sessions s JOIN users u"):
+                session_id, user_id = params
+                session = self.sessions.get(session_id)
+                user = self.users.get(user_id)
+                now = datetime.now(UTC)
+                if (
+                    session is None
+                    or user is None
+                    or session["user_id"] != user_id
+                    or session["revoked_at"] is not None
+                    or session["expires_at"] <= now
+                    or user["deleted_at"] is not None
+                ):
+                    return FakeResult([])
+                return FakeResult([user])
+
             raise AssertionError(f"Unhandled SQL in FakeDatabase: {sql}")
 
 
@@ -180,7 +196,7 @@ def test_register_user_validation_errors(client):
         assert err["code"] == "VALIDATION_ERROR"
 
 
-def test_openapi_exposes_register_user(client):
+def test_openapi_exposes_implemented_endpoints(client):
     from app import auth, rooms
     import yaml
     from app.main import spec_path
@@ -194,7 +210,45 @@ def test_openapi_exposes_register_user(client):
         for method in route.methods
     }
     assert ("/users", "post") in implemented
+    assert ("/me", "get") in implemented
     assert spec["paths"]["/users"]["post"]["operationId"] == "registerUser"
+    assert spec["paths"]["/me"]["get"]["operationId"] == "getMe"
     if all(hasattr(route, "path") for route in app.routes):
         live_spec = client.get("/openapi.json").json()
         assert "/users" in live_spec["paths"]
+        assert "/me" in live_spec["paths"]
+
+
+def _register_and_login(client, email="user@example.com", display_name="User", password="pw"):
+    reg = client.post("/api/v1/users", json={"displayName": display_name, "email": email, "password": password})
+    assert reg.status_code == 201
+    login = client.post("/api/v1/sessions", json={"email": email, "password": password})
+    assert login.status_code == 201
+    return login.json()["accessToken"], reg.json()
+
+
+def test_get_me_success_and_auth_failures(client, fake_db):
+    token, user = _register_and_login(client, "me@example.com", "Me User")
+
+    resp = client.get("/api/v1/me", headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 200
+    assert resp.json() == user
+
+    for headers in [{}, {"Authorization": "Bearer invalid.token.value"}]:
+        unauth = client.get("/api/v1/me", headers=headers)
+        assert unauth.status_code == 401
+        assert unauth.json()["code"] == "UNAUTHENTICATED"
+
+    # Revoked session returns 401
+    session = next(iter(fake_db.sessions.values()))
+    session["revoked_at"] = datetime.now(UTC)
+    revoked_resp = client.get("/api/v1/me", headers={"Authorization": f"Bearer {token}"})
+    assert revoked_resp.status_code == 401
+    assert revoked_resp.json()["code"] == "UNAUTHENTICATED"
+
+    # Admin can still view /me
+    token2, admin_user = _register_and_login(client, "admin@example.com", "Admin User")
+    fake_db.users[UUID(admin_user["id"])]["system_role"] = "admin"
+    admin_resp = client.get("/api/v1/me", headers={"Authorization": f"Bearer {token2}"})
+    assert admin_resp.status_code == 200
+    assert admin_resp.json()["systemRole"] == "admin"

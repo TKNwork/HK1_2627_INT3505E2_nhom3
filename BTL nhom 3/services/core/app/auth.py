@@ -108,7 +108,7 @@ def login(body: Login, response: Response, connection=Depends(database)):
     }
 
 
-def room_user(credentials: HTTPAuthorizationCredentials = Depends(bearer), connection=Depends(database)):
+def authenticated_user(credentials: HTTPAuthorizationCredentials = Depends(bearer), connection=Depends(database)):
     if credentials is None:
         raise unauthenticated()
     try:
@@ -121,12 +121,22 @@ def room_user(credentials: HTTPAuthorizationCredentials = Depends(bearer), conne
         raise unauthenticated() from None
 
     user = connection.execute(
-        """SELECT u.id, u.system_role, u.status FROM sessions s JOIN users u ON u.id = s.user_id
+        """SELECT u.id, u.display_name, u.email, u.system_role, u.status
+           FROM sessions s JOIN users u ON u.id = s.user_id
            WHERE s.id = %s AND u.id = %s AND s.revoked_at IS NULL
              AND s.expires_at > now() AND u.deleted_at IS NULL""", (session_id, user_id),
     ).fetchone()
     if user is None or user["status"] != "active":
         raise unauthenticated()
+    return user
+
+
+def room_user(user=Depends(authenticated_user)):
     if user["system_role"] != "user":
         raise forbidden("Cần vai trò user để truy cập phòng.")
     return user["id"]
+
+
+@router.get("/me", operation_id="getMe")
+def get_me(user=Depends(authenticated_user)):
+    return user_response(user)
