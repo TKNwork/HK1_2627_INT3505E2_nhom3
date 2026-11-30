@@ -95,7 +95,7 @@ def insert_member(connection, group_id, target_user_id, conflict_message):
 
 def require_membership(connection, group_id, user_id, *, owner=False):
     record = connection.execute(
-        """SELECT m.role FROM groups g LEFT JOIN memberships m
+        """SELECT g.id, g.name, g.invite_code, m.role FROM groups g LEFT JOIN memberships m
              ON m.group_id = g.id AND m.user_id = %s WHERE g.id = %s""", (user_id, group_id),
     ).fetchone()
     if record is None:
@@ -104,6 +104,7 @@ def require_membership(connection, group_id, user_id, *, owner=False):
         raise forbidden("Chỉ chủ phòng có quyền thêm thành viên.")
     if record["role"] is None:
         raise forbidden("Cần tư cách thành viên trong phòng.")
+    return record
 
 
 @router.post("/groups", status_code=201, operation_id="createGroup")
@@ -116,6 +117,13 @@ def create_group(body: GroupInput, user_id=Depends(room_user), connection=Depend
         "INSERT INTO memberships (group_id, user_id, role) VALUES (%s, %s, 'owner')", (group["id"], user_id)
     )
     return group_response({**group, "role": "owner"})
+
+
+@router.get("/groups/{groupId}", operation_id="getGroup")
+def get_group(groupId: str, user_id=Depends(room_user), connection=Depends(database)):
+    group_id = group_id_from_path(groupId)
+    record = require_membership(connection, group_id, user_id)
+    return group_response(record)
 
 
 @router.post("/memberships", status_code=201, operation_id="joinGroup")

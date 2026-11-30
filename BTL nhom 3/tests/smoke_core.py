@@ -105,6 +105,12 @@ def smoke(base_url, password):
     assert any(item["id"] == group_id and item["myRole"] == "member" and "inviteCode" not in item for item in member_groups["items"])
     request("GET", "/api/v1/me/groups?limit=0", 400, token=member, code="INVALID_QUERY")
     request("GET", "/api/v1/me/groups?cursor=invalid", 400, token=member, code="INVALID_QUERY")
+    owner_detail, _ = request("GET", f"/api/v1/groups/{group_id}", 200, token=owner)
+    assert owner_detail == group
+    member_detail, _ = request("GET", f"/api/v1/groups/{group_id}", 200, token=member)
+    assert member_detail == {"id": group_id, "name": group["name"], "myRole": "member"}
+    request("GET", f"/api/v1/groups/{group_id}", 403, token=outsider, code="FORBIDDEN")
+    request("GET", f"/api/v1/groups/{uuid4()}", 404, token=owner, code="NOT_FOUND")
     relogin, _ = request("POST", "/api/v1/sessions", 201, body={"email": email, "password": password})
     joined, _ = request("POST", "/api/v1/memberships", 201, token=relogin["accessToken"], body={"inviteCode": group["inviteCode"]})
     assert joined["groupId"] == group_id and joined["userId"] == registered["id"] and joined["role"] == "member"
@@ -130,7 +136,8 @@ def smoke(base_url, password):
     spec, _ = request("GET", "/openapi.json", 200)
     assert set(spec["paths"]) == {
         "/users", "/sessions", "/sessions/refresh", "/sessions/current", "/me",
-        "/groups", "/memberships", "/me/groups", "/groups/{groupId}/memberships", "/groups/{groupId}/messages",
+        "/groups", "/memberships", "/me/groups", "/groups/{groupId}",
+        "/groups/{groupId}/memberships", "/groups/{groupId}/messages",
     }
     assert spec["paths"]["/groups/{groupId}/memberships"]["post"]["operationId"] == "addGroupMember"
     with urlopen(base_url + "/docs", timeout=10) as response:

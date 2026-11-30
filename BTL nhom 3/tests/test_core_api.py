@@ -178,13 +178,18 @@ class FakeDatabase:
                 rows = [{"id": g["id"]} for g in self.groups.values() if g["invite_code"] == invite_code]
                 return FakeResult(rows)
 
-            if sql.startswith("SELECT m.role FROM groups g LEFT JOIN memberships m"):
+            if sql.startswith("SELECT g.id, g.name, g.invite_code, m.role FROM groups g LEFT JOIN memberships m"):
                 user_id, group_id = params
                 group = self.groups.get(group_id)
                 if group is None:
                     return FakeResult([])
                 m = self.memberships.get((group_id, user_id))
-                return FakeResult([{"role": m["role"] if m else None}])
+                return FakeResult([{
+                    "id": group["id"],
+                    "name": group["name"],
+                    "invite_code": group["invite_code"],
+                    "role": m["role"] if m else None,
+                }])
 
             if sql == "SELECT id FROM users WHERE id = %s AND deleted_at IS NULL FOR SHARE":
                 uid = params[0]
@@ -337,12 +342,14 @@ def test_openapi_exposes_implemented_endpoints(client):
     assert ("/sessions/current", "delete") in implemented
     assert ("/memberships", "post") in implemented
     assert ("/me/groups", "get") in implemented
+    assert ("/groups/{groupId}", "get") in implemented
     assert spec["paths"]["/users"]["post"]["operationId"] == "registerUser"
     assert spec["paths"]["/me"]["get"]["operationId"] == "getMe"
     assert spec["paths"]["/sessions/refresh"]["post"]["operationId"] == "refreshSession"
     assert spec["paths"]["/sessions/current"]["delete"]["operationId"] == "deleteCurrentSession"
     assert spec["paths"]["/memberships"]["post"]["operationId"] == "joinGroup"
     assert spec["paths"]["/me/groups"]["get"]["operationId"] == "listMyGroups"
+    assert spec["paths"]["/groups/{groupId}"]["get"]["operationId"] == "getGroup"
     if all(hasattr(route, "path") for route in app.routes):
         live_spec = client.get("/openapi.json").json()
         assert "/users" in live_spec["paths"]
@@ -351,6 +358,7 @@ def test_openapi_exposes_implemented_endpoints(client):
         assert "/sessions/current" in live_spec["paths"]
         assert "/memberships" in live_spec["paths"]
         assert "/me/groups" in live_spec["paths"]
+        assert "/groups/{groupId}" in live_spec["paths"]
 
 
 def _register_and_login(client, email="user@example.com", display_name="User", password="pw"):
@@ -601,3 +609,42 @@ def test_list_my_groups_ordering_pagination_and_isolation(client, fake_db):
         bad = client.get(f"/api/v1/me/groups?{bad_qs}", headers={"Authorization": f"Bearer {member_token}"})
         assert bad.status_code == 400
         assert bad.json()["code"] == "INVALID_QUERY"
+
+
+def test_get_group_detail_permissions_and_invite_code(client):
+    owner_token, _ = _register_and_login(client, "downer@example.com", "Owner")
+    member_token, member = _register_and_login(client, "dmember@example.com", "Member")
+    outsider_token, _ = _register_and_login(client, "doutsider@example.com", "Outsider")
+
+    group = client.post(
+        "/api/v1/groups",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={"name": "Detail Room"},
+    ).json()
+    client.post(
+        f"/api/v1/groups/{group['id']}/memberships",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={"userId": member["id"]},
+    )
+
+    # Owner gets 200 with myRole=owner and inviteCode
+    owner_resp = client.get(f"/api/v1/groups/{group['id']}", headers={"Authorization": f"Bearer {owner_token}"})
+    assert owner_resp.status_code == 200
+    assert owner_resp.json() == group
+
+    # Member gets 200 with myRole=member and NO inviteCode
+    member_resp = client.get(f"/api/v1/groups/{group['id']}", headers={"Authorization": f"Bearer {member_token}"})
+    assert member_resp.status_code == 200
+    assert member_resp.json() == {"id": group["id"], "name": "Detail Room", "myRole": "member"}
+    assert "inviteCode" not in member_resp.json()
+
+    # Outsider gets 403
+    outsider_resp = client.get(f"/api/v1/groups/{group['id']}", headers={"Authorization": f"Bearer {outsider_token}"})
+    assert outsider_resp.status_code == 403
+    assert outsider_resp.json()["code"] == "FORBIDDEN"
+
+    # Non-existent or malformed groupId gets 404
+    for missing_id in [str(uuid4()), "not-a-uuid"]:
+        missing_resp = client.get(f"/api/v1/groups/{missing_id}", headers={"Authorization": f"Bearer {owner_token}"})
+        assert missing_resp.status_code == 404
+        assert missing_resp.json()["code"] == "NOT_FOUND"
