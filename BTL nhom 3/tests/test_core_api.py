@@ -1,0 +1,200 @@
+"""Unit and contract tests for SmartSchedule Core API using FastAPI TestClient."""
+
+from concurrent.futures import ThreadPoolExecutor
+import datetime as dt
+from datetime import datetime, timedelta, timezone
+import os
+from pathlib import Path
+import sys
+import threading
+from uuid import UUID, uuid4
+
+if not hasattr(dt, "UTC"):
+    dt.UTC = timezone.utc
+UTC = dt.UTC
+
+from fastapi.testclient import TestClient
+import pytest
+
+CORE_DIR = Path(__file__).resolve().parents[1] / "services" / "core"
+if str(CORE_DIR) not in sys.path:
+    sys.path.insert(0, str(CORE_DIR))
+
+os.environ.setdefault("JWT_SECRET", "0123456789abcdef0123456789abcdef")
+
+from app.auth import passwords  # noqa: E402
+from app.database import database  # noqa: E402
+from app.main import app  # noqa: E402
+
+
+class FakeResult:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self):
+        return list(self._rows)
+
+
+class FakeDatabase:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.users = {}
+        self.sessions = {}
+        self.groups = {}
+        self.memberships = {}
+        self.messages = {}
+
+    def execute(self, query, params=()):
+        sql = " ".join(query.split())
+        with self.lock:
+            if sql.startswith("INSERT INTO users (email, display_name, password_hash)"):
+                email, display_name, password_hash = params
+                if any(u["email"] == email for u in self.users.values()):
+                    return FakeResult([])
+                uid = uuid4()
+                row = {
+                    "id": uid,
+                    "email": email,
+                    "display_name": display_name,
+                    "password_hash": password_hash,
+                    "system_role": "user",
+                    "status": "active",
+                    "created_at": datetime.now(UTC),
+                    "deleted_at": None,
+                }
+                self.users[uid] = row
+                return FakeResult([{
+                    "id": row["id"],
+                    "display_name": row["display_name"],
+                    "email": row["email"],
+                    "system_role": row["system_role"],
+                    "status": row["status"],
+                }])
+
+            if sql == "SELECT * FROM users WHERE email = %s AND deleted_at IS NULL":
+                email = params[0]
+                rows = [u for u in self.users.values() if u["email"] == email and u["deleted_at"] is None]
+                return FakeResult(rows)
+
+            if sql.startswith("INSERT INTO sessions (user_id, refresh_token_hash, expires_at)"):
+                user_id, token_hash, expires_at = params
+                sid = uuid4()
+                row = {
+                    "id": sid,
+                    "user_id": user_id,
+                    "refresh_token_hash": token_hash,
+                    "expires_at": expires_at,
+                    "revoked_at": None,
+                }
+                self.sessions[sid] = row
+                return FakeResult([{"id": sid}])
+
+            raise AssertionError(f"Unhandled SQL in FakeDatabase: {sql}")
+
+
+@pytest.fixture()
+def fake_db():
+    db = FakeDatabase()
+
+    def override_database():
+        yield db
+
+    app.dependency_overrides[database] = override_database
+    app.openapi_schema = None
+    yield db
+    app.dependency_overrides.clear()
+    app.openapi_schema = None
+
+
+@pytest.fixture()
+def client(fake_db):
+    return TestClient(app)
+
+
+def test_register_user_success_and_duplicate_conflict(client, fake_db):
+    resp = client.post(
+        "/api/v1/users",
+        json={"displayName": "Alice", "email": "Alice@example.com", "password": "secret-password"},
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert set(data) == {"id", "displayName", "email", "systemRole", "status"}
+    UUID(data["id"])
+    assert data["displayName"] == "Alice"
+    assert data["email"] == "alice@example.com"
+    assert data["systemRole"] == "user"
+    assert data["status"] == "active"
+
+    stored = fake_db.users[UUID(data["id"])]
+    assert stored["password_hash"] != "secret-password"
+    assert passwords.verify(stored["password_hash"], "secret-password")
+
+    # Login with newly registered account
+    login_resp = client.post(
+        "/api/v1/sessions",
+        json={"email": "alice@example.com", "password": "secret-password"},
+    )
+    assert login_resp.status_code == 201
+
+    # Duplicate email (case-insensitive) returns 409
+    dup_resp = client.post(
+        "/api/v1/users",
+        json={"displayName": "Alice 2", "email": "ALICE@example.com", "password": "other"},
+    )
+    assert dup_resp.status_code == 409
+    err = dup_resp.json()
+    assert set(err) == {"code", "message", "requestId"}
+    assert err["code"] == "CONFLICT"
+
+
+def test_register_user_concurrent_duplicate_creates_single_account(client, fake_db):
+    def register():
+        return client.post(
+            "/api/v1/users",
+            json={"displayName": "Bob", "email": "bob@example.com", "password": "pw"},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = [f.result() for f in (executor.submit(register), executor.submit(register))]
+
+    statuses = sorted(r.status_code for r in responses)
+    assert statuses == [201, 409]
+    assert len(fake_db.users) == 1
+
+
+def test_register_user_validation_errors(client):
+    for bad_body in [
+        {"displayName": "", "email": "a@example.com", "password": "pw"},
+        {"displayName": "A", "email": "not-an-email", "password": "pw"},
+        {"displayName": "A", "email": "a@example.com", "password": ""},
+        {"displayName": "A", "email": "a@example.com", "password": "pw", "extra": 1},
+        {},
+    ]:
+        resp = client.post("/api/v1/users", json=bad_body)
+        assert resp.status_code == 422
+        err = resp.json()
+        assert set(err) == {"code", "message", "requestId"}
+        assert err["code"] == "VALIDATION_ERROR"
+
+
+def test_openapi_exposes_register_user(client):
+    from app import auth, rooms
+    import yaml
+    from app.main import spec_path
+
+    spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
+    implemented = {
+        (route.path.removeprefix("/api/v1"), method.lower())
+        for router in (auth.router, rooms.router)
+        for route in router.routes
+        if route.path.startswith("/api/v1/")
+        for method in route.methods
+    }
+    assert ("/users", "post") in implemented
+    assert spec["paths"]["/users"]["post"]["operationId"] == "registerUser"
+    if all(hasattr(route, "path") for route in app.routes):
+        live_spec = client.get("/openapi.json").json()
+        assert "/users" in live_spec["paths"]

@@ -33,11 +33,43 @@ def unauthenticated():
     return ApiError(401, "UNAUTHENTICATED", "Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.")
 
 
+def user_response(user):
+    return {
+        "id": user["id"],
+        "displayName": user["display_name"],
+        "email": user["email"],
+        "systemRole": user["system_role"],
+        "status": user["status"],
+    }
+
+
+class RegisterInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    displayName: str = Field(min_length=1)
+    email: EmailStr
+    password: str = Field(min_length=1)
+
+
 class Login(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: EmailStr
     password: str = Field(min_length=1)
+
+
+@router.post("/users", status_code=201, operation_id="registerUser")
+def register_user(body: RegisterInput, connection=Depends(database)):
+    user = connection.execute(
+        """INSERT INTO users (email, display_name, password_hash)
+           VALUES (%s, %s, %s)
+           ON CONFLICT (email) DO NOTHING
+           RETURNING id, display_name, email, system_role, status""",
+        (str(body.email).casefold(), body.displayName, passwords.hash(body.password)),
+    ).fetchone()
+    if user is None:
+        raise ApiError(409, "CONFLICT", "Email đã tồn tại.")
+    return user_response(user)
 
 
 @router.post("/sessions", status_code=201, operation_id="createSession")
@@ -72,8 +104,7 @@ def login(body: Login, response: Response, connection=Depends(database)):
     )
     return {
         "accessToken": access_token, "tokenType": "Bearer", "expiresIn": int(access_lifetime.total_seconds()),
-        "user": {"id": user["id"], "displayName": user["display_name"], "email": user["email"],
-                 "systemRole": user["system_role"], "status": user["status"]},
+        "user": user_response(user),
     }
 
 

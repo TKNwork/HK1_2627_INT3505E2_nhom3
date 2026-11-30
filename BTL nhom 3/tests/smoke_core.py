@@ -40,6 +40,16 @@ def smoke(base_url, password):
         assert cookie.startswith("refreshToken=") and "HttpOnly" in cookie
         return payload["accessToken"], str(UUID(payload["user"]["id"]))
 
+    email = f"smoke-{uuid4()}@smartschedule.example.com"
+    registered, _ = request(
+        "POST", "/api/v1/users", 201,
+        body={"displayName": "Smoke User", "email": email, "password": password},
+    )
+    assert set(registered) == {"id", "displayName", "email", "systemRole", "status"}
+    assert registered["email"] == email and registered["systemRole"] == "user" and registered["status"] == "active"
+    request("POST", "/api/v1/users", 409, body={"displayName": "Dup", "email": email, "password": password}, code="CONFLICT")
+    request("POST", "/api/v1/users", 422, body={"displayName": "", "email": "bad", "password": ""}, code="VALIDATION_ERROR")
+
     owner, _ = login("owner")
     member, member_id = login("member")
     outsider, outsider_id = login("outsider")
@@ -86,7 +96,9 @@ def smoke(base_url, password):
     assert page == {"items": [second], "nextCursor": None}
 
     spec, _ = request("GET", "/openapi.json", 200)
-    assert set(spec["paths"]) == {"/sessions", "/groups", "/groups/{groupId}/memberships", "/groups/{groupId}/messages"}
+    assert set(spec["paths"]) == {
+        "/users", "/sessions", "/groups", "/groups/{groupId}/memberships", "/groups/{groupId}/messages",
+    }
     assert spec["paths"]["/groups/{groupId}/memberships"]["post"]["operationId"] == "addGroupMember"
     with urlopen(base_url + "/docs", timeout=10) as response:
         assert response.status == 200 and b"SwaggerUIBundle" in response.read()
