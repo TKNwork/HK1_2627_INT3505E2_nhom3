@@ -87,7 +87,13 @@ def cookie_settings() -> dict:
 
 def issue_session_response(response: Response, user, session_id, now: datetime, refresh_token: str):
     access_token = jwt.encode(
-        {"sub": str(user["id"]), "sid": str(session_id), "iat": now, "exp": now + access_lifetime},
+        {
+            "sub": str(user["id"]),
+            "sid": str(session_id),
+            "jti": secrets.token_urlsafe(16),
+            "iat": now,
+            "exp": now + access_lifetime,
+        },
         signing_key(),
         algorithm="HS256",
     )
