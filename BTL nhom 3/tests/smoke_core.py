@@ -11,23 +11,30 @@ from uuid import UUID, uuid4
 
 
 def smoke(base_url, password):
-    def request(method, path, expected, *, token=None, body=None, code=None):
+    def request(method, path, expected, *, token=None, body=None, code=None, cookie=None):
         data = json.dumps(body).encode() if body is not None else None
         headers = {"Content-Type": "application/json"} if data is not None else {}
         if token:
             headers["Authorization"] = f"Bearer {token}"
+        if cookie:
+            headers["Cookie"] = f"refreshToken={cookie}"
         try:
             response = urlopen(Request(base_url + path, data, headers, method=method), timeout=10)
         except HTTPError as error:
             response = error
         with response:
-            payload = json.load(response)
+            raw = response.read()
+            payload = json.loads(raw) if raw else None
             statuses = expected if isinstance(expected, tuple) else (expected,)
             assert response.status in statuses, f"{method} {path}: expected {expected}, got {response.status}"
             if code:
                 assert set(payload) == {"code", "message", "requestId"} and payload["code"] == code
                 UUID(payload["requestId"])
             return payload, response.headers
+
+    def cookie_value(headers):
+        cookie = headers.get("Set-Cookie", "")
+        return cookie.split(";", 1)[0].split("=", 1)[1] if "=" in cookie else ""
 
     def login(account):
         email = f"{account}@smartschedule.example.com"
@@ -49,6 +56,13 @@ def smoke(base_url, password):
     assert registered["email"] == email and registered["systemRole"] == "user" and registered["status"] == "active"
     request("POST", "/api/v1/users", 409, body={"displayName": "Dup", "email": email, "password": password}, code="CONFLICT")
     request("POST", "/api/v1/users", 422, body={"displayName": "", "email": "bad", "password": ""}, code="VALIDATION_ERROR")
+
+    smoke_login, smoke_headers = request("POST", "/api/v1/sessions", 201, body={"email": email, "password": password})
+    old_refresh = cookie_value(smoke_headers)
+    refreshed, ref_headers = request("POST", "/api/v1/sessions/refresh", 200, cookie=old_refresh)
+    assert refreshed["user"]["id"] == registered["id"] and cookie_value(ref_headers) != old_refresh
+    request("POST", "/api/v1/sessions/refresh", 401, cookie=old_refresh, code="UNAUTHENTICATED")
+    request("POST", "/api/v1/sessions/refresh", 401, code="UNAUTHENTICATED")
 
     owner, owner_id = login("owner")
     me, _ = request("GET", "/api/v1/me", 200, token=owner)
@@ -101,7 +115,7 @@ def smoke(base_url, password):
 
     spec, _ = request("GET", "/openapi.json", 200)
     assert set(spec["paths"]) == {
-        "/users", "/sessions", "/me", "/groups", "/groups/{groupId}/memberships", "/groups/{groupId}/messages",
+        "/users", "/sessions", "/sessions/refresh", "/me", "/groups", "/groups/{groupId}/memberships", "/groups/{groupId}/messages",
     }
     assert spec["paths"]["/groups/{groupId}/memberships"]["post"]["operationId"] == "addGroupMember"
     with urlopen(base_url + "/docs", timeout=10) as response:

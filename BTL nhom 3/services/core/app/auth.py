@@ -7,7 +7,7 @@ from uuid import UUID
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Cookie, Depends, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -72,6 +72,39 @@ def register_user(body: RegisterInput, connection=Depends(database)):
     return user_response(user)
 
 
+def hash_refresh_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def cookie_settings() -> dict:
+    return {
+        "httponly": True,
+        "samesite": "lax",
+        "path": "/api/v1/sessions",
+        "secure": os.environ.get("COOKIE_SECURE", "false").lower() == "true",
+    }
+
+
+def issue_session_response(response: Response, user, session_id, now: datetime, refresh_token: str):
+    access_token = jwt.encode(
+        {"sub": str(user["id"]), "sid": str(session_id), "iat": now, "exp": now + access_lifetime},
+        signing_key(),
+        algorithm="HS256",
+    )
+    response.set_cookie(
+        "refreshToken",
+        refresh_token,
+        max_age=int(session_lifetime.total_seconds()),
+        **cookie_settings(),
+    )
+    return {
+        "accessToken": access_token,
+        "tokenType": "Bearer",
+        "expiresIn": int(access_lifetime.total_seconds()),
+        "user": user_response(user),
+    }
+
+
 @router.post("/sessions", status_code=201, operation_id="createSession")
 def login(body: Login, response: Response, connection=Depends(database)):
     user = connection.execute(
@@ -90,22 +123,37 @@ def login(body: Login, response: Response, connection=Depends(database)):
     refresh_token = secrets.token_urlsafe(48)
     session = connection.execute(
         "INSERT INTO sessions (user_id, refresh_token_hash, expires_at) VALUES (%s, %s, %s) RETURNING id",
-        (user["id"], hashlib.sha256(refresh_token.encode()).hexdigest(), now + session_lifetime),
+        (user["id"], hash_refresh_token(refresh_token), now + session_lifetime),
     ).fetchone()
-    access_token = jwt.encode(
-        {"sub": str(user["id"]), "sid": str(session["id"]), "iat": now, "exp": now + access_lifetime},
-        signing_key(),
-        algorithm="HS256",
-    )
-    response.set_cookie(
-        "refreshToken", refresh_token, max_age=int(session_lifetime.total_seconds()),
-        httponly=True, samesite="lax", path="/api/v1/sessions",
-        secure=os.environ.get("COOKIE_SECURE", "false").lower() == "true",
-    )
-    return {
-        "accessToken": access_token, "tokenType": "Bearer", "expiresIn": int(access_lifetime.total_seconds()),
-        "user": user_response(user),
-    }
+    return issue_session_response(response, user, session["id"], now, refresh_token)
+
+
+@router.post("/sessions/refresh", operation_id="refreshSession")
+def refresh_session(
+    response: Response,
+    refresh_token: str | None = Cookie(default=None, alias="refreshToken"),
+    connection=Depends(database),
+):
+    if not refresh_token:
+        raise unauthenticated()
+    now = datetime.now(UTC)
+    new_refresh_token = secrets.token_urlsafe(48)
+    row = connection.execute(
+        """UPDATE sessions s
+           SET refresh_token_hash = %s, expires_at = %s
+           FROM users u
+           WHERE s.user_id = u.id
+             AND s.refresh_token_hash = %s
+             AND s.revoked_at IS NULL
+             AND s.expires_at > now()
+             AND u.deleted_at IS NULL
+             AND u.status = 'active'
+           RETURNING s.id AS session_id, u.id, u.display_name, u.email, u.system_role, u.status""",
+        (hash_refresh_token(new_refresh_token), now + session_lifetime, hash_refresh_token(refresh_token)),
+    ).fetchone()
+    if row is None:
+        raise unauthenticated()
+    return issue_session_response(response, row, row["session_id"], now, new_refresh_token)
 
 
 def authenticated_user(credentials: HTTPAuthorizationCredentials = Depends(bearer), connection=Depends(database)):
