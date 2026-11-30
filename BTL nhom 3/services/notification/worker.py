@@ -4,9 +4,10 @@ import sys
 from typing import Literal
 from uuid import UUID
 
-import psycopg
 from pydantic import AwareDatetime, BaseModel, ConfigDict, PositiveInt, model_validator
 from redis import Redis
+
+from database import connect
 
 
 class ReminderEvent(BaseModel):
@@ -28,10 +29,7 @@ class ReminderEvent(BaseModel):
 
 
 def check_dependencies():
-    with psycopg.connect(
-        host=os.environ["DB_HOST"], dbname=os.environ["DB_NAME"],
-        user=os.environ["DB_USER"], password=os.environ["DB_PASSWORD"], connect_timeout=3,
-    ) as connection:
+    with connect() as connection:
         connection.execute("SELECT 1")
     with Redis.from_url(os.environ["REDIS_URL"], socket_timeout=3, socket_connect_timeout=3) as queue:
         queue.ping()

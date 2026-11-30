@@ -88,6 +88,8 @@ services:
       DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification-local}
       REDIS_URL: redis://redis:6379/0
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      NOTIFICATION_INTERNAL_API_KEY: ${NOTIFICATION_INTERNAL_API_KEY:-}
     depends_on:
       notification-db:
         condition: service_healthy
