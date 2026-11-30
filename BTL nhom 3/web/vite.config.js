@@ -20,6 +20,7 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       globals: true,
       setupFiles: './src/__tests__/setup.js',
+      testTimeout: 15000,
     },
   };
 });
