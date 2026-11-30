@@ -4,5 +4,6 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY index.html vite.config.js ./
 COPY src ./src
+COPY tests ./tests
 COPY public ./public
 CMD ["npm", "run", "dev"]
