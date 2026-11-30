@@ -119,6 +119,24 @@ class FakeDatabase:
                     }])
                 return FakeResult([])
 
+            if sql.startswith("UPDATE sessions s SET revoked_at = now() FROM users u"):
+                token_hash = params[0]
+                now = datetime.now(UTC)
+                for session in self.sessions.values():
+                    if session["refresh_token_hash"] != token_hash:
+                        continue
+                    user = self.users.get(session["user_id"])
+                    if (
+                        session["revoked_at"] is not None
+                        or session["expires_at"] <= now
+                        or user is None
+                        or user["deleted_at"] is not None
+                    ):
+                        return FakeResult([])
+                    session["revoked_at"] = now
+                    return FakeResult([{"id": session["id"]}])
+                return FakeResult([])
+
             if sql.startswith("SELECT u.id, u.display_name, u.email, u.system_role, u.status FROM sessions s JOIN users u"):
                 session_id, user_id = params
                 session = self.sessions.get(session_id)
@@ -239,14 +257,17 @@ def test_openapi_exposes_implemented_endpoints(client):
     assert ("/users", "post") in implemented
     assert ("/me", "get") in implemented
     assert ("/sessions/refresh", "post") in implemented
+    assert ("/sessions/current", "delete") in implemented
     assert spec["paths"]["/users"]["post"]["operationId"] == "registerUser"
     assert spec["paths"]["/me"]["get"]["operationId"] == "getMe"
     assert spec["paths"]["/sessions/refresh"]["post"]["operationId"] == "refreshSession"
+    assert spec["paths"]["/sessions/current"]["delete"]["operationId"] == "deleteCurrentSession"
     if all(hasattr(route, "path") for route in app.routes):
         live_spec = client.get("/openapi.json").json()
         assert "/users" in live_spec["paths"]
         assert "/me" in live_spec["paths"]
         assert "/sessions/refresh" in live_spec["paths"]
+        assert "/sessions/current" in live_spec["paths"]
 
 
 def _register_and_login(client, email="user@example.com", display_name="User", password="pw"):
@@ -333,3 +354,36 @@ def test_refresh_session_rotates_token_and_rejects_invalid(client, fake_db):
     session["revoked_at"] = datetime.now(UTC)
     revoked = client.post("/api/v1/sessions/refresh")
     assert revoked.status_code == 401
+
+
+def test_delete_current_session_revokes_session_and_clears_cookie(client):
+    reg = client.post("/api/v1/users", json={"displayName": "Out User", "email": "out@example.com", "password": "pw"})
+    assert reg.status_code == 201
+    login = client.post("/api/v1/sessions", json={"email": "out@example.com", "password": "pw"})
+    assert login.status_code == 201
+    access_token = login.json()["accessToken"]
+    refresh_cookie = login.cookies.get("refreshToken")
+
+    # Missing cookie fails with 401
+    client.cookies.clear()
+    missing = client.delete("/api/v1/sessions/current")
+    assert missing.status_code == 401
+    assert missing.json()["code"] == "UNAUTHENTICATED"
+
+    # Valid logout returns 204, clears cookie, and revokes session
+    client.cookies.set("refreshToken", refresh_cookie)
+    logout = client.delete("/api/v1/sessions/current")
+    assert logout.status_code == 204
+    assert logout.content == b""
+    set_cookie = logout.headers.get("set-cookie", "")
+    assert "refreshToken=" in set_cookie and "Max-Age=0" in set_cookie
+
+    # Access token of revoked session is rejected
+    me_resp = client.get("/api/v1/me", headers={"Authorization": f"Bearer {access_token}"})
+    assert me_resp.status_code == 401
+    assert me_resp.json()["code"] == "UNAUTHENTICATED"
+
+    # Reusing revoked refresh cookie for logout or refresh returns 401
+    client.cookies.set("refreshToken", refresh_cookie)
+    assert client.delete("/api/v1/sessions/current").status_code == 401
+    assert client.post("/api/v1/sessions/refresh").status_code == 401

@@ -156,6 +156,32 @@ def refresh_session(
     return issue_session_response(response, row, row["session_id"], now, new_refresh_token)
 
 
+@router.delete("/sessions/current", status_code=204, operation_id="deleteCurrentSession")
+def delete_current_session(
+    refresh_token: str | None = Cookie(default=None, alias="refreshToken"),
+    connection=Depends(database),
+):
+    if not refresh_token:
+        raise unauthenticated()
+    revoked = connection.execute(
+        """UPDATE sessions s
+           SET revoked_at = now()
+           FROM users u
+           WHERE s.user_id = u.id
+             AND s.refresh_token_hash = %s
+             AND s.revoked_at IS NULL
+             AND s.expires_at > now()
+             AND u.deleted_at IS NULL
+           RETURNING s.id""",
+        (hash_refresh_token(refresh_token),),
+    ).fetchone()
+    if revoked is None:
+        raise unauthenticated()
+    empty = Response(status_code=204)
+    empty.delete_cookie("refreshToken", **cookie_settings())
+    return empty
+
+
 def authenticated_user(credentials: HTTPAuthorizationCredentials = Depends(bearer), connection=Depends(database)):
     if credentials is None:
         raise unauthenticated()
