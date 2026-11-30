@@ -153,3 +153,21 @@ Invoke-RestMethod "$base/links/$accountId" -Headers $headers
 Kết quả mong đợi cho cả hai tài khoản là `linked: true` và `linkedAt` có giá trị. [Telegram Bot API và cách nhận cập nhật](https://core.telegram.org/bots/api#getupdates) · [Telegram deep links](https://core.telegram.org/bots/features#deep-linking)
 
 **Điểm phối hợp với TV1.** Chốt đường dẫn và schema cho API công khai trên Core. Core cần xác thực phiên và lấy `userId` từ người đang đăng nhập trước khi gọi Notification bằng khóa nội bộ. Giữ khóa và chat ID Telegram ở phía server. OpenAPI công khai hiện chưa có hai thao tác này.
+
+### Gửi tin thử Telegram (W13-17)
+
+Chạy CLI `send_test_message` trong Notification với UUID của từng tài khoản SmartSchedule đã liên kết. CLI tra chat từ Notification PostgreSQL, xác minh bot trong `.env` và gọi Telegram một lần cho mỗi UUID khác nhau. Lệnh báo kết quả theo từng UUID. Khi Telegram chấp nhận tin, kết quả gồm `telegramMessageId` và `acceptedAt` để lưu làm bằng chứng. Người nhận xác nhận riêng rằng đã thấy tin. [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage)
+
+**Kiểm thử mock.** Chạy cùng stack kiểm thử PostgreSQL của W13-16, với lệnh `python -m unittest discover -s /tests -v` bên trong container. Các ca gửi tin mock bao gồm hai tài khoản đã liên kết, tài khoản chưa liên kết, Telegram từ chối, kết quả chưa xác định và UUID bị lặp.
+
+**Thử thật với dữ liệu đã liên kết.** Từ `BTL nhom 3`, giữ nguyên project và volume đã dùng cho W13-16. Ví dụ sau dùng project `smartschedule-telegram-demo`. Xác minh hai UUID là `owner` và `member` đã liên kết trong project đó. Đặt token đang dùng của bot trong `.env` local. Chạy lệnh một lần và lưu kết quả vào tệp ở thư mục tạm của máy.
+
+```powershell
+$ownerId = '<UUID owner đã liên kết>'
+$memberId = '<UUID member đã liên kết>'
+$evidence = Join-Path $env:TEMP 'smartschedule-w13-30-evidence.jsonl'
+docker compose -p smartschedule-telegram-demo run --rm --no-deps --build -T notification `
+  python -m send_test_message --user-id $ownerId --user-id $memberId | Tee-Object -FilePath $evidence
+```
+
+Lệnh chạy một container riêng và dùng Notification DB của project demo. `not_linked` nghĩa là chưa có liên kết. `telegram_rejected` kèm mã lỗi Telegram. `delivery_unknown` nghĩa là chưa xác định được kết quả gửi. Nếu gặp trạng thái này, kiểm tra chat trước khi gửi lại để tránh trùng. Chỉ chạy lại cho tài khoản cần thử lại. Khi bàn giao, dùng kết quả `accepted` và xác nhận của hai người nhận. Giữ token, khóa nội bộ và Telegram chat ID trong cấu hình hoặc database local.

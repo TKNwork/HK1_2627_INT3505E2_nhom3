@@ -33,7 +33,7 @@ Swagger qua Gateway hiển thị các thao tác Core đã triển khai. Đăng n
 
 Để kiểm tra phụ thuộc của Notification riêng, dùng `docker compose exec -T notification python -m worker`. Các dịch vụ nền tảng khởi động khi chưa có khóa AI hoặc token Telegram. Dừng môi trường bằng `docker compose down`. Dữ liệu PostgreSQL và Redis nằm trong volume Compose.
 
-Để kiểm thử liên kết hai tài khoản hoặc chạy thử bot Telegram, xem [hướng dẫn Notification cho issue #29](docs/05-trien-khai-song-song.md#liên-kết-tài-khoản-với-telegram-w13-16).
+Để kiểm thử với Telegram, xem [liên kết hai tài khoản cho issue #29](docs/05-trien-khai-song-song.md#liên-kết-tài-khoản-với-telegram-w13-16) và [gửi tin thử cho issue #30](docs/05-trien-khai-song-song.md#gửi-tin-thử-telegram-w13-17).
 
 Các thành viên xem [điểm bắt đầu, phụ thuộc và tiêu chí nghiệm thu](docs/05-trien-khai-song-song.md) trước khi mở nhánh riêng.
 
