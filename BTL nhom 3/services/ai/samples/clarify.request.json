@@ -1,0 +1,10 @@
+{
+  "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "triggerMessageId": "22000000-0000-4000-8000-000000000003",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "messages": [
+    {"id": "22000000-0000-4000-8000-000000000001", "seq": 1, "text": "Họp ngày 02/12/2026 lúc 8h30 nhé?"},
+    {"id": "22000000-0000-4000-8000-000000000002", "seq": 2, "text": "Mình chỉ họp được lúc 10h."},
+    {"id": "22000000-0000-4000-8000-000000000003", "seq": 3, "text": "@AI nhóm họp lúc nào?"}
+  ]
+}

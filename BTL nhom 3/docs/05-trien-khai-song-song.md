@@ -75,6 +75,26 @@ Web gọi đường dẫn tương đối `/api/v1/...`. Vite proxy đến Gatewa
 }
 ```
 
+### Schema trao đổi Core–AI (W13-13)
+
+Hợp đồng nội bộ, không công khai qua Gateway. Định nghĩa trong `services/ai/schemas.py`, mẫu trong `services/ai/samples/`, kiểm tra bằng `services/ai/tests/test_schema.py`. Endpoint HTTP của AI thuộc W13-14.
+
+**Request** (`AnalyzeRequest`): `groupId` (uuid), `triggerMessageId` (uuid), `focusMessageId` (uuid hoặc null), `timezone` (tên IANA), `messages` (`[{id: uuid, seq: integer ≥ 1, text: string}]`, tối thiểu 1 tin, tăng dần theo `seq`). `triggerMessageId` và `focusMessageId` phải thuộc `messages`.
+
+**Response** (`AnalyzeResult`): `outcome` (`scheduled` / `needs_clarification` / `no_action`), `evidenceMessageIds` (uuid[]), `reminder` (`{title, startsAt có offset, timezone, leadMinutes: integer ≥ 0 hoặc null, location?}` hoặc null), `question` (string hoặc null).
+
+| `outcome` | `reminder` | `question` | `evidenceMessageIds` |
+|---|---|---|---|
+| `scheduled` | bắt buộc | `null` | không rỗng |
+| `needs_clarification` | `null` | bắt buộc | không rỗng |
+| `no_action` | `null` | `null` | rỗng |
+
+Quy tắc:
+- Core lọc bỏ tin nhắn `senderType=ai` trước khi gửi sang AI.
+- `evidenceMessageIds` chỉ chứa ID có trong request.
+- `leadMinutes` là `null` khi hội thoại không nêu rõ. Core tự áp giá trị mặc định.
+- Core tự bổ sung `reminderId`, `status`, `errorCode`, xử lý `Idempotency-Key` và phát sự kiện. AI không làm các việc này.
+
 ## Dữ liệu mẫu Notification
 
 TV1 và TV4 dùng ba sự kiện sau để review hợp đồng. `eventId` xác định lần phát, `version` tăng theo mỗi thay đổi của cùng một lịch và `sendAt` là giờ gửi của phiên bản đó. `recipientUserIds` tham chiếu tài khoản của Core.
