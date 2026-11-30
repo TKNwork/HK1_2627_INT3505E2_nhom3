@@ -86,15 +86,19 @@ def poll(bot):
             time.sleep(3)
 
 
+def configured_bot():
+    username = bot_username()
+    bot = TelegramBot(os.environ.get("TELEGRAM_BOT_TOKEN", "").strip())
+    identity = bot.call("getMe", {})
+    if not isinstance(identity, dict) or str(identity.get("username", "")).casefold() != username.casefold():
+        raise ValueError("TELEGRAM_BOT_USERNAME không khớp bot của token đã cấu hình.")
+    return bot
+
+
 def main():
     logging.basicConfig(level=logging.INFO)
     try:
-        username = bot_username()
-        bot = TelegramBot(os.environ.get("TELEGRAM_BOT_TOKEN", "").strip())
-        identity = bot.call("getMe", {})
-        if identity.get("username", "").casefold() != username.casefold():
-            raise ValueError("TELEGRAM_BOT_USERNAME không khớp bot của token đã cấu hình.")
-        poll(bot)
+        poll(configured_bot())
     except (TelegramError, ValueError) as error:
         raise SystemExit(f"Không khởi động hoặc tiếp tục được Telegram poller. {error}") from None
 
