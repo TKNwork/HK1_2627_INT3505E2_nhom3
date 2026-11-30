@@ -166,6 +166,45 @@ def list_my_groups(
     }
 
 
+@router.get("/groups/{groupId}/memberships", operation_id="listGroupMembers")
+def list_group_members(
+    groupId: str,
+    cursor: str | None = None,
+    limit: int = Query(20, ge=1, le=100),
+    user_id=Depends(room_user),
+    connection=Depends(database),
+):
+    group_id = group_id_from_path(groupId)
+    require_membership(connection, group_id, user_id)
+    where = "m.group_id = %s"
+    params = [group_id]
+    if cursor is not None:
+        cursor_joined_at, cursor_membership_id = decode_cursor(cursor)
+        where += " AND (m.joined_at > %s OR (m.joined_at = %s AND m.id > %s))"
+        params.extend((cursor_joined_at, cursor_joined_at, cursor_membership_id))
+    params.append(limit + 1)
+    rows = connection.execute(
+        f"""SELECT m.id, m.group_id, m.user_id, m.role, m.joined_at, u.display_name, u.deleted_at
+            FROM memberships m
+            JOIN users u ON u.id = m.user_id
+            WHERE {where}
+            ORDER BY m.joined_at ASC, m.id ASC
+            LIMIT %s""",
+        tuple(params),
+    ).fetchall()
+    page = rows[:limit]
+    return {
+        "items": [
+            membership_response(
+                row,
+                display_name="Người dùng ứng dụng" if row["deleted_at"] is not None else row["display_name"],
+            )
+            for row in page
+        ],
+        "nextCursor": encode_cursor(page[-1]["joined_at"], page[-1]["id"]) if len(rows) > limit else None,
+    }
+
+
 @router.post("/groups/{groupId}/memberships", status_code=201, operation_id="addGroupMember")
 def add_member(groupId: str, body: MembershipInput, user_id=Depends(room_user), connection=Depends(database)):
     group_id = group_id_from_path(groupId)

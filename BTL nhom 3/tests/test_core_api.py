@@ -235,6 +235,26 @@ class FakeDatabase:
                 rows.sort(key=lambda r: (-r["joined_at"].timestamp(), str(r["id"])))
                 return FakeResult(rows[:limit])
 
+            if sql.startswith("SELECT m.id, m.group_id, m.user_id, m.role, m.joined_at, u.display_name, u.deleted_at FROM memberships m JOIN users u"):
+                group_id = params[0]
+                limit = params[-1]
+                rows = []
+                for m in self.memberships.values():
+                    if m["group_id"] != group_id:
+                        continue
+                    if len(params) == 5:
+                        c_ts, _, c_id = params[1], params[2], params[3]
+                        if not (m["joined_at"] > c_ts or (m["joined_at"] == c_ts and str(m["id"]) > str(c_id))):
+                            continue
+                    u = self.users[m["user_id"]]
+                    rows.append({
+                        **m,
+                        "display_name": u["display_name"],
+                        "deleted_at": u["deleted_at"],
+                    })
+                rows.sort(key=lambda r: (r["joined_at"].timestamp(), str(r["id"])))
+                return FakeResult(rows[:limit])
+
             raise AssertionError(f"Unhandled SQL in FakeDatabase: {sql}")
 
 
@@ -343,6 +363,7 @@ def test_openapi_exposes_implemented_endpoints(client):
     assert ("/memberships", "post") in implemented
     assert ("/me/groups", "get") in implemented
     assert ("/groups/{groupId}", "get") in implemented
+    assert ("/groups/{groupId}/memberships", "get") in implemented
     assert spec["paths"]["/users"]["post"]["operationId"] == "registerUser"
     assert spec["paths"]["/me"]["get"]["operationId"] == "getMe"
     assert spec["paths"]["/sessions/refresh"]["post"]["operationId"] == "refreshSession"
@@ -350,6 +371,7 @@ def test_openapi_exposes_implemented_endpoints(client):
     assert spec["paths"]["/memberships"]["post"]["operationId"] == "joinGroup"
     assert spec["paths"]["/me/groups"]["get"]["operationId"] == "listMyGroups"
     assert spec["paths"]["/groups/{groupId}"]["get"]["operationId"] == "getGroup"
+    assert spec["paths"]["/groups/{groupId}/memberships"]["get"]["operationId"] == "listGroupMembers"
     if all(hasattr(route, "path") for route in app.routes):
         live_spec = client.get("/openapi.json").json()
         assert "/users" in live_spec["paths"]
@@ -359,6 +381,7 @@ def test_openapi_exposes_implemented_endpoints(client):
         assert "/memberships" in live_spec["paths"]
         assert "/me/groups" in live_spec["paths"]
         assert "/groups/{groupId}" in live_spec["paths"]
+        assert "get" in live_spec["paths"]["/groups/{groupId}/memberships"]
 
 
 def _register_and_login(client, email="user@example.com", display_name="User", password="pw"):
@@ -648,3 +671,60 @@ def test_get_group_detail_permissions_and_invite_code(client):
         missing_resp = client.get(f"/api/v1/groups/{missing_id}", headers={"Authorization": f"Bearer {owner_token}"})
         assert missing_resp.status_code == 404
         assert missing_resp.json()["code"] == "NOT_FOUND"
+
+
+def test_list_group_members_pagination_permissions_and_deleted_user(client, fake_db):
+    owner_token, owner = _register_and_login(client, "mowner@example.com", "Owner Display")
+    m1_token, m1 = _register_and_login(client, "m1@example.com", "Member One")
+    _, m2 = _register_and_login(client, "m2@example.com", "Deleted Member")
+    outsider_token, _ = _register_and_login(client, "moutsider@example.com", "Outsider")
+
+    group = client.post(
+        "/api/v1/groups",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={"name": "Members Room"},
+    ).json()
+    gid = UUID(group["id"])
+    client.post(f"/api/v1/groups/{gid}/memberships", headers={"Authorization": f"Bearer {owner_token}"}, json={"userId": m1["id"]})
+    client.post(f"/api/v1/groups/{gid}/memberships", headers={"Authorization": f"Bearer {owner_token}"}, json={"userId": m2["id"]})
+
+    t1 = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
+    t2 = datetime(2026, 11, 1, 10, 0, tzinfo=UTC)
+    t3 = datetime(2026, 11, 1, 11, 0, tzinfo=UTC)
+    fake_db.memberships[(gid, UUID(owner["id"]))]["joined_at"] = t1
+    fake_db.memberships[(gid, UUID(m1["id"]))]["joined_at"] = t2
+    fake_db.memberships[(gid, UUID(m2["id"]))]["joined_at"] = t3
+    fake_db.users[UUID(m2["id"])]["deleted_at"] = datetime.now(UTC)
+
+    # Outsider gets 403, missing room gets 404
+    assert client.get(f"/api/v1/groups/{gid}/memberships", headers={"Authorization": f"Bearer {outsider_token}"}).status_code == 403
+    assert client.get(f"/api/v1/groups/{uuid4()}/memberships", headers={"Authorization": f"Bearer {owner_token}"}).status_code == 404
+
+    # Page 1 (limit=2) returns owner and m1 in joined_at ASC order with displayName
+    page1 = client.get(f"/api/v1/groups/{gid}/memberships?limit=2", headers={"Authorization": f"Bearer {m1_token}"})
+    assert page1.status_code == 200
+    p1 = page1.json()
+    assert len(p1["items"]) == 2
+    assert p1["items"][0]["userId"] == owner["id"]
+    assert p1["items"][0]["role"] == "owner"
+    assert p1["items"][0]["displayName"] == "Owner Display"
+    assert p1["items"][1]["userId"] == m1["id"]
+    assert p1["items"][1]["role"] == "member"
+    assert p1["items"][1]["displayName"] == "Member One"
+    assert p1["nextCursor"] is not None
+
+    # Page 2 returns deleted member with fallback displayName
+    page2 = client.get(
+        f"/api/v1/groups/{gid}/memberships?limit=2&cursor={p1['nextCursor']}",
+        headers={"Authorization": f"Bearer {m1_token}"},
+    )
+    assert page2.status_code == 200
+    p2 = page2.json()
+    assert len(p2["items"]) == 1
+    assert p2["items"][0]["userId"] == m2["id"]
+    assert p2["items"][0]["displayName"] == "Người dùng ứng dụng"
+    assert p2["nextCursor"] is None
+
+    # Invalid query params return 400
+    assert client.get(f"/api/v1/groups/{gid}/memberships?limit=0", headers={"Authorization": f"Bearer {m1_token}"}).status_code == 400
+    assert client.get(f"/api/v1/groups/{gid}/memberships?cursor=bad", headers={"Authorization": f"Bearer {m1_token}"}).status_code == 400

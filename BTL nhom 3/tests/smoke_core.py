@@ -111,6 +111,14 @@ def smoke(base_url, password):
     assert member_detail == {"id": group_id, "name": group["name"], "myRole": "member"}
     request("GET", f"/api/v1/groups/{group_id}", 403, token=outsider, code="FORBIDDEN")
     request("GET", f"/api/v1/groups/{uuid4()}", 404, token=owner, code="NOT_FOUND")
+    members_p1, _ = request("GET", f"{memberships}?limit=2", 200, token=member)
+    assert len(members_p1["items"]) == 2 and all("displayName" in item for item in members_p1["items"])
+    assert members_p1["nextCursor"] is not None
+    members_p2, _ = request("GET", f"{memberships}?limit=2&cursor={members_p1['nextCursor']}", 200, token=owner)
+    assert len(members_p2["items"]) == 1 and members_p2["items"][0]["userId"] == registered["id"]
+    assert members_p2["nextCursor"] is None
+    request("GET", memberships, 403, token=outsider, code="FORBIDDEN")
+    request("GET", f"/api/v1/groups/{uuid4()}/memberships", 404, token=owner, code="NOT_FOUND")
     relogin, _ = request("POST", "/api/v1/sessions", 201, body={"email": email, "password": password})
     joined, _ = request("POST", "/api/v1/memberships", 201, token=relogin["accessToken"], body={"inviteCode": group["inviteCode"]})
     assert joined["groupId"] == group_id and joined["userId"] == registered["id"] and joined["role"] == "member"
