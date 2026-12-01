@@ -22,6 +22,7 @@ if str(CORE_DIR) not in sys.path:
 
 os.environ.setdefault("JWT_SECRET", "0123456789abcdef0123456789abcdef")
 
+from app import auth as auth_module  # noqa: E402
 from app.auth import passwords  # noqa: E402
 from app.database import database  # noqa: E402
 from app.main import app  # noqa: E402
@@ -424,6 +425,7 @@ def test_refresh_session_rotates_token_and_rejects_invalid(client, fake_db):
     assert reg.status_code == 201
     login = client.post("/api/v1/sessions", json={"email": "ref@example.com", "password": "pw"})
     assert login.status_code == 201
+    old_access = login.json()["accessToken"]
     old_cookie = login.cookies.get("refreshToken")
     assert old_cookie
 
@@ -434,6 +436,7 @@ def test_refresh_session_rotates_token_and_rejects_invalid(client, fake_db):
     body = ref_resp.json()
     assert set(body) == {"accessToken", "tokenType", "expiresIn", "user"}
     assert body["tokenType"] == "Bearer" and body["expiresIn"] > 0
+    assert body["accessToken"] != old_access
     assert body["user"] == reg.json()
     set_cookie = ref_resp.headers.get("set-cookie", "")
     assert "refreshToken=" in set_cookie and "HttpOnly" in set_cookie
@@ -468,6 +471,55 @@ def test_refresh_session_rotates_token_and_rejects_invalid(client, fake_db):
     session["revoked_at"] = datetime.now(UTC)
     revoked = client.post("/api/v1/sessions/refresh")
     assert revoked.status_code == 401
+
+
+def test_refresh_session_issues_distinct_access_tokens_in_same_second(client, monkeypatch):
+    fixed_now = datetime.now(UTC).replace(microsecond=0)
+
+    class FixedDateTime:
+        @classmethod
+        def now(cls, tz=None):
+            return fixed_now if tz is not None else fixed_now.replace(tzinfo=None)
+
+    monkeypatch.setattr(auth_module, "datetime", FixedDateTime)
+
+    reg = client.post("/api/v1/users", json={"displayName": "SameSec", "email": "samesec@example.com", "password": "pw"})
+    assert reg.status_code == 201
+    login = client.post("/api/v1/sessions", json={"email": "samesec@example.com", "password": "pw"})
+    assert login.status_code == 201
+    access_0 = login.json()["accessToken"]
+    cookie_0 = login.cookies.get("refreshToken")
+    assert cookie_0
+
+    # Two consecutive refreshes within the exact same second must issue distinct access tokens
+    client.cookies.set("refreshToken", cookie_0)
+    first = client.post("/api/v1/sessions/refresh")
+    assert first.status_code == 200
+    access_1 = first.json()["accessToken"]
+    cookie_1 = first.cookies.get("refreshToken")
+    assert cookie_1 and cookie_1 != cookie_0
+    assert access_1 != access_0
+
+    client.cookies.set("refreshToken", cookie_1)
+    second = client.post("/api/v1/sessions/refresh")
+    assert second.status_code == 200
+    access_2 = second.json()["accessToken"]
+    cookie_2 = second.cookies.get("refreshToken")
+    assert cookie_2 and cookie_2 != cookie_1
+    assert access_2 != access_1
+    assert access_2 != access_0
+
+    # Rotated refresh tokens remain rejected with 401
+    for stale_cookie in (cookie_0, cookie_1):
+        client.cookies.set("refreshToken", stale_cookie)
+        replay = client.post("/api/v1/sessions/refresh")
+        assert replay.status_code == 401
+        assert replay.json()["code"] == "UNAUTHENTICATED"
+
+    # Latest access token works for authenticated endpoints
+    me_resp = client.get("/api/v1/me", headers={"Authorization": f"Bearer {access_2}"})
+    assert me_resp.status_code == 200
+    assert me_resp.json()["email"] == "samesec@example.com"
 
 
 def test_delete_current_session_revokes_session_and_clears_cookie(client):

@@ -62,12 +62,17 @@ def smoke(base_url, password):
     refreshed, ref_headers = request("POST", "/api/v1/sessions/refresh", 200, cookie=old_refresh)
     new_refresh = cookie_value(ref_headers)
     assert refreshed["user"]["id"] == registered["id"] and new_refresh != old_refresh
+    assert refreshed["accessToken"] != smoke_login["accessToken"]
+    refreshed_again, ref_headers_2 = request("POST", "/api/v1/sessions/refresh", 200, cookie=new_refresh)
+    rotated_refresh = cookie_value(ref_headers_2)
+    assert refreshed_again["accessToken"] != refreshed["accessToken"] and rotated_refresh != new_refresh
     request("POST", "/api/v1/sessions/refresh", 401, cookie=old_refresh, code="UNAUTHENTICATED")
+    request("POST", "/api/v1/sessions/refresh", 401, cookie=new_refresh, code="UNAUTHENTICATED")
     request("POST", "/api/v1/sessions/refresh", 401, code="UNAUTHENTICATED")
-    _, del_headers = request("DELETE", "/api/v1/sessions/current", 204, cookie=new_refresh)
+    _, del_headers = request("DELETE", "/api/v1/sessions/current", 204, cookie=rotated_refresh)
     assert "Max-Age=0" in del_headers.get("Set-Cookie", "")
-    request("GET", "/api/v1/me", 401, token=refreshed["accessToken"], code="UNAUTHENTICATED")
-    request("DELETE", "/api/v1/sessions/current", 401, cookie=new_refresh, code="UNAUTHENTICATED")
+    request("GET", "/api/v1/me", 401, token=refreshed_again["accessToken"], code="UNAUTHENTICATED")
+    request("DELETE", "/api/v1/sessions/current", 401, cookie=rotated_refresh, code="UNAUTHENTICATED")
 
     owner, owner_id = login("owner")
     me, _ = request("GET", "/api/v1/me", 200, token=owner)
