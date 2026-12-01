@@ -29,7 +29,7 @@ Chỉ sao chép `.env.example` khi thiết lập lần đầu. Khoá JWT nên gi
 | PostgreSQL Core và Notification | Qua `docker compose exec` | `core-db:5432`, `notification-db:5432` |
 | Redis | Qua `docker compose exec` | `redis:6379` |
 
-Swagger qua Gateway hiển thị các thao tác Core đã triển khai. Đăng nhập bằng tài khoản demo và nhập access token vào **Authorize** để chạy thao tác phòng. [Bộ kiểm tra Core](tests/smoke_core.py) tự lấy ID từ phản hồi và tạo một phòng mới cho mỗi lần chạy. Có thể truyền `--base-url http://127.0.0.1:<GATEWAY_PORT>` nếu đổi cổng.
+Swagger qua Gateway hiển thị các thao tác Core đã triển khai. Đăng nhập bằng tài khoản demo và nhập access token vào **Authorize** để chạy thao tác phòng. [Bộ kiểm tra Core](tests/smoke_core.py) tự lấy ID từ phản hồi và tạo dữ liệu thử cho mỗi lần chạy. Có thể truyền `--base-url http://127.0.0.1:<GATEWAY_PORT>` nếu đổi cổng. Xem [kết quả và lệnh chạy trên database riêng](docs/06-kiem-thu-core-tuan-13.md).
 
 Để kiểm tra phụ thuộc của Notification riêng, dùng `docker compose exec -T notification python -m worker`. Các dịch vụ nền tảng khởi động khi chưa có khóa AI hoặc token Telegram. Dừng môi trường bằng `docker compose down`. Dữ liệu PostgreSQL và Redis nằm trong volume Compose.
 

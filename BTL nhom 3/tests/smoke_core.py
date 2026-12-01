@@ -6,6 +6,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from uuid import UUID, uuid4
 
@@ -25,8 +26,10 @@ def smoke(base_url, password):
         with response:
             raw = response.read()
             payload = json.loads(raw) if raw else None
-            statuses = expected if isinstance(expected, tuple) else (expected,)
+            statuses = expected if isinstance(expected, (tuple, dict)) else (expected,)
             assert response.status in statuses, f"{method} {path}: expected {expected}, got {response.status}"
+            if isinstance(expected, dict):
+                code = expected[response.status]
             if code:
                 assert set(payload) == {"code", "message", "requestId"} and payload["code"] == code
                 UUID(payload["requestId"])
@@ -59,9 +62,20 @@ def smoke(base_url, password):
 
     smoke_login, smoke_headers = request("POST", "/api/v1/sessions", 201, body={"email": email, "password": password})
     old_refresh = cookie_value(smoke_headers)
-    refreshed, ref_headers = request("POST", "/api/v1/sessions/refresh", 200, cookie=old_refresh)
+    assert old_refresh
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        refreshes = [
+            executor.submit(request, "POST", "/api/v1/sessions/refresh", {200: None, 401: "UNAUTHENTICATED"}, cookie=old_refresh)
+            for _ in range(2)
+        ]
+        refresh_results = [future.result() for future in refreshes]
+    successes = [(payload, headers) for payload, headers in refresh_results if "accessToken" in payload]
+    failures = [payload for payload, _ in refresh_results if payload.get("code") == "UNAUTHENTICATED"]
+    assert len(successes) == len(failures) == 1
+    refreshed, ref_headers = successes[0]
     new_refresh = cookie_value(ref_headers)
-    assert refreshed["user"]["id"] == registered["id"] and new_refresh != old_refresh
+    assert new_refresh and new_refresh != old_refresh and "HttpOnly" in ref_headers["Set-Cookie"]
+    assert refreshed["user"]["id"] == registered["id"]
     assert refreshed["accessToken"] != smoke_login["accessToken"]
     refreshed_again, ref_headers_2 = request("POST", "/api/v1/sessions/refresh", 200, cookie=new_refresh)
     rotated_refresh = cookie_value(ref_headers_2)
@@ -73,12 +87,14 @@ def smoke(base_url, password):
     assert "Max-Age=0" in del_headers.get("Set-Cookie", "")
     request("GET", "/api/v1/me", 401, token=refreshed_again["accessToken"], code="UNAUTHENTICATED")
     request("DELETE", "/api/v1/sessions/current", 401, cookie=rotated_refresh, code="UNAUTHENTICATED")
+    print("PASS #14, #16, #17: registration, concurrent refresh 200/401, rotation and logout")
 
     owner, owner_id = login("owner")
     me, _ = request("GET", "/api/v1/me", 200, token=owner)
     assert me["id"] == owner_id and me["email"] == "owner@smartschedule.example.com"
     request("GET", "/api/v1/me", 401, code="UNAUTHENTICATED")
     request("GET", "/api/v1/me", 401, token="invalid-token", code="UNAUTHENTICATED")
+    print("PASS #15: current account 200 and missing or invalid token 401")
     member, member_id = login("member")
     outsider, outsider_id = login("outsider")
     group, _ = request("POST", "/api/v1/groups", 201, token=owner, body={"name": f"Smoke {uuid4()}"})
@@ -108,6 +124,13 @@ def smoke(base_url, password):
     request("POST", memberships, 404, token=owner, body={"userId": str(uuid4())}, code="NOT_FOUND")
     member_groups, _ = request("GET", "/api/v1/me/groups?limit=1", 200, token=member)
     assert any(item["id"] == group_id and item["myRole"] == "member" and "inviteCode" not in item for item in member_groups["items"])
+    second_group, _ = request("POST", "/api/v1/groups", 201, token=member, body={"name": f"Smoke page {uuid4()}"})
+    groups_p1, _ = request("GET", "/api/v1/me/groups?limit=1", 200, token=member)
+    assert groups_p1["items"] == [second_group]
+    assert groups_p1["nextCursor"]
+    query = urlencode({"limit": 1, "cursor": groups_p1["nextCursor"]})
+    groups_p2, _ = request("GET", f"/api/v1/me/groups?{query}", 200, token=member)
+    assert groups_p2["items"] == [{"id": group_id, "name": group["name"], "myRole": "member"}]
     request("GET", "/api/v1/me/groups?limit=0", 400, token=member, code="INVALID_QUERY")
     request("GET", "/api/v1/me/groups?cursor=invalid", 400, token=member, code="INVALID_QUERY")
     owner_detail, _ = request("GET", f"/api/v1/groups/{group_id}", 200, token=owner)
@@ -117,10 +140,18 @@ def smoke(base_url, password):
     request("GET", f"/api/v1/groups/{group_id}", 403, token=outsider, code="FORBIDDEN")
     request("GET", f"/api/v1/groups/{uuid4()}", 404, token=owner, code="NOT_FOUND")
     relogin, _ = request("POST", "/api/v1/sessions", 201, body={"email": email, "password": password})
-    joined, _ = request("POST", "/api/v1/memberships", 201, token=relogin["accessToken"], body={"inviteCode": group["inviteCode"]})
+    invitee = relogin["accessToken"]
+    invite = {"inviteCode": group["inviteCode"]}
+    invitee_groups, _ = request("GET", "/api/v1/me/groups", 200, token=invitee)
+    assert invitee_groups == {"items": [], "nextCursor": None}
+    request("POST", "/api/v1/memberships", 401, body=invite, code="UNAUTHENTICATED")
+    joined, _ = request("POST", "/api/v1/memberships", 201, token=invitee, body=invite)
     assert joined["groupId"] == group_id and joined["userId"] == registered["id"] and joined["role"] == "member"
-    request("POST", "/api/v1/memberships", 409, token=relogin["accessToken"], body={"inviteCode": group["inviteCode"]}, code="CONFLICT")
-    request("POST", "/api/v1/memberships", 404, token=relogin["accessToken"], body={"inviteCode": "invalid-code"}, code="NOT_FOUND")
+    request("POST", "/api/v1/memberships", 409, token=invitee, body=invite, code="CONFLICT")
+    request("POST", "/api/v1/memberships", 404, token=invitee, body={"inviteCode": "invalid-code"}, code="NOT_FOUND")
+    invitee_groups, _ = request("GET", "/api/v1/me/groups", 200, token=invitee)
+    assert invitee_groups == {"items": [member_detail], "nextCursor": None}
+    print("PASS #18, #19, #20: invite join, group pagination and isolation, owner-only invite code")
     members_p1, _ = request("GET", f"{memberships}?limit=2", 200, token=member)
     assert len(members_p1["items"]) == 2 and all("displayName" in item for item in members_p1["items"])
     assert members_p1["nextCursor"] is not None
@@ -129,6 +160,9 @@ def smoke(base_url, password):
     assert members_p2["nextCursor"] is None
     request("GET", memberships, 403, token=outsider, code="FORBIDDEN")
     request("GET", f"/api/v1/groups/{uuid4()}/memberships", 404, token=owner, code="NOT_FOUND")
+    request("GET", f"{memberships}?limit=0", 400, token=owner, code="INVALID_QUERY")
+    request("GET", f"{memberships}?cursor=invalid", 400, token=member, code="INVALID_QUERY")
+    print("PASS #21: membership pagination, display names, access control and invalid query")
     request("GET", messages, 401, code="UNAUTHENTICATED")
     request("GET", messages, 403, token=outsider, code="FORBIDDEN")
     request("GET", f"{messages}?limit=0", 400, token=owner, code="INVALID_QUERY")
@@ -145,6 +179,7 @@ def smoke(base_url, password):
     assert page["items"] == [first] and page["nextCursor"]
     page, _ = request("GET", f"{messages}?limit=1&after={page['nextCursor']}", 200, token=member)
     assert page == {"items": [second], "nextCursor": None}
+    print("PASS chat regression: add-member contention, send, reply, history pagination and outsider 403")
 
     spec, _ = request("GET", "/openapi.json", 200)
     assert set(spec["paths"]) == {
