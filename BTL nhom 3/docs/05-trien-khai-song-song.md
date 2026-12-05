@@ -95,6 +95,79 @@ Quy tắc:
 - `leadMinutes` là `null` khi hội thoại không nêu rõ. Core tự áp giá trị mặc định.
 - Core tự bổ sung `reminderId`, `status`, `errorCode`, xử lý `Idempotency-Key` và phát sự kiện. AI không làm các việc này.
 
+### Bộ dữ liệu hội thoại tiếng Việt dùng chung (#60)
+
+Tệp chuẩn hóa dùng chung cho AI, Core và Web nằm tại `services/ai/samples/vn_dataset.json` (17 ca hợp lệ theo `AnalyzeRequest`/`AnalyzeResult`, kiểm thử bằng `services/ai/tests/test_vn_dataset.py`).
+
+| Mã ca | `outcome` mong đợi | Nội dung kiểm thử |
+| --- | --- | --- |
+| `AI-01` | `scheduled` | Chốt giờ rõ ràng kèm nhắc trước 15 phút (tương thích 100% mẫu Tuần 13 `resolved`). |
+| `AI-02` | `needs_clarification` | Hai mốc giờ mâu thuẫn cùng ngày, chưa chốt (tương thích 100% mẫu Tuần 13 `clarify`). |
+| `AI-03` | `scheduled` | Chốt giờ buổi chiều (`2h30 chiều`) kèm địa điểm, không nêu `leadMinutes` (`null`). |
+| `AI-04` | `scheduled` | Chốt ngắn gọn kế thừa đề xuất gần nhất, nhắc trước 1 giờ (`leadMinutes: 60`). |
+| `AI-05` | `scheduled` | Đổi giờ (`8h30` → `10h`) rồi chốt ngắn gọn, kế thừa đủ ngày, địa điểm (`Phòng A`) và `leadMinutes: 15`. |
+| `AI-06` | `scheduled` | Hai lịch trong cùng hội thoại, dùng `focusMessageId` để chọn nhánh cần tạo lịch. |
+| `AI-07` | `scheduled` | Đồng thuận tự nhiên không dùng từ khóa `chốt` (`Ok vậy cứ 15h30 ... nha`). |
+| `AI-08` | `needs_clarification` | Bất đồng về ngày họp dù cùng một mốc giờ. |
+| `AI-09` | `needs_clarification` | Bất đồng cả ngày lẫn giờ với 3 đề xuất khác nhau. |
+| `AI-10` | `needs_clarification` | Có lời chốt ban đầu nhưng bị phản đối ngay sau đó và chưa chốt lại (`needsBusinessDecisionA03: true`, liên quan #62). |
+| `AI-11` | `no_action` | Phủ định chốt giờ tường minh (`Chưa chốt ...`). |
+| `AI-12` | `no_action` | Hội thoại tán gẫu không có lịch hẹn. |
+| `AI-13` | `scheduled` | Chốt ban đầu -> bị phản đối -> xác nhận mới chốt giờ cuối (`needsBusinessDecisionA03: true`, liên quan #62). |
+| `AI-14` | `scheduled` | Nêu cấu hình nhắc trước (`nhắc trước 15 phút`) ngay trong chính tin gọi `@ai`. |
+| `AI-15` | `scheduled` | Lời chốt họp `10h` sau tin ngoài lề rủ đi ăn `19h30`, giữ đúng ngày `14/12`, `10h` và `location: Phòng A`. |
+| `AI-16` | `needs_clarification` | Yêu cầu đặt lịch có giờ nhưng thiếu ngày (`needsBusinessDecisionA03: true`, cần chốt giữa `needs_clarification`/`no_action` ở #62). |
+| `AI-17` | `needs_clarification` | Yêu cầu đặt lịch có ngày và địa điểm nhưng thiếu giờ (`needsBusinessDecisionA03: true`, cần chốt ở #62). |
+
+Từ gốc repo (hoặc thư mục `BTL nhom 3`), Core/Web có thể liệt kê hoặc chạy lại một ca cụ thể:
+
+```powershell
+python "BTL nhom 3/services/ai/run_demo.py" --list-cases
+python "BTL nhom 3/services/ai/run_demo.py" --case AI-04
+```
+
+### Quy tắc phân biệt hỏi lại và không cần tạo lịch (#62)
+
+Đầu ra của `services/ai/analyzer.py` được quyết định theo bảng dưới đây (kiểm thử tự động tại `services/ai/tests/test_clarify_rules.py` và đạt 17/17 ca khớp hoàn toàn trên `services/ai/samples/vn_dataset.json`):
+
+| Mã luật | Ý định đặt lịch | Tình trạng thống nhất | Thông tin ngày/giờ/phụ | `outcome` | Quy tắc đầu ra (`reminder`, `question`, `evidenceMessageIds`) | Mã ca kiểm thử |
+| --- | --- | --- | --- | --- | --- | --- |
+| R1 | Có | Đã chốt (từ khóa chốt hoặc đồng thuận tự nhiên), không bị phản đối sau đó | Đủ ngày + giờ (thiếu `location` hoặc `leadMinutes` vẫn hợp lệ -> `null`) | `scheduled` | `reminder` đầy đủ (`location`/`leadMinutes` có thể `null`), `question=null`, `evidenceMessageIds` chứa tin chốt (+ tin đề xuất giờ nếu kế thừa). | `AI-01`, `AI-03`–`AI-07`, `AI-14`, `AI-15` |
+| R2 | Có | Chốt cũ -> bị phản đối/đề xuất mốc mới -> **có lời xác nhận mới chốt lại** | Đủ ngày + giờ theo lời chốt mới nhất | `scheduled` | Tạo lịch theo lời chốt mới nhất, `question=null`, `evidenceMessageIds` gắn với lời chốt mới nhất. | `AI-13` |
+| R3 | Có | Chốt cũ -> bị phản đối/đề xuất mốc mới và **chưa chốt lại** | Có mốc mâu thuẫn hoặc bị bác bỏ sau lời chốt | `needs_clarification` | `reminder=null`, `question` nêu rõ các lựa chọn cạnh tranh (hoặc hỏi chọn lại mốc), `evidenceMessageIds` gồm tin chốt cũ và tin phản đối. | `AI-10` |
+| R4 | Có | Chưa chốt, có từ 2 đề xuất giờ và/hoặc ngày cạnh tranh trở lên | Bất đồng giờ, bất đồng ngày hoặc cả hai | `needs_clarification` | `reminder=null`, `question` liệt kê đủ các lựa chọn, `evidenceMessageIds` gồm đúng các tin bất đồng. | `AI-02`, `AI-08`, `AI-09` |
+| R5 | Có | Đã chốt/yêu cầu đặt lịch | Có giờ, **thiếu ngày** | `needs_clarification` | `reminder=null`, `question` hỏi bổ sung ngày, `evidenceMessageIds` gồm tin chốt (+ tin nguồn giờ nếu kế thừa). | `AI-16` |
+| R6 | Có | Đã chốt/yêu cầu đặt lịch | Có ngày (có thể kèm `location`), **thiếu giờ** | `needs_clarification` | `reminder=null`, `question` hỏi bổ sung giờ, `evidenceMessageIds` gồm tin chốt (+ tin nguồn ngày nếu kế thừa). | `AI-17` |
+| R7 | Có / Nêu giờ | Phủ định chốt tường minh (`chưa chốt`, `không chốt`, `không đồng ý`...) và không có lời chốt lại sau đó | Bất kỳ | `no_action` | `reminder=null`, `question=null`, `evidenceMessageIds=[]`. | `AI-11` |
+| R8 | Không rõ / Ngoài chủ đề / 1 đề xuất chưa chốt | Hội thoại tán gẫu, thiếu cả ngày lẫn giờ, hoặc chỉ có 1 đề xuất đơn lẻ chưa chốt & không có mâu thuẫn | Không đủ căn cứ hoặc chưa có đồng thuận/mâu thuẫn | `no_action` | `reminder=null`, `question=null`, `evidenceMessageIds=[]`. | `AI-12` |
+
+**Ví dụ JSON bàn giao cho Core/Web:**
+
+- Nhánh `needs_clarification` — hai đề xuất cạnh tranh: xem `services/ai/samples/clarify.request.json` và `services/ai/samples/clarify.response.json` (ở mục trên).
+- Nhánh `needs_clarification` — thiếu thông tin bắt buộc (thiếu giờ ở `AI-17`, hoặc phản đối sau lời chốt ở `AI-10`):
+
+```json
+{
+  "outcome": "needs_clarification",
+  "evidenceMessageIds": [
+    "18000000-0000-4000-8000-000000000002"
+  ],
+  "reminder": null,
+  "question": "Nhóm định họp ngày 19/12 tại Phòng B lúc mấy giờ?"
+}
+```
+
+- Nhánh `no_action` — hội thoại ngoài chủ đề (`AI-12`, cặp mẫu cố định tại `services/ai/samples/no_action.request.json` và `services/ai/samples/no_action.response.json`):
+
+```json
+{
+  "outcome": "no_action",
+  "evidenceMessageIds": [],
+  "reminder": null,
+  "question": null
+}
+```
+
 ## Dữ liệu mẫu Notification
 
 ### Hợp đồng sự kiện lịch nhắc (W13-18)
