@@ -76,7 +76,7 @@ class ReminderDraft(_Strict):
     @field_validator("startsAt")
     @classmethod
     def _aware(cls, v: datetime) -> datetime:
-        if v.tzinfo is None:
+        if v.tzinfo is None or v.utcoffset() is None:
             raise ValueError("startsAt phải có offset múi giờ")
         return v
 
@@ -89,6 +89,8 @@ class AnalyzeResult(_Strict):
 
     @model_validator(mode="after")
     def _check_outcome(self) -> "AnalyzeResult":
+        if len(set(self.evidenceMessageIds)) != len(self.evidenceMessageIds):
+            raise ValueError("evidenceMessageIds không được trùng lặp")
         if self.outcome is Outcome.scheduled:
             if self.reminder is None or self.question is not None:
                 raise ValueError("scheduled cần reminder và question=null")
