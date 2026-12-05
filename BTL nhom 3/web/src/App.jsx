@@ -46,6 +46,7 @@ export default function App() {
   const [membersError, setMembersError] = useState(null);
 
   const [headerNotice, setHeaderNotice] = useState(null);
+  const [latestAnalysisRunByGroup, setLatestAnalysisRunByGroup] = useState({});
 
   const clearAuthState = useCallback((notice = null) => {
     saveStoredSession(null);
@@ -58,9 +59,18 @@ export default function App() {
     setMembers([]);
     setMembersNextCursor(null);
     setMembersError(null);
+    setLatestAnalysisRunByGroup({});
     if (notice) {
       setSessionNotice(notice);
     }
+  }, []);
+
+  const handleAnalysisRunCreated = useCallback((runHandoff) => {
+    if (!runHandoff?.groupId || !runHandoff?.location) return;
+    setLatestAnalysisRunByGroup((prev) => ({
+      ...prev,
+      [runHandoff.groupId]: runHandoff,
+    }));
   }, []);
 
   const handleSessionExpired = useCallback(
@@ -391,6 +401,10 @@ export default function App() {
           groupDetail={groupDetail}
           members={members}
           roomError={roomError}
+          latestAnalysisRun={
+            selectedGroupId ? latestAnalysisRunByGroup[selectedGroupId] || null : null
+          }
+          onAnalysisRunCreated={handleAnalysisRunCreated}
           onSessionExpired={handleSessionExpired}
         />
 
