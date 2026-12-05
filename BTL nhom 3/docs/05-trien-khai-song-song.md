@@ -168,6 +168,24 @@ python "BTL nhom 3/services/ai/run_demo.py" --case AI-04
 }
 ```
 
+### Kiểm thử hợp đồng Core–AI và ID bằng chứng (#63)
+
+Bộ kiểm thử hợp đồng nằm tại `services/ai/tests/test_contract.py`, kiểm tra đồng thời model (`AnalyzeRequest`, `AnalyzeResult`, `validate_pair` trong `services/ai/schemas.py`) và biên HTTP (`POST /internal/analyze` trong `services/ai/main.py`).
+
+**Ba nhóm lỗi hợp đồng và cách Core (C03 #48) nhận diện:**
+
+| Nhóm lỗi | Nguyên nhân / Ca kiểm thử chính | Phản hồi từ AI / Điểm bắt lỗi | Hành vi khuyến nghị cho Core (C03 #48) |
+| --- | --- | --- | --- |
+| **Nhóm A — Request sai hợp đồng** | `seq` trùng/đảo thứ tự/nhỏ hơn `1`; `id` tin nhắn trùng; `timezone` không thuộc IANA; `triggerMessageId` hoặc `focusMessageId` không nằm trong `messages`; `messages` rỗng; gửi thừa trường ngoài hợp đồng (ví dụ `senderType`). | AI trả HTTP `422` (`detail` liệt kê trường lỗi từ Pydantic). | Lọc bỏ `senderType=ai` và chỉ ánh xạ `{id, seq, text}` theo `seq` tăng dần trước khi gọi AI; không gửi nếu `triggerMessageId` không thuộc danh sách sau lọc. Nếu nhận `422`, ghi `AnalysisRun.status = "failed"` (ví dụ `errorCode = "AI_INVALID_REQUEST"`). |
+| **Nhóm B — Response sai cấu trúc** | `scheduled` thiếu `reminder`/có `question`/rỗng `evidenceMessageIds`; `needs_clarification` thiếu `question`/có `reminder`/rỗng `evidenceMessageIds`; `no_action` có `evidenceMessageIds` không rỗng hoặc có `reminder`/`question`; `startsAt` thiếu offset múi giờ; `leadMinutes < 0`; `evidenceMessageIds` trùng UUID; thừa trường lạ. | Biên AI tự validate bằng `response_model=AnalyzeResult`; phía Core bắt khi parse JSON trả về thành `AnalyzeResult` (hoặc schema tương đương). | Không tạo `Reminder` hay tin hỏi lại; cập nhật `AnalysisRun.status = "failed"` với `errorCode = "AI_INVALID_RESPONSE"`. |
+| **Nhóm C — `evidenceMessageIds` lạ** | Response đúng cấu trúc `AnalyzeResult` nhưng có ít nhất 1 UUID không nằm trong `request.messages`. | Biên AI (`main.py`) gọi `validate_pair(request, result)` trước khi trả kết quả: nếu sai trả HTTP `500` với `detail.code = "INVALID_AI_OUTPUT"`. Phía Core vẫn cần đối chiếu lại tập ID đã gửi. | Từ chối kết quả, không tạo `Reminder` hay tin AI; cập nhật `AnalysisRun.status = "failed"` với `errorCode = "AI_INVALID_EVIDENCE"` (hoặc `"INVALID_AI_OUTPUT"`). |
+
+**Lưu ý phối hợp C03 (#48):** Tại thời điểm chốt #63, `services/core/` chưa có endpoint `POST /api/v1/groups/{groupId}/analysis-runs` và chưa gọi `http://ai:8001/internal/analyze`, nên kiểm thử thực tế qua biên HTTP được xác minh trực tiếp vào AI Service (`uvicorn main:app --port 8001`). Khi TV1 hoàn tất C03, chạy lại 1 lượt thật từ Core sang AI với hội thoại có xen tin `senderType=ai`.
+
+```powershell
+python -m pytest "BTL nhom 3/services/ai/tests" -v
+```
+
 ## Dữ liệu mẫu Notification
 
 ### Hợp đồng sự kiện lịch nhắc (W13-18)
