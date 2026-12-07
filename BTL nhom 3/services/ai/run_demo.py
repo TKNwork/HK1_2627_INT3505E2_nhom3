@@ -73,6 +73,9 @@ def format_case_list(cases: list[dict]) -> str:
 
 
 def main() -> None:
+    if not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
+
     parser = argparse.ArgumentParser(
         description="Chạy phân tích hội thoại AI và lưu kết quả JSON phục vụ demo."
     )

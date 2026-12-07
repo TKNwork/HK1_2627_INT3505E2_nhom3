@@ -106,6 +106,16 @@ def test_special_a02_a03_cases_metadata_and_contract():
     assert ai_15_reminder["location"] == "Phòng A"
 
 
+@pytest.mark.parametrize(
+    ("case_id", "evidence_seqs"),
+    [("AI-05", [1, 3]), ("AI-14", [2, 3]), ("AI-15", [1, 3])],
+)
+def test_expected_evidence_includes_inherited_details(case_id, evidence_seqs):
+    case = next(case for case in _load_cases() if case["id"] == case_id)
+    ids_by_seq = {msg["seq"]: msg["id"] for msg in case["request"]["messages"]}
+    assert case["expected"]["evidenceMessageIds"] == [ids_by_seq[seq] for seq in evidence_seqs]
+
+
 def test_ai01_and_ai02_match_week13_samples_100_percent():
     cases_by_id = {c["id"]: c for c in _load_cases()}
 
