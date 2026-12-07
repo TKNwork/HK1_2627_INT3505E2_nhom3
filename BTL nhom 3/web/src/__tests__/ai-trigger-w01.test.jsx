@@ -746,6 +746,10 @@ describe('[T14-W01] Issue #54 · Gọi @AI từ tin nhắn thật trong phòng',
       ).toBe(true);
     });
 
+    await user.type(screen.getByLabelText(/Nội dung tin nhắn/i), 'Tin thường');
+    await user.click(screen.getByTestId('send-message-submit'));
+    expect(await screen.findByText('Tin thường')).toBeInTheDocument();
+
     // Chuyển sang phòng B rồi để request phòng A mất response
     await user.click(screen.getByTestId(`room-item-${GROUP_B}`));
     expect(await screen.findByTestId('chat-room-title')).toHaveTextContent('Phòng Dự Án B');
@@ -763,16 +767,22 @@ describe('[T14-W01] Issue #54 · Gọi @AI từ tin nhắn thật trong phòng',
     const errBanner = await screen.findByTestId('ai-run-error');
     const firstKey = errBanner.getAttribute('data-idempotency-key');
 
+    await user.type(screen.getByLabelText(/Nội dung tin nhắn/i), '@AI yêu cầu thứ hai');
+    await user.click(screen.getByTestId('send-message-submit'));
+    await waitFor(() => expect(screen.getByTestId('ai-run-accepted'))
+      .toHaveAttribute('data-run-id', server.createdRuns[1]?.runId));
     await user.click(screen.getByTestId('retry-analysis-run-btn'));
-    const acceptedBanner = await screen.findByTestId('ai-run-accepted');
+    await waitFor(() => expect(screen.queryByTestId('ai-run-error')).not.toBeInTheDocument());
 
     const runPosts = server.recordedRequests.filter(
       (r) => r.method === 'POST' && r.path === `/groups/${GROUP_A}/analysis-runs`,
     );
-    expect(runPosts).toHaveLength(2);
+    expect(runPosts).toHaveLength(3);
     expect(runPosts[0].idempotencyKey).toBe(firstKey);
-    expect(runPosts[1].idempotencyKey).toBe(firstKey);
-    expect(server.createdRuns).toHaveLength(1);
-    expect(acceptedBanner).toHaveAttribute('data-run-id', server.createdRuns[0].runId);
+    expect(runPosts[1].idempotencyKey).not.toBe(firstKey);
+    expect(runPosts[2].idempotencyKey).toBe(firstKey);
+    expect(runPosts[2].body).toEqual(runPosts[0].body);
+    expect(server.createdRuns).toHaveLength(2);
+    expect(screen.getByTestId('ai-run-accepted')).toHaveAttribute('data-run-id', server.createdRuns[0].runId);
   });
 });
