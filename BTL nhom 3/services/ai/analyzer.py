@@ -5,12 +5,16 @@ Chiến lược hiện tại: rule-based tiếng Việt tất định (không ph
 """
 from __future__ import annotations
 
+import logging
+import os
 import re
 from datetime import date, datetime, time
 from typing import Optional
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from context_builder import build_context
+from llm_client import LLMClientError, analyze_with_ollama
 from schemas import (
     AnalyzeRequest,
     AnalyzeResult,
@@ -19,6 +23,10 @@ from schemas import (
     ReminderDraft,
     validate_pair,
 )
+
+logger = logging.getLogger(__name__)
+
+VALID_AI_ENGINES = ("rule", "hybrid")
 
 # Các dấu hiệu chốt giờ (loại trừ phủ định như "chưa chốt", "không chốt").
 _CONFIRM_RE = re.compile(
@@ -306,8 +314,16 @@ def _detect_clarification(
     return None
 
 
-def analyze_conversation(request: AnalyzeRequest) -> AnalyzeResult:
-    """Phân tích hội thoại để trích xuất lịch nhắc hoặc câu hỏi làm rõ."""
+def get_ai_engine() -> str:
+    """Đọc công tắc AI_ENGINE từ biến môi trường ('rule' mặc định, hoặc 'hybrid')."""
+    raw = os.getenv("AI_ENGINE", "rule").strip().lower()
+    if raw == "hybrid":
+        return "hybrid"
+    return "rule"
+
+
+def analyze_conversation_rule(request: AnalyzeRequest) -> AnalyzeResult:
+    """Phân tích hội thoại bằng bộ luật tiếng Việt tất định (mốc baseline Pha 1 & lớp fallback)."""
     tz = ZoneInfo(request.timezone)
     messages = request.messages
     trigger_msg = next((m for m in messages if m.id == request.triggerMessageId), None)
@@ -506,3 +522,25 @@ def analyze_conversation(request: AnalyzeRequest) -> AnalyzeResult:
     )
     validate_pair(request, result)
     return result
+
+
+def analyze_conversation(request: AnalyzeRequest) -> AnalyzeResult:
+    """Điểm vào chính phân tích hội thoại theo công tắc AI_ENGINE ('rule' | 'hybrid').
+
+    - AI_ENGINE=rule (mặc định): chạy bộ luật tiếng Việt offline 100%.
+    - AI_ENGINE=hybrid: chạy context_builder -> Ollama (qwen2.5:3b) -> validate_pair;
+      nếu Ollama tắt, timeout, trả JSON sai hoặc lọt ID lạ thì tự động fallback về bộ luật.
+    """
+    if get_ai_engine() == "hybrid":
+        try:
+            context = build_context(request)
+            result = analyze_with_ollama(request, context=context)
+            validate_pair(request, result)
+            return result
+        except (LLMClientError, ValueError, Exception) as exc:  # noqa: BLE001
+            logger.warning(
+                "Hybrid LLM lỗi (%s); tự động fallback về bộ luật analyzer.py",
+                exc,
+            )
+
+    return analyze_conversation_rule(request)
