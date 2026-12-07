@@ -100,7 +100,6 @@ export default function ChatPanel({
 
   const isMountedRef = useRef(true);
   const loadRequestSeqRef = useRef(0);
-  const aiOperationSeqRef = useRef({});
   const aiStateByGroupRef = useRef({});
   const sendingByGroupRef = useRef({});
 
@@ -120,19 +119,16 @@ export default function ChatPanel({
     sendingByGroupRef.current = {};
     setSendErrorByGroup({});
     aiStateByGroupRef.current = {};
-    aiOperationSeqRef.current = {};
     setAiStateByGroup({});
   }, [currentUser?.id]);
 
-  function updateAiStateForGroup(targetGroupId, nextState) {
-    const nextMap = { ...aiStateByGroupRef.current };
-    if (nextState) {
-      nextMap[targetGroupId] = nextState;
-    } else {
-      delete nextMap[targetGroupId];
-    }
-    aiStateByGroupRef.current = nextMap;
-    setAiStateByGroup(nextMap);
+  function updateAiOperation(group, triggerId, state) {
+    const operations = { ...aiStateByGroupRef.current[group] };
+    if (state) operations[triggerId] = state;
+    else delete operations[triggerId];
+    const next = { ...aiStateByGroupRef.current, [group]: operations };
+    aiStateByGroupRef.current = next;
+    setAiStateByGroup(next);
   }
 
   function setGroupEntry(setter, targetGroupId, value) {
@@ -152,7 +148,7 @@ export default function ChatPanel({
   const focusTarget = groupId ? focusTargetByGroup[groupId] || null : null;
   const sending = Boolean(groupId && sendingByGroup[groupId]);
   const sendError = groupId ? sendErrorByGroup[groupId] || null : null;
-  const aiState = groupId ? aiStateByGroup[groupId] || null : null;
+  const aiOperations = Object.values(aiStateByGroup[groupId] || {});
 
   const draftHasAiMention = useMemo(() => hasAiMention(draftText), [draftText]);
 
@@ -358,15 +354,12 @@ export default function ChatPanel({
     { attemptCount = 1, isRetry = false, tokenToUse = null } = {},
   ) {
     const originGroupId = operation.groupId;
-    const nextOpSeq = (aiOperationSeqRef.current[originGroupId] || 0) + 1;
-    aiOperationSeqRef.current[originGroupId] = nextOpSeq;
-
+    const triggerId = operation.payload.triggerMessageId;
     const activeToken = tokenToUse || latestTokenRef.current || token;
     pauseTrackingRun(originGroupId);
 
-    updateAiStateForGroup(originGroupId, {
+    const pending = {
       phase: isRetry ? 'retrying' : 'creating',
-      opSeq: nextOpSeq,
       operation,
       triggerSeq,
       triggerText,
@@ -374,7 +367,8 @@ export default function ChatPanel({
       attemptCount,
       error: null,
       retryable: false,
-    });
+    };
+    updateAiOperation(originGroupId, triggerId, pending);
 
     try {
       const accepted = await coreApi.createAnalysisRun(activeToken, originGroupId, {
@@ -383,7 +377,7 @@ export default function ChatPanel({
         idempotencyKey: operation.idempotencyKey,
       });
 
-      if (!isMountedRef.current) return null;
+      if (!isMountedRef.current || aiStateByGroupRef.current[originGroupId]?.[triggerId] !== pending) return null;
 
       const handoff = {
         id: accepted.id,
@@ -401,44 +395,35 @@ export default function ChatPanel({
         acceptedAt: new Date().toISOString(),
       };
 
-      if (aiOperationSeqRef.current[originGroupId] === nextOpSeq) {
-        updateAiStateForGroup(originGroupId, null);
-      }
+      updateAiOperation(originGroupId, triggerId, null);
 
       startTrackingRun(handoff);
       onAnalysisRunCreated?.(handoff);
       return handoff;
     } catch (err) {
-      if (!isMountedRef.current) return null;
+      if (!isMountedRef.current || aiStateByGroupRef.current[originGroupId]?.[triggerId] !== pending) return null;
 
       if (err.status === 401) {
         onSessionExpired?.(err.message);
       }
 
-      if (aiOperationSeqRef.current[originGroupId] === nextOpSeq) {
-        updateAiStateForGroup(originGroupId, {
-          phase: 'error',
-          opSeq: nextOpSeq,
-          operation,
-          triggerSeq,
-          triggerText,
-          focusSeq,
-          attemptCount,
-          error: {
-            status: err.status || 0,
-            code: err.code || 'ERROR',
-            message: err.message || 'Không thể tạo lần phân tích AI.',
-            requestId: err.requestId || null,
-          },
-          retryable: isRetryableAnalysisError(err),
-        });
-      }
+      updateAiOperation(originGroupId, triggerId, {
+        ...pending,
+        phase: 'error',
+        error: {
+          status: err.status || 0,
+          code: err.code || 'ERROR',
+          message: err.message || 'Không thể tạo lần phân tích AI.',
+          requestId: err.requestId || null,
+        },
+        retryable: isRetryableAnalysisError(err),
+      });
       return null;
     }
   }
 
-  async function handleRetryAnalysisRun(targetGroupId) {
-    const current = aiStateByGroupRef.current[targetGroupId];
+  async function handleRetryAnalysisRun(targetGroupId, triggerId) {
+    const current = aiStateByGroupRef.current[targetGroupId]?.[triggerId];
     if (
       !current ||
       current.phase !== 'error' ||
@@ -461,6 +446,34 @@ export default function ChatPanel({
         tokenToUse: latestTokenRef.current || token,
       },
     );
+  }
+
+  async function syncAfterSend(originGroupId, originToken, previousLastSeq, originPageLimit, created) {
+    // Nếu vẫn đang ở cuối lịch sử của đúng phòng ban đầu, đồng bộ tin xen kẽ từ thành viên khác
+    if (
+      isMountedRef.current &&
+      activeGroupIdRef.current === originGroupId &&
+      previousLastSeq
+    ) {
+      try {
+        const delta = await coreApi.listMessages(
+          latestTokenRef.current || originToken,
+          originGroupId,
+          {
+            after: previousLastSeq,
+            limit: originPageLimit,
+          },
+        );
+        if (isMountedRef.current && activeGroupIdRef.current === originGroupId) {
+          setMessages((prev) =>
+            mergeMessagesBySeq(prev, [...(delta?.items || []), created]),
+          );
+          setNextCursor(delta?.nextCursor ?? null);
+        }
+      } catch {
+        // Tin mới tạo đã được chèn vào danh sách trước đó
+      }
+    }
   }
 
   async function handleSendMessage(event) {
@@ -525,7 +538,7 @@ export default function ChatPanel({
             focusMessageId: originFocusTarget?.id || null,
           });
 
-          await submitAnalysisOperation(
+          void submitAnalysisOperation(
             operation,
             {
               triggerSeq: created.seq ?? null,
@@ -541,31 +554,7 @@ export default function ChatPanel({
         }
       }
 
-      // Nếu vẫn đang ở cuối lịch sử của đúng phòng ban đầu, đồng bộ tin xen kẽ từ thành viên khác
-      if (
-        isMountedRef.current &&
-        activeGroupIdRef.current === originGroupId &&
-        previousLastSeq
-      ) {
-        try {
-          const delta = await coreApi.listMessages(
-            latestTokenRef.current || originToken,
-            originGroupId,
-            {
-              after: previousLastSeq,
-              limit: originPageLimit,
-            },
-          );
-          if (isMountedRef.current && activeGroupIdRef.current === originGroupId) {
-            setMessages((prev) =>
-              mergeMessagesBySeq(prev, [...(delta?.items || []), created]),
-            );
-            setNextCursor(delta?.nextCursor ?? null);
-          }
-        } catch {
-          // Tin mới tạo đã được chèn vào danh sách trước đó
-        }
-      }
+      void syncAfterSend(originGroupId, originToken, previousLastSeq, originPageLimit, created);
     } catch (err) {
       if (!isMountedRef.current) return;
       if (err.status === 401) {
@@ -696,8 +685,9 @@ export default function ChatPanel({
         </div>
       )}
 
-      {(aiState?.phase === 'creating' || aiState?.phase === 'retrying') && (
+      {aiOperations.map((aiState) => aiState.phase !== 'error' ? (
         <div
+          key={aiState.operation.payload.triggerMessageId}
           className="banner banner-info ai-run-banner"
           role="progressbar"
           aria-label="Đang gửi yêu cầu phân tích AI"
@@ -719,10 +709,9 @@ export default function ChatPanel({
             )}
           </div>
         </div>
-      )}
-
-      {aiState?.phase === 'error' && (
+      ) : (
         <div
+          key={aiState.operation.payload.triggerMessageId}
           className="banner banner-error ai-run-banner"
           role="alert"
           data-testid="ai-run-error"
@@ -751,7 +740,7 @@ export default function ChatPanel({
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={() => handleRetryAnalysisRun(groupId)}
+                onClick={() => handleRetryAnalysisRun(groupId, aiState.operation.payload.triggerMessageId)}
                 data-testid="retry-analysis-run-btn"
               >
                 Thử gọi lại @AI
@@ -760,16 +749,16 @@ export default function ChatPanel({
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => updateAiStateForGroup(groupId, null)}
+              onClick={() => updateAiOperation(groupId, aiState.operation.payload.triggerMessageId, null)}
               data-testid="dismiss-ai-run-btn"
             >
               Đóng
             </button>
           </div>
         </div>
-      )}
+      ))}
 
-      {!aiState && activeTrackedRun && (
+      {activeTrackedRun && (
         <AnalysisRunStatusBanner
           run={activeTrackedRun}
           onRetryCheck={() => retryTrackingRun(groupId)}
