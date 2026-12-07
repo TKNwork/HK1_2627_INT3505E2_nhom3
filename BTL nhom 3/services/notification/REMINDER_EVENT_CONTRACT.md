@@ -50,4 +50,28 @@ GROUP BY version, status
 ORDER BY version, status;
 ```
 
-Xem [bảng các trường bắt buộc và cách chạy validator](../../docs/05-trien-khai-song-song.md#hợp-đồng-sự-kiện-lịch-nhắc-w13-18). `python -m worker --validate-event` kiểm tra từng JSON qua stdin. Quy tắc dựa trên lịch sử sự kiện áp dụng khi tích hợp consumer.
+Xem [bảng các trường bắt buộc và cách chạy validator](../../docs/05-trien-khai-song-song.md#hợp-đồng-sự-kiện-lịch-nhắc-w13-18). `python -m worker --validate-event` kiểm tra từng JSON qua stdin.
+
+## Redis Stream và worker · #67
+
+Core #51 phát JSON sau khi PostgreSQL đã commit bằng `XADD smartschedule:reminders * payload <JSON>`. Khi phát lại, giữ nguyên `eventId` và JSON. Notification dùng consumer group `notification` và bắt đầu đọc từ `0-0` khi tạo group lần đầu. Giữ các entry chưa được xác nhận trong stream để worker có thể đọc lại.
+
+Worker xử lý `reminder.created` bằng một giao dịch PostgreSQL ghi sự kiện và các lượt `pending`. Sau khi commit thành công, worker mới gửi `XACK`. Mỗi lần khởi động có tên consumer riêng. `XAUTOCLAIM` nhận lại các entry chưa được xác nhận sau 30 giây. Nếu lần trước đã commit, khóa DB giữ nguyên các lượt hiện có.
+
+Payload sai được ghi log theo Redis stream ID, tên trường và loại lỗi, sau đó xác nhận để worker tiếp tục. Entry `updated` và `cancelled` nằm trong danh sách chờ xác nhận để triển khai xử lý phiên bản ở #68. `list_due_deliveries()` chỉ trả các lượt `pending` có `scheduled_at <= now()` theo đồng hồ PostgreSQL. Bước gửi Telegram sẽ dùng dữ liệu này ở issue tiếp theo.
+
+### Chạy thử bằng Redis và PostgreSQL
+
+Chạy từ thư mục dự án trong PowerShell với cấu hình Compose demo.
+
+```powershell
+docker compose up -d --build notification-worker
+Get-Content -Raw services/notification/samples/reminder.created.json |
+  docker compose exec -T redis redis-cli -x XADD smartschedule:reminders '*' payload
+docker compose logs notification-worker
+docker compose exec -T notification-db psql -U smartschedule -d smartschedule_notification -c "SELECT scheduled_at, status, scheduled_at <= now() AS due, count(*) FROM reminder_deliveries GROUP BY 1,2,3 ORDER BY 1"
+```
+
+Với lịch mẫu họp lúc 10:00, nhắc trước 15 phút, payload có `09:45:00+07:00` và PostgreSQL trả `02:45:00+00` khi hiển thị ở UTC. Để kiểm tra trước hạn, dùng bản sao fixture với ID mới và `sendAt` trong tương lai. Truy vấn phải trả `pending` và `due = false`. Có thể chạy `docker compose restart notification-worker` rồi kiểm tra lại.
+
+Đã thử bằng Redis 7 và PostgreSQL 17 trong Docker với JSON mẫu. Hai payload lỗi (thiếu trường và `sendAt` là số) có log riêng. Worker vẫn ghi hai lượt cho mỗi lịch hợp lệ. Worker nhận lại một entry do consumer thử nghiệm đã đọc nhưng chưa xác nhận. Sau restart và phát lại, số lượt vẫn giữ nguyên. Ca sự kiện do Core phát qua Redis chờ #51.

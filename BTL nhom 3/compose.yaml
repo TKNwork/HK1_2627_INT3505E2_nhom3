@@ -82,11 +82,12 @@ services:
   notification:
     build: ./services/notification
     environment:
-      DB_HOST: notification-db
-      DB_NAME: smartschedule_notification
-      DB_USER: smartschedule
-      DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification-local}
-      REDIS_URL: redis://redis:6379/0
+      <<: &notification-worker-env
+        DB_HOST: notification-db
+        DB_NAME: smartschedule_notification
+        DB_USER: smartschedule
+        DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification-local}
+        REDIS_URL: redis://redis:6379/0
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       NOTIFICATION_INTERNAL_API_KEY: ${NOTIFICATION_INTERNAL_API_KEY:-}
@@ -102,6 +103,17 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+
+  notification-worker:
+    build: ./services/notification
+    command: [sh, -c, 'python -m migrate && exec python -m worker --consume']
+    environment: *notification-worker-env
+    depends_on:
+      notification-db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
 
   gateway:
     image: nginx:alpine
