@@ -26,7 +26,10 @@ function mergeUniqueById(existing, incoming) {
   return result;
 }
 
-export default function App() {
+export default function App({
+  analysisPollIntervalMs,
+  onAnalysisRunCompleted: onAnalysisRunCompletedProp,
+} = {}) {
   const [session, setSession] = useState(() => loadStoredSession());
   const [verifyingSession, setVerifyingSession] = useState(() => Boolean(loadStoredSession()));
   const [sessionNotice, setSessionNotice] = useState(null);
@@ -47,6 +50,7 @@ export default function App() {
 
   const [headerNotice, setHeaderNotice] = useState(null);
   const [latestAnalysisRunByGroup, setLatestAnalysisRunByGroup] = useState({});
+  const [completedAnalysisRunByGroup, setCompletedAnalysisRunByGroup] = useState({});
 
   const clearAuthState = useCallback((notice = null) => {
     saveStoredSession(null);
@@ -60,6 +64,7 @@ export default function App() {
     setMembersNextCursor(null);
     setMembersError(null);
     setLatestAnalysisRunByGroup({});
+    setCompletedAnalysisRunByGroup({});
     if (notice) {
       setSessionNotice(notice);
     }
@@ -72,6 +77,30 @@ export default function App() {
       [runHandoff.groupId]: runHandoff,
     }));
   }, []);
+
+  const handleAnalysisRunUpdated = useCallback((runSnapshot) => {
+    if (!runSnapshot?.groupId || !runSnapshot?.runId) return;
+    setLatestAnalysisRunByGroup((prev) => ({
+      ...prev,
+      [runSnapshot.groupId]: runSnapshot,
+    }));
+  }, []);
+
+  const handleAnalysisRunCompleted = useCallback(
+    (completedRun) => {
+      if (!completedRun?.groupId || !completedRun?.runId) return;
+      setLatestAnalysisRunByGroup((prev) => ({
+        ...prev,
+        [completedRun.groupId]: completedRun,
+      }));
+      setCompletedAnalysisRunByGroup((prev) => ({
+        ...prev,
+        [completedRun.groupId]: completedRun,
+      }));
+      onAnalysisRunCompletedProp?.(completedRun);
+    },
+    [onAnalysisRunCompletedProp],
+  );
 
   const handleSessionExpired = useCallback(
     async (fallbackMessage) => {
@@ -404,7 +433,13 @@ export default function App() {
           latestAnalysisRun={
             selectedGroupId ? latestAnalysisRunByGroup[selectedGroupId] || null : null
           }
+          completedAnalysisRun={
+            selectedGroupId ? completedAnalysisRunByGroup[selectedGroupId] || null : null
+          }
+          analysisPollIntervalMs={analysisPollIntervalMs}
           onAnalysisRunCreated={handleAnalysisRunCreated}
+          onAnalysisRunUpdated={handleAnalysisRunUpdated}
+          onAnalysisRunCompleted={handleAnalysisRunCompleted}
           onSessionExpired={handleSessionExpired}
         />
 

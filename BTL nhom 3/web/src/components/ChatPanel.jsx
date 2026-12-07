@@ -4,6 +4,11 @@ import {
   createAnalysisRunOperation,
   hasAiMention,
 } from '../api/client.js';
+import {
+  DEFAULT_ANALYSIS_POLL_INTERVAL_MS,
+  useAnalysisRunTracker,
+} from '../hooks/useAnalysisRunTracker.js';
+import AnalysisRunStatusBanner from './AnalysisRunStatusBanner.jsx';
 
 function mergeMessagesBySeq(existing, incoming) {
   const byId = new Map();
@@ -36,21 +41,6 @@ function isRetryableAnalysisError(err) {
   );
 }
 
-function formatRunStatusLabel(status) {
-  switch (status) {
-    case 'queued':
-      return 'Đang chờ xử lý (queued)';
-    case 'processing':
-      return 'Đang phân tích (processing)';
-    case 'completed':
-      return 'Hoàn tất (completed)';
-    case 'failed':
-      return 'Thất bại (failed)';
-    default:
-      return status || 'queued';
-  }
-}
-
 export default function ChatPanel({
   token,
   currentUser,
@@ -59,7 +49,12 @@ export default function ChatPanel({
   members,
   roomError,
   latestAnalysisRun = null,
+  completedAnalysisRun = null,
   onAnalysisRunCreated,
+  onAnalysisRunUpdated,
+  onAnalysisRunCompleted,
+  analysisPollIntervalMs = DEFAULT_ANALYSIS_POLL_INTERVAL_MS,
+  analysisRequestTimeoutMs = 0,
   onSessionExpired,
 }) {
   const [messages, setMessages] = useState([]);
@@ -78,7 +73,24 @@ export default function ChatPanel({
   const [sendingByGroup, setSendingByGroup] = useState({});
   const [sendErrorByGroup, setSendErrorByGroup] = useState({});
   const [aiStateByGroup, setAiStateByGroup] = useState({});
-  const [localLatestRunByGroup, setLocalLatestRunByGroup] = useState({});
+
+  const {
+    activeRun: activeTrackedRun,
+    startTrackingRun,
+    retryTrackingRun,
+    pauseTrackingRun,
+    dismissTrackedRun,
+  } = useAnalysisRunTracker({
+    token,
+    groupId,
+    currentUserId: currentUser?.id,
+    externalLatestRun: latestAnalysisRun,
+    pollIntervalMs: analysisPollIntervalMs,
+    requestTimeoutMs: analysisRequestTimeoutMs,
+    onAnalysisRunUpdated,
+    onAnalysisRunCompleted,
+    onSessionExpired,
+  });
 
   const activeGroupIdRef = useRef(groupId);
   activeGroupIdRef.current = groupId;
@@ -110,7 +122,6 @@ export default function ChatPanel({
     aiStateByGroupRef.current = {};
     aiOperationSeqRef.current = {};
     setAiStateByGroup({});
-    setLocalLatestRunByGroup({});
   }, [currentUser?.id]);
 
   function updateAiStateForGroup(targetGroupId, nextState) {
@@ -142,9 +153,6 @@ export default function ChatPanel({
   const sending = Boolean(groupId && sendingByGroup[groupId]);
   const sendError = groupId ? sendErrorByGroup[groupId] || null : null;
   const aiState = groupId ? aiStateByGroup[groupId] || null : null;
-  const activeLatestRun =
-    (latestAnalysisRun && latestAnalysisRun.groupId === groupId ? latestAnalysisRun : null) ||
-    (groupId ? localLatestRunByGroup[groupId] || null : null);
 
   const draftHasAiMention = useMemo(() => hasAiMention(draftText), [draftText]);
 
@@ -354,6 +362,7 @@ export default function ChatPanel({
     aiOperationSeqRef.current[originGroupId] = nextOpSeq;
 
     const activeToken = tokenToUse || latestTokenRef.current || token;
+    pauseTrackingRun(originGroupId);
 
     updateAiStateForGroup(originGroupId, {
       phase: isRetry ? 'retrying' : 'creating',
@@ -396,10 +405,7 @@ export default function ChatPanel({
         updateAiStateForGroup(originGroupId, null);
       }
 
-      setLocalLatestRunByGroup((prev) => ({
-        ...prev,
-        [originGroupId]: handoff,
-      }));
+      startTrackingRun(handoff);
       onAnalysisRunCreated?.(handoff);
       return handoff;
     } catch (err) {
@@ -630,7 +636,11 @@ export default function ChatPanel({
         : 'Gửi tin';
 
   return (
-    <section className="chat-panel" aria-label="Hội thoại trong phòng">
+    <section
+      className="chat-panel"
+      aria-label="Hội thoại trong phòng"
+      data-completed-run-id={completedAnalysisRun?.runId || ''}
+    >
       <header className="chat-header">
         <div>
           <h2 data-testid="chat-room-title">
@@ -759,37 +769,13 @@ export default function ChatPanel({
         </div>
       )}
 
-      {!aiState && activeLatestRun && (
-        <div
-          className="banner banner-success ai-run-banner"
-          role="status"
-          data-testid="ai-run-accepted"
-          data-run-id={activeLatestRun.runId}
-          data-group-id={activeLatestRun.groupId}
-          data-location={activeLatestRun.location || ''}
-          data-trigger-message-id={activeLatestRun.triggerMessageId}
-          data-focus-message-id={activeLatestRun.focusMessageId || ''}
-          data-idempotency-key={activeLatestRun.idempotencyKey}
-        >
-          <div className="banner-title">
-            Đã tiếp nhận phân tích @AI · {formatRunStatusLabel(activeLatestRun.status)}
-          </div>
-          <div className="banner-meta">
-            Run ID: <code>{activeLatestRun.runId}</code> · Tin kích hoạt:{' '}
-            {activeLatestRun.triggerSeq ? `#${activeLatestRun.triggerSeq} · ` : ''}
-            <code>{activeLatestRun.triggerMessageId}</code>
-            {activeLatestRun.focusMessageId && (
-              <>
-                {' · '}Ngữ cảnh: <code>{activeLatestRun.focusMessageId}</code>
-              </>
-            )}
-          </div>
-          {activeLatestRun.location && (
-            <div className="banner-meta">
-              Location bàn giao: <code data-testid="ai-run-location">{activeLatestRun.location}</code>
-            </div>
-          )}
-        </div>
+      {!aiState && activeTrackedRun && (
+        <AnalysisRunStatusBanner
+          run={activeTrackedRun}
+          onRetryCheck={() => retryTrackingRun(groupId)}
+          onPauseTracking={() => pauseTrackingRun(groupId)}
+          onDismiss={() => dismissTrackedRun(groupId)}
+        />
       )}
 
       <div className="messages-viewport" data-testid="messages-list">

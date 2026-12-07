@@ -18,6 +18,12 @@
   --success-border: #bbf7d0;
   --info-bg: #eff6ff;
   --info-border: #bfdbfe;
+  --warning-bg: #fffbeb;
+  --warning-border: #fde68a;
+  --warning-text: #92400e;
+  --neutral-bg: #f1f5f9;
+  --neutral-border: #cbd5e1;
+  --neutral-text: #334155;
   --owner-bg: #fef3c7;
   --owner-text: #92400e;
   --member-bg: #e0f2fe;
@@ -316,6 +322,18 @@ select:focus {
   background: var(--info-bg);
   border-color: var(--info-border);
   color: #1e40af;
+}
+
+.banner-warning {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+  color: var(--warning-text);
+}
+
+.banner-neutral {
+  background: var(--neutral-bg);
+  border-color: var(--neutral-border);
+  color: var(--neutral-text);
 }
 
 /* App Layout */
@@ -753,6 +771,40 @@ select:focus {
   gap: 0.25rem;
 }
 
+.ai-run-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ai-run-detail {
+  font-size: 0.86rem;
+}
+
+.polling-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  background: var(--primary);
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .polling-dot {
+    animation: ai-polling-pulse 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes ai-polling-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
 .ai-run-banner code {
   font-size: 0.78rem;
   word-break: break-all;
@@ -764,6 +816,10 @@ select:focus {
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
+}
+
+.ai-run-actions .btn {
+  min-block-size: 32px;
 }
 
 .pagination-bar {

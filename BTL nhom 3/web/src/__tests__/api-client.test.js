@@ -5,7 +5,12 @@ import {
   createAnalysisRunOperation,
   createIdempotencyKey,
   hasAiMention,
+  isAbortError,
+  isAnalysisRunPending,
+  isAnalysisRunTerminal,
   loadStoredSession,
+  normalizeAnalysisRun,
+  resolveAnalysisRunLocation,
   saveStoredSession,
 } from '../api/client.js';
 import { parseGroupIdFromPath } from '../App.jsx';
@@ -293,6 +298,167 @@ describe('API Client & Helpers Contract Tests', () => {
       name: 'ApiRequestError',
       status: 0,
       code: 'NETWORK_ERROR',
+    });
+  });
+
+  it('resolveAnalysisRunLocation chuẩn hóa Location hợp lệ (tương đối & same-origin) và từ chối cross-origin/sai tài nguyên', () => {
+    const groupId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const runId = '11111111-1111-4111-8111-111111111111';
+
+    expect(
+      resolveAnalysisRunLocation(`/api/v1/groups/${groupId}/analysis-runs/${runId}?source=header`),
+    ).toEqual({
+      apiPath: `/groups/${groupId}/analysis-runs/${runId}?source=header`,
+      location: `/api/v1/groups/${groupId}/analysis-runs/${runId}?source=header`,
+      groupId,
+      runId,
+    });
+
+    expect(resolveAnalysisRunLocation(`/groups/${groupId}/analysis-runs/${runId}`)).toEqual({
+      apiPath: `/groups/${groupId}/analysis-runs/${runId}`,
+      location: `/api/v1/groups/${groupId}/analysis-runs/${runId}`,
+      groupId,
+      runId,
+    });
+
+    const sameOriginUrl = `${window.location.origin}/api/v1/groups/${groupId}/analysis-runs/${runId}`;
+    expect(resolveAnalysisRunLocation(sameOriginUrl)).toEqual({
+      apiPath: `/groups/${groupId}/analysis-runs/${runId}`,
+      location: `/api/v1/groups/${groupId}/analysis-runs/${runId}`,
+      groupId,
+      runId,
+    });
+
+    expect(() =>
+      resolveAnalysisRunLocation(`https://evil.example.com/api/v1/groups/${groupId}/analysis-runs/${runId}`),
+    ).toThrowError(ApiRequestError);
+    expect(() =>
+      resolveAnalysisRunLocation(`//evil.example.com/api/v1/groups/${groupId}/analysis-runs/${runId}`),
+    ).toThrowError(ApiRequestError);
+    expect(() => resolveAnalysisRunLocation('/api/v1/me')).toThrowError(ApiRequestError);
+    expect(() => resolveAnalysisRunLocation('')).toThrowError(ApiRequestError);
+  });
+
+  it('phân biệt trạng thái pending/terminal và chuẩn hóa AnalysisRun từ GET Location', () => {
+    expect(isAnalysisRunPending('queued')).toBe(true);
+    expect(isAnalysisRunPending('processing')).toBe(true);
+    expect(isAnalysisRunPending('completed')).toBe(false);
+    expect(isAnalysisRunPending('failed')).toBe(false);
+
+    expect(isAnalysisRunTerminal('completed')).toBe(true);
+    expect(isAnalysisRunTerminal('failed')).toBe(true);
+    expect(isAnalysisRunTerminal('queued')).toBe(false);
+    expect(isAnalysisRunTerminal('processing')).toBe(false);
+
+    expect(
+      normalizeAnalysisRun(
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          status: 'failed',
+          outcome: null,
+          evidenceMessageIds: [],
+          reminderId: null,
+          question: null,
+          errorCode: 'AI_TIMEOUT',
+        },
+        {
+          groupId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          location: '/api/v1/groups/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/analysis-runs/11111111-1111-4111-8111-111111111111',
+        },
+      ),
+    ).toMatchObject({
+      id: '11111111-1111-4111-8111-111111111111',
+      runId: '11111111-1111-4111-8111-111111111111',
+      status: 'failed',
+      errorCode: 'AI_TIMEOUT',
+      outcome: null,
+    });
+
+    expect(() =>
+      normalizeAnalysisRun({
+        id: '11111111-1111-4111-8111-111111111111',
+        status: 'completed',
+        outcome: null,
+      }),
+    ).toThrowError(ApiRequestError);
+  });
+
+  it('coreApi.getAnalysisRunByLocation gọi GET theo đúng Location kèm Bearer token, chuyển tiếp signal và phân biệt AbortError với lỗi mạng', async () => {
+    const groupId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const runId = '11111111-1111-4111-8111-111111111111';
+    const location = `/api/v1/groups/${groupId}/analysis-runs/${runId}?trace=w02`;
+
+    const fetchSpy = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: runId,
+          status: 'completed',
+          outcome: 'scheduled',
+          evidenceMessageIds: ['22222222-2222-4222-8222-222222222222'],
+          reminderId: '33333333-3333-4333-8333-333333333333',
+          question: null,
+          errorCode: null,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const controller = new AbortController();
+    const run = await coreApi.getAnalysisRunByLocation('tok-w02', location, {
+      signal: controller.signal,
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0][0]).toBe(location);
+    expect(fetchSpy.mock.calls[0][1]).toMatchObject({
+      method: 'GET',
+      credentials: 'same-origin',
+      signal: controller.signal,
+      headers: {
+        Authorization: 'Bearer tok-w02',
+      },
+    });
+    expect(run).toMatchObject({
+      id: runId,
+      runId,
+      groupId,
+      location,
+      status: 'completed',
+      outcome: 'scheduled',
+      reminderId: '33333333-3333-4333-8333-333333333333',
+      evidenceMessageIds: ['22222222-2222-4222-8222-222222222222'],
+      httpStatus: 200,
+    });
+
+    // AbortError phải được giữ nguyên để lớp polling không hiển thị nhầm thành lỗi mạng
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new DOMException('The operation was aborted.', 'AbortError');
+      }),
+    );
+
+    try {
+      await coreApi.getAnalysisRunByLocation('tok-w02', location, { signal: controller.signal });
+      expect.unreachable('Phải ném AbortError');
+    } catch (err) {
+      expect(isAbortError(err)).toBe(true);
+      expect(err).not.toBeInstanceOf(ApiRequestError);
+    }
+
+    // TimeoutError phải chuyển thành ApiRequestError với code TIMEOUT_ERROR
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new DOMException('The operation timed out.', 'TimeoutError');
+      }),
+    );
+
+    await expect(coreApi.getAnalysisRunByLocation('tok-w02', location)).rejects.toMatchObject({
+      name: 'ApiRequestError',
+      status: 0,
+      code: 'TIMEOUT_ERROR',
     });
   });
 });
