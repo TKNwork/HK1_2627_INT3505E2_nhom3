@@ -260,6 +260,14 @@ def test_r8_off_topic_and_handover_no_action_sample_match_contract():
          Outcome.scheduled, []),
         (["Họp 10h nhé.", "@AI đặt lịch họp lúc 10h giúp nhóm."], Outcome.needs_clarification, ["10h", "ngày nào"]),
         (["@AI đặt lịch họp ngày 08/12/2026."], Outcome.needs_clarification, ["08/12", "mấy giờ"]),
+        (["Chốt họp 10h ngày 08/12/2026.", "Chốt 15h được không?", "@AI tạo lịch."],
+         Outcome.needs_clarification, ["10h", "15h"]),
+        (["Họp 10h ngày 08/12/2026 nhé?", "Chốt 10h được không?", "@AI xem lịch."],
+         Outcome.no_action, []),
+        (["Chốt họp 10h ngày 08/12/2026.", "Mình bận gửi slide lúc 9h, 10h họp được.", "@AI tạo lịch."],
+         Outcome.scheduled, []),
+        (["Chốt họp 10h ngày 08/12/2026.", "10h mình bận gửi slide.", "@AI tạo lịch."],
+         Outcome.needs_clarification, ["10h"]),
     ],
 )
 def test_objections_and_direct_requests(dialogue, outcome, question_parts):
@@ -272,4 +280,8 @@ def test_objections_and_direct_requests(dialogue, outcome, question_parts):
     if outcome == Outcome.scheduled:
         assert result.reminder.startsAt.hour == 10
     else:
-        assert all(part in result.question for part in question_parts)
+        assert result.reminder is None
+        if question_parts:
+            assert all(part in result.question for part in question_parts)
+        else:
+            assert result.question is None
