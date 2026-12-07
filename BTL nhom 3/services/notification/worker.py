@@ -56,26 +56,50 @@ class ReminderEvent(BaseModel):
         return self
 
 
-def record_created(event: ReminderEvent) -> bool:
-    """Persist the event and all recipient deliveries in one transaction."""
+def apply_reminder_event(event: ReminderEvent) -> str:
+    """Serialize version changes per reminder and commit them with the delivery changes."""
     with connect() as connection:
+        connection.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            (str(event.reminderId),),
+        )
+        if connection.execute(
+            "SELECT 1 FROM applied_reminder_events WHERE event_id = %s", (event.eventId,),
+        ).fetchone():
+            return "replay"
+
+        latest = connection.execute(
+            """SELECT version FROM applied_reminder_events
+               WHERE reminder_id = %s ORDER BY version DESC LIMIT 1""",
+            (event.reminderId,),
+        ).fetchone()
+        if latest and event.version <= latest["version"]:
+            return "version_conflict" if event.version == latest["version"] else "stale"
+
         inserted = connection.execute(
             """INSERT INTO applied_reminder_events
                (event_id, reminder_id, version, group_id, event_type)
                VALUES (%s, %s, %s, %s, %s)
-               ON CONFLICT DO NOTHING RETURNING event_id""",
+               ON CONFLICT (event_id) DO NOTHING RETURNING event_id""",
             (event.eventId, event.reminderId, event.version, event.groupId, event.type),
         ).fetchone()
         if not inserted:
-            return False
-        with connection.cursor() as cursor:
-            cursor.executemany(
-                """INSERT INTO reminder_deliveries (reminder_id, version, user_id, scheduled_at)
-                   VALUES (%s, %s, %s, %s)""",
-                [(event.reminderId, event.version, user_id, event.sendAt)
-                 for user_id in dict.fromkeys(event.recipientUserIds)],
-            )
-        return True
+            return "replay"
+
+        connection.execute(
+            """UPDATE reminder_deliveries SET status = 'cancelled'
+               WHERE reminder_id = %s AND version < %s AND status IN ('pending', 'failed')""",
+            (event.reminderId, event.version),
+        )
+        if event.sendAt is not None:
+            with connection.cursor() as cursor:
+                cursor.executemany(
+                    """INSERT INTO reminder_deliveries (reminder_id, version, user_id, scheduled_at)
+                       VALUES (%s, %s, %s, %s)""",
+                    [(event.reminderId, event.version, user_id, event.sendAt)
+                     for user_id in dict.fromkeys(event.recipientUserIds)],
+                )
+        return "applied"
 
 
 def list_due_deliveries(limit=100):
@@ -98,21 +122,17 @@ def ensure_group(queue):
             raise
 
 
-def process_entry(queue, entry_id, fields, *, recovered=False):
+def process_entry(queue, entry_id, fields):
     try:
         event = ReminderEvent.model_validate_json(fields.get(b"payload"))
     except ValidationError as error:
         details = [(item["loc"], item["type"]) for item in error.errors(include_input=False)]
         LOGGER.warning("Rejected stream_id=%s validation=%s", entry_id, details)
     else:
-        if event.type != "reminder.created":
-            if not recovered:
-                LOGGER.info("Deferred stream_id=%s event_id=%s type=%s", entry_id, event.eventId, event.type)
-            return
-        inserted = record_created(event)
-        LOGGER.info("%s stream_id=%s event_id=%s reminder_id=%s version=%s send_at=%s",
-                    "Applied" if inserted else "Already recorded", entry_id, event.eventId,
-                    event.reminderId, event.version, event.sendAt)
+        outcome = apply_reminder_event(event)
+        level = logging.WARNING if outcome == "version_conflict" else logging.INFO
+        LOGGER.log(level, "%s stream_id=%s event_id=%s reminder_id=%s version=%s send_at=%s",
+                   outcome, entry_id, event.eventId, event.reminderId, event.version, event.sendAt)
     queue.xack(STREAM, GROUP, entry_id)
 
 
@@ -126,7 +146,7 @@ def consume(queue, consumer):
                     STREAM, GROUP, consumer, CLAIM_IDLE_MS, start_id=cursor, count=10,
                 )
                 for entry_id, fields in recovered:
-                    process_entry(queue, entry_id, fields, recovered=True)
+                    process_entry(queue, entry_id, fields)
                 for _, entries in queue.xreadgroup(
                     GROUP, consumer, {STREAM: ">"}, count=10, block=1000,
                 ):
