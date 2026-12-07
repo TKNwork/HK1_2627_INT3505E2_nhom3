@@ -16,20 +16,13 @@ sys.path.insert(0, str(AI_DIR))
 from analyzer import analyze_conversation  # noqa: E402
 from schemas import AnalyzeRequest, AnalyzeResult, Outcome, validate_pair  # noqa: E402
 
-_A03_PENDING_IDS = {"AI-10", "AI-16", "AI-17"}
-
-
 def _load_cases() -> list[dict]:
     return json.loads(DATASET_PATH.read_text(encoding="utf-8"))["cases"]
 
 
-def _load_a02_cases() -> list[dict]:
-    return [c for c in _load_cases() if c["id"] not in _A03_PENDING_IDS]
-
-
-@pytest.mark.parametrize("case", _load_a02_cases(), ids=lambda c: c["id"])
-def test_vn_dataset_a02_scope_cases_match_expected(case: dict):
-    """Toàn bộ 14 ca thuộc phạm vi hiện tại (trừ 3 ca chờ #62) phải khớp 100% expected."""
+@pytest.mark.parametrize("case", _load_cases(), ids=lambda c: c["id"])
+def test_vn_dataset_all_17_cases_match_expected(case: dict):
+    """Toàn bộ 17/17 ca trong vn_dataset.json phải khớp 100% expected (hoàn tất #61 và #62)."""
     req = AnalyzeRequest(**case["request"])
     expected = AnalyzeResult(**case["expected"])
 
@@ -37,20 +30,6 @@ def test_vn_dataset_a02_scope_cases_match_expected(case: dict):
     validate_pair(req, actual)
 
     assert actual == expected
-
-
-def test_a03_pending_cases_keep_existing_behavior():
-    """Giữ nguyên hành vi 3 ca chờ quyết định nghiệp vụ ở #62 (AI-10, AI-16, AI-17)."""
-    cases_by_id = {c["id"]: c for c in _load_cases()}
-
-    res_10 = analyze_conversation(AnalyzeRequest(**cases_by_id["AI-10"]["request"]))
-    assert res_10.outcome is Outcome.scheduled
-
-    res_16 = analyze_conversation(AnalyzeRequest(**cases_by_id["AI-16"]["request"]))
-    assert res_16.outcome is Outcome.no_action
-
-    res_17 = analyze_conversation(AnalyzeRequest(**cases_by_id["AI-17"]["request"]))
-    assert res_17.outcome is Outcome.no_action
 
 
 def test_reschedule_keeps_date_location_and_lead_minutes():
