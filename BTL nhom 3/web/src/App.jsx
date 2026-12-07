@@ -377,17 +377,6 @@ export default function App({
     return list;
   }, [reminderEvidenceById]);
 
-  const activeRunForRoom = selectedGroupId
-    ? latestAnalysisRunByGroup[selectedGroupId] || completedAnalysisRunByGroup[selectedGroupId] || null
-    : null;
-
-  const matchedReminderForBanner = useMemo(() => {
-    if (activeRunForRoom?.outcome !== 'scheduled' || !activeRunForRoom.reminderId) {
-      return null;
-    }
-    return reminders.find((item) => item.id === activeRunForRoom.reminderId) || null;
-  }, [activeRunForRoom, reminders]);
-
   const handleJumpToReminder = useCallback(async (reminderId) => {
     if (!reminderId) return;
     const scrollSeq = ++reminderScrollSeqRef.current;
@@ -580,7 +569,7 @@ export default function App({
           completedAnalysisRun={
             selectedGroupId ? completedAnalysisRunByGroup[selectedGroupId] || null : null
           }
-          matchedReminder={matchedReminderForBanner}
+          reminders={reminders}
           reminderEvidenceIds={reminderEvidenceIds}
           evidenceJumpRequest={evidenceJumpRequest}
           analysisPollIntervalMs={analysisPollIntervalMs}

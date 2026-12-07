@@ -1,3 +1,4 @@
+import { findMatchingClarificationMessage } from '../components/ChatPanel.jsx';
 import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -506,6 +507,16 @@ function seedSession(user, token) {
 describe('[T14-W03] Issue #56 · Hiển thị câu hỏi, lịch chung và tin làm căn cứ', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('Ghép câu hỏi trùng nội dung theo đúng tin kích hoạt', () => {
+    const question = 'Họp lúc mấy giờ?';
+    const run = { status: 'completed', outcome: 'needs_clarification', question,
+      triggerMessageId: 'trigger-b', triggerSeq: 4 };
+    const first = { id: 'q-a', senderType: 'ai', text: question, seq: 3, replyToId: 'trigger-a' };
+    const second = { ...first, id: 'q-b', seq: 5, replyToId: 'trigger-b' };
+    expect(findMatchingClarificationMessage([first], run)).toBeNull();
+    expect(findMatchingClarificationMessage([first, second], run)).toBe(second);
   });
 
   it('Fixture scheduled: ghép đúng reminderId (10h, nhắc 9h45, Asia/Ho_Chi_Minh, địa điểm trống không hiện dữ liệu giả), tải lại Web và tài khoản thứ hai cùng phòng thấy đúng cùng lịch', async () => {
