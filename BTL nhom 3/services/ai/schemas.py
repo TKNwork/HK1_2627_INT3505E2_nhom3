@@ -107,9 +107,13 @@ class AnalyzeResult(_Strict):
         return self
 
 
+class InvalidEvidenceError(ValueError):
+    """The analysis references messages outside its request."""
+
+
 def validate_pair(request: AnalyzeRequest, result: AnalyzeResult) -> None:
     """Kiểm tra chéo: ID căn cứ phải thuộc request."""
     known = {m.id for m in request.messages}
     unknown = [i for i in result.evidenceMessageIds if i not in known]
     if unknown:
-        raise ValueError(f"evidenceMessageIds không thuộc request: {unknown}")
+        raise InvalidEvidenceError(f"evidenceMessageIds không thuộc request: {unknown}")

@@ -119,7 +119,7 @@ Tệp chuẩn hóa dùng chung cho AI, Core và Web nằm tại `services/ai/sam
 | `AI-16` | `needs_clarification` | Yêu cầu đặt lịch có giờ nhưng thiếu ngày (`needsBusinessDecisionA03: true`, cần chốt giữa `needs_clarification`/`no_action` ở #62). |
 | `AI-17` | `needs_clarification` | Yêu cầu đặt lịch có ngày và địa điểm nhưng thiếu giờ (`needsBusinessDecisionA03: true`, cần chốt ở #62). |
 
-Từ gốc repo (hoặc thư mục `BTL nhom 3`), Core/Web có thể liệt kê hoặc chạy lại một ca cụ thể:
+Từ thư mục gốc của Git repository, Core/Web có thể liệt kê hoặc chạy lại một ca cụ thể:
 
 ```powershell
 python "BTL nhom 3/services/ai/run_demo.py" --list-cases
@@ -178,11 +178,12 @@ Bộ kiểm thử hợp đồng nằm tại `services/ai/tests/test_contract.py`
 | --- | --- | --- | --- |
 | **Nhóm A — Request sai hợp đồng** | `seq` trùng/đảo thứ tự/nhỏ hơn `1`; `id` tin nhắn trùng; `timezone` không thuộc IANA; `triggerMessageId` hoặc `focusMessageId` không nằm trong `messages`; `messages` rỗng; gửi thừa trường ngoài hợp đồng (ví dụ `senderType`). | AI trả HTTP `422` (`detail` liệt kê trường lỗi từ Pydantic). | Lọc bỏ `senderType=ai` và chỉ ánh xạ `{id, seq, text}` theo `seq` tăng dần trước khi gọi AI; không gửi nếu `triggerMessageId` không thuộc danh sách sau lọc. Nếu nhận `422`, ghi `AnalysisRun.status = "failed"` (ví dụ `errorCode = "AI_INVALID_REQUEST"`). |
 | **Nhóm B — Response sai cấu trúc** | `scheduled` thiếu `reminder`/có `question`/rỗng `evidenceMessageIds`; `needs_clarification` thiếu `question`/có `reminder`/rỗng `evidenceMessageIds`; `no_action` có `evidenceMessageIds` không rỗng hoặc có `reminder`/`question`; `startsAt` thiếu offset múi giờ; `leadMinutes < 0`; `evidenceMessageIds` trùng UUID; thừa trường lạ. | Biên AI tự validate bằng `response_model=AnalyzeResult`; phía Core bắt khi parse JSON trả về thành `AnalyzeResult` (hoặc schema tương đương). | Không tạo `Reminder` hay tin hỏi lại; cập nhật `AnalysisRun.status = "failed"` với `errorCode = "AI_INVALID_RESPONSE"`. |
-| **Nhóm C — `evidenceMessageIds` lạ** | Response đúng cấu trúc `AnalyzeResult` nhưng có ít nhất 1 UUID không nằm trong `request.messages`. | Biên AI (`main.py`) gọi `validate_pair(request, result)` trước khi trả kết quả: nếu sai trả HTTP `500` với `detail.code = "INVALID_AI_OUTPUT"`. Phía Core vẫn cần đối chiếu lại tập ID đã gửi. | Từ chối kết quả, không tạo `Reminder` hay tin AI; cập nhật `AnalysisRun.status = "failed"` với `errorCode = "AI_INVALID_EVIDENCE"` (hoặc `"INVALID_AI_OUTPUT"`). |
+| **Nhóm C — `evidenceMessageIds` lạ** | Response đúng cấu trúc `AnalyzeResult` nhưng có ít nhất 1 UUID không nằm trong `request.messages`. | AI trả HTTP 500 với mã INVALID_AI_OUTPUT trong detail.code, dù lỗi được phát hiện trong analyzer hay tại biên HTTP. Phía Core vẫn cần đối chiếu lại tập ID đã gửi. | Từ chối kết quả, không tạo `Reminder` hay tin AI; cập nhật `AnalysisRun.status = "failed"` với `errorCode = "AI_INVALID_EVIDENCE"` (hoặc `"INVALID_AI_OUTPUT"`). |
 
-**Lưu ý phối hợp C03 (#48):** Tại thời điểm chốt #63, `services/core/` chưa có endpoint `POST /api/v1/groups/{groupId}/analysis-runs` và chưa gọi `http://ai:8001/internal/analyze`, nên kiểm thử thực tế qua biên HTTP được xác minh trực tiếp vào AI Service (`uvicorn main:app --port 8001`). Khi TV1 hoàn tất C03, chạy lại 1 lượt thật từ Core sang AI với hội thoại có xen tin `senderType=ai`.
+**Lưu ý phối hợp C03 (#48):** Trong lần kiểm thử phần AI của #63, `services/core/` chưa có endpoint `POST /api/v1/groups/{groupId}/analysis-runs` và chưa gọi `http://ai:8001/internal/analyze`, nên kiểm thử thực tế qua biên HTTP được xác minh trực tiếp vào AI Service (`uvicorn main:app --port 8001`). Khi TV1 hoàn tất C03, chạy lại 1 lượt thật từ Core sang AI với hội thoại có xen tin `senderType=ai`.
 
 ```powershell
+python -m pip install -r "BTL nhom 3/services/ai/requirements.txt" pytest httpx tzdata
 python -m pytest "BTL nhom 3/services/ai/tests" -v
 ```
 
@@ -191,8 +192,8 @@ python -m pytest "BTL nhom 3/services/ai/tests" -v
 Đánh giá bộ luật tiếng Việt hiện tại (`services/ai/analyzer.py`) trên tập 17 ca chuẩn hóa (`services/ai/samples/vn_dataset.json`, không dùng LLM ở Pha 1).
 
 **Cố định phiên bản chạy đo và lệnh tái tạo:**
-- **Commit đo:** `17d1bd7` (nền chốt từ `#63`, chạy trên nhánh `feat/t14-a05-eval-report`)
-- **Bộ ca kiểm thử:** `services/ai/samples/vn_dataset.json` — phiên bản `1.0`, SHA-256 rút gọn `0a8cf3826f60` (`17` ca: `AI-01`..`AI-17`)
+- **Commit của analyzer và bộ mẫu:** `36147cc02f071b27917d8d9fa482c530e637dd50` trên `main`. Script ghi commit của checkout thực tế mỗi lần chạy.
+- **Bộ ca kiểm thử:** `services/ai/samples/vn_dataset.json` — phiên bản `1.0`, SHA-256 rút gọn `1c5ebde4b3f7` (`17` ca: `AI-01`..`AI-17`)
 - **Script chạy độc lập:** `services/ai/evaluate_dataset.py` (kiểm thử đơn vị tại `services/ai/tests/test_evaluate_dataset.py`)
 
 ```powershell
@@ -222,6 +223,7 @@ python "BTL nhom 3/services/ai/evaluate_dataset.py" --format json
 | Lỗi trích xuất `question` | 0 | — |
 | Lỗi trích xuất `evidenceMessageIds` | 0 | — |
 | Lỗi hợp đồng (`validate_pair`) | 0 | — |
+| Lỗi chạy bộ phân tích | 0 | — |
 
 **Bảng đối chiếu `expected` / `actual` từng ca (`E=A` nghĩa là `expected` và `actual` khớp nhau hoàn toàn):**
 
@@ -230,8 +232,8 @@ python "BTL nhom 3/services/ai/evaluate_dataset.py" --format json
 | `AI-01` | E=A: `scheduled` | E=A: `2026-12-02T10:00:00+07:00` | E=A: `15` | E=A: `null` | E=A: `null` | E=A: `11000000-0000-4000-8000-000000000003` | Đúng |
 | `AI-02` | E=A: `needs_clarification` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12? | E=A: `22000000-0000-4000-8000-000000000001`, `22000000-0000-4000-8000-000000000002` | Đúng |
 | `AI-03` | E=A: `scheduled` | E=A: `2026-12-05T14:30:00+07:00` | E=A: `null` | E=A: phòng B204 | E=A: `null` | E=A: `03000000-0000-4000-8000-000000000002` | Đúng |
-| `AI-04` | E=A: `scheduled` | E=A: `2026-12-06T10:30:00+07:00` | E=A: `60` | E=A: `null` | E=A: `null` | E=A: `04000000-0000-4000-8000-000000000002`, `04000000-0000-4000-8000-000000000003` | Đúng |
-| `AI-05` | E=A: `scheduled` | E=A: `2026-12-08T10:00:00+07:00` | E=A: `15` | E=A: Phòng A | E=A: `null` | E=A: `05000000-0000-4000-8000-000000000003` | Đúng |
+| `AI-04` | E=A: `scheduled` | E=A: `2026-12-06T10:30:00+07:00` | E=A: `60` | E=A: `null` | E=A: `null` | E=A: `04000000-0000-4000-8000-000000000001`, `04000000-0000-4000-8000-000000000002`, `04000000-0000-4000-8000-000000000003` | Đúng |
+| `AI-05` | E=A: `scheduled` | E=A: `2026-12-08T10:00:00+07:00` | E=A: `15` | E=A: Phòng A | E=A: `null` | E=A: `05000000-0000-4000-8000-000000000001`, `05000000-0000-4000-8000-000000000003` | Đúng |
 | `AI-06` | E=A: `scheduled` | E=A: `2026-12-09T09:00:00+07:00` | E=A: `20` | E=A: `null` | E=A: `null` | E=A: `06000000-0000-4000-8000-000000000002` | Đúng |
 | `AI-07` | E=A: `scheduled` | E=A: `2026-12-11T15:30:00+07:00` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: `07000000-0000-4000-8000-000000000002` | Đúng |
 | `AI-08` | E=A: `needs_clarification` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: Nhóm chọn họp lúc 9h ngày 12/12 hay 13/12? | E=A: `08000000-0000-4000-8000-000000000001`, `08000000-0000-4000-8000-000000000002` | Đúng |
@@ -240,8 +242,8 @@ python "BTL nhom 3/services/ai/evaluate_dataset.py" --format json
 | `AI-11` | E=A: `no_action` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: `[]` | Đúng |
 | `AI-12` | E=A: `no_action` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: `[]` | Đúng |
 | `AI-13` | E=A: `scheduled` | E=A: `2026-12-16T14:30:00+07:00` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: `14000000-0000-4000-8000-000000000004` | Đúng |
-| `AI-14` | E=A: `scheduled` | E=A: `2026-12-18T20:00:00+07:00` | E=A: `15` | E=A: `null` | E=A: `null` | E=A: `15000000-0000-4000-8000-000000000002` | Đúng |
-| `AI-15` | E=A: `scheduled` | E=A: `2026-12-14T10:00:00+07:00` | E=A: `null` | E=A: Phòng A | E=A: `null` | E=A: `16000000-0000-4000-8000-000000000003` | Đúng |
+| `AI-14` | E=A: `scheduled` | E=A: `2026-12-18T20:00:00+07:00` | E=A: `15` | E=A: `null` | E=A: `null` | E=A: `15000000-0000-4000-8000-000000000002`, `15000000-0000-4000-8000-000000000003` | Đúng |
+| `AI-15` | E=A: `scheduled` | E=A: `2026-12-14T10:00:00+07:00` | E=A: `null` | E=A: Phòng A | E=A: `null` | E=A: `16000000-0000-4000-8000-000000000001`, `16000000-0000-4000-8000-000000000003` | Đúng |
 | `AI-16` | E=A: `needs_clarification` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: Nhóm định họp lúc 10h vào ngày nào? | E=A: `17000000-0000-4000-8000-000000000002` | Đúng |
 | `AI-17` | E=A: `needs_clarification` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: Nhóm định họp ngày 19/12 tại Phòng B lúc mấy giờ? | E=A: `18000000-0000-4000-8000-000000000002` | Đúng |
 
@@ -249,12 +251,12 @@ python "BTL nhom 3/services/ai/evaluate_dataset.py" --format json
 
 | Mã lỗi | Issue sửa | Input tối thiểu tái hiện | Kết quả trước (Baseline W13 / trước sửa) | Kết quả sau | Kiểm thử hồi quy tương ứng |
 | --- | --- | --- | --- | --- | --- |
-| `B-01` | A02 (#61) | `"Lùi sang 10h30..."` -> `"Nhất trí, nhắc trước 1 giờ nhé."` (`AI-04`) | `_extract_time` bắt nhầm `"1 giờ"` trong cụm nhắc trước thành `01:00` và thiếu ID tin `10h30`. | Loại `_LEAD_RE` trước khi tách giờ -> `10:30`, `leadMinutes=60`, đủ 2 ID căn cứ. | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_ai04_lead_duration_in_hours_not_misread_as_meeting_time`) |
+| `B-01` | A02 (#61) | `"Lùi sang 10h30..."` -> `"Nhất trí, nhắc trước 1 giờ nhé."` (`AI-04`) | `_extract_time` bắt nhầm `"1 giờ"` trong cụm nhắc trước thành `01:00` và thiếu ID tin `10h30`. | Loại `_LEAD_RE` trước khi tách giờ -> `10:30`, `leadMinutes=60`, giữ ID tin đề xuất, tin đổi giờ và tin chốt. | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_ai04_lead_duration_in_hours_not_misread_as_meeting_time`) |
 | `B-02` | A02 (#61) | `"Họp 08/12/2026 lúc 8h30 tại Phòng A nhé mọi người"` -> `"Chốt 10h"` (`AI-05`, `AI-15`) | Regex địa điểm dính tiểu từ cuối câu (`"Phòng A nhé mọi người"`), chưa lọc ngữ cảnh khi kế thừa. | Cắt sạch tiểu từ cuối câu (`_LOCATION_TRAILING_RE`), giữ đúng `location="Phòng A"`, `leadMinutes=15` (hoặc `null` nếu không nêu). | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_reschedule_keeps_date_location_and_lead_minutes`, `test_reschedule_without_lead_minutes_returns_null`, `test_ai15_location_strips_trailing_particles`) |
 | `B-03` | A02 (#61) | Hai lịch chốt trong cùng phòng (`09/12 9h` và `10/12 18h`) với `focusMessageId` trỏ lịch 1 (`AI-06`) | Bỏ qua `focusMessageId`, luôn lấy tin chốt mới nhất -> tạo nhầm lịch `18h 10/12`. | Cắt `scoped_messages` đến `focusMessageId` -> tạo đúng lịch `09:00 09/12`, vẫn nhận `leadMinutes` nêu ở tin `@ai`. | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_ai06_focus_message_id_isolates_schedule_and_allows_trigger_lead_minutes`) |
 | `B-04` | A02 (#61) | `"Ok vậy cứ 15h30 ngày 11/12/2026 nha cả nhà."` (`AI-07`) | Chỉ nhận từ khóa cứng `chốt/nhất trí/...` -> trả `no_action`. | Thêm `_NATURAL_CONFIRM_RE` có loại trừ câu hỏi nghi vấn và câu tiếp lời sau phủ định -> `scheduled 15:30`, không bắt nhầm tán gẫu. | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_ai07_natural_confirmation_does_not_false_positive_on_negation_followup_or_banter`) |
 | `B-05` | A02 (#61) | Xen tin `"Ngoài lề xíu, tối 15/12 lúc 19h30 đi ăn tại Quán B..."` trước lời chốt họp (`AI-15`) | Tin ngoài lề chứa giờ/ngày/địa điểm khác làm lệch giá trị kế thừa của lịch họp. | Thêm `_is_off_topic_message` lọc tin ngoài lề khỏi `relevant_prior` và `_detect_clarification` -> giữ đúng lịch họp. | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_off_topic_message_with_other_time_does_not_skew_short_confirmation`) |
-| `B-06` | A02 (#61) | `"Chốt 20h ngày 18/12/2026 luôn."` -> `"@ai tạo lịch giúp nhóm, nhắc trước 15 phút."` (`AI-14`) | Bỏ qua tin `@ai` khi tìm cấu hình nhắc -> `leadMinutes=null`. | Ưu tiên `confirmed_msg -> trigger_msg -> relevant_prior` -> trích đúng `leadMinutes=15`. | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_vn_dataset_all_17_cases_match_expected[AI-14]`) |
+| `B-06` | A02 (#61) | `"Chốt 20h ngày 18/12/2026 luôn."` -> `"@ai tạo lịch giúp nhóm, nhắc trước 15 phút."` (`AI-14`) | Đọc được số phút nhắc từ tin `@ai`, nhưng danh sách căn cứ chỉ có tin chốt giờ. | Ưu tiên `confirmed_msg -> trigger_msg -> relevant_prior` -> trả `leadMinutes=15` và giữ ID tin gọi `@ai`. | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_vn_dataset_all_17_cases_match_expected[AI-14]`) |
 | `B-07` | A03 (#62) | `"Chốt 9h ngày 14/12/2026"` -> `"Khoan, 9h mình kẹt..., chuyển sang 15h được không?"` (`AI-10`, `AI-13`) | Bỏ qua phản đối sau lời chốt, vẫn trả `scheduled 09:00`. | Có phản đối chưa chốt lại -> `needs_clarification` (`AI-10`); có lời chốt mới sau phản đối -> `scheduled` theo mốc mới nhất (`AI-13`). | [`test_clarify_rules.py`](../services/ai/tests/test_clarify_rules.py) (`test_r2_reconfirmation_after_objection_schedules_latest_time`, `test_r3_objection_after_confirmation_with_counter_time_needs_clarification`, `test_r3_objection_after_confirmation_without_counter_time_needs_clarification`) |
 | `B-08` | A03 (#62) | `"Chốt họp lúc 10h luôn"` (thiếu ngày, `AI-16`) hoặc `"Chốt ngày 19/12/2026 tại Phòng B"` (thiếu giờ, `AI-17`) | Thiếu 1 trong 2 trường ngày/giờ bị trả `no_action` im lặng. | Thiếu cả 2 -> `no_action`; thiếu đúng 1 trong 2 -> `needs_clarification` hỏi bổ sung ngày hoặc giờ (kèm địa điểm nếu có). | [`test_clarify_rules.py`](../services/ai/tests/test_clarify_rules.py) (`test_r5_confirmed_missing_date_needs_clarification`, `test_r6_confirmed_missing_time_with_and_without_location_needs_clarification`) |
 | `B-09` | A03 (#62) | `"Chốt 10h ngày 15/12/2026"` -> `"Chưa chốt 10h ngày 15/12/2026 đâu"` (`AI-11` mở rộng) | `confirmed_idx` cũ không bị hủy khi xuất hiện phủ định chốt tường minh ở sau. | Reset `confirmed_idx = None` khi gặp `_NEGATED_CONFIRM_RE` -> `no_action`, `evidenceMessageIds=[]`. | [`test_clarify_rules.py`](../services/ai/tests/test_clarify_rules.py) (`test_r7_explicit_negated_confirmation_returns_no_action`) |
