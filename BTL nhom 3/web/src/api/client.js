@@ -5,6 +5,70 @@
 
 const API_BASE = '/api/v1';
 const SESSION_STORAGE_KEY = 'smartschedule.session.v1';
+const AI_MENTION_PATTERN = /(?:^|[\s([{"'“‘])@ai(?=$|[\s,:;!?)\]}"'”’\u2026]|\.(?=$|\s))/iu;
+
+export function hasAiMention(text) {
+  if (typeof text !== 'string') return false;
+  return AI_MENTION_PATTERN.test(text);
+}
+
+export function createIdempotencyKey() {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return `ai-${globalThis.crypto.randomUUID()}`;
+  }
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(bytes);
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `ai-${hex}`;
+  }
+  return `ai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+export function createAnalysisRunOperation({
+  groupId,
+  triggerMessageId,
+  focusMessageId = null,
+  idempotencyKey = createIdempotencyKey(),
+}) {
+  const normalizedGroupId = typeof groupId === 'string' ? groupId.trim() : '';
+  const normalizedTriggerId = typeof triggerMessageId === 'string' ? triggerMessageId.trim() : '';
+  const normalizedFocusId = typeof focusMessageId === 'string' ? focusMessageId.trim() : '';
+  const normalizedKey = typeof idempotencyKey === 'string' ? idempotencyKey.trim() : '';
+
+  if (!normalizedGroupId) {
+    throw new ApiRequestError({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+      message: 'Thiếu groupId của phòng để tạo lần phân tích AI.',
+    });
+  }
+  if (!normalizedTriggerId) {
+    throw new ApiRequestError({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+      message: 'Thiếu triggerMessageId của tin nhắn @AI đã lưu.',
+    });
+  }
+  if (!normalizedKey || normalizedKey.length > 128) {
+    throw new ApiRequestError({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+      message: 'Idempotency-Key phải là chuỗi dài từ 1 đến 128 ký tự.',
+    });
+  }
+
+  const payload = { triggerMessageId: normalizedTriggerId };
+  if (normalizedFocusId) {
+    payload.focusMessageId = normalizedFocusId;
+  }
+
+  return {
+    groupId: normalizedGroupId,
+    idempotencyKey: normalizedKey,
+    payload,
+  };
+}
 
 export class ApiRequestError extends Error {
   constructor({ status, code, message, requestId = null, details = null }) {
@@ -81,7 +145,10 @@ function fallbackErrorMessage(status) {
   }
 }
 
-export async function apiRequest(path, { method = 'GET', token = null, body = undefined, headers = {} } = {}) {
+export async function apiRequestWithResponse(
+  path,
+  { method = 'GET', token = null, body = undefined, headers = {} } = {},
+) {
   const requestHeaders = { ...headers };
   if (token) {
     requestHeaders.Authorization = `Bearer ${token}`;
@@ -109,11 +176,21 @@ export async function apiRequest(path, { method = 'GET', token = null, body = un
   }
 
   if (response.status === 204) {
-    return null;
+    return { status: response.status, headers: response.headers, data: null };
+  }
+
+  let rawText = '';
+  try {
+    rawText = await response.text();
+  } catch {
+    throw new ApiRequestError({
+      status: 0,
+      code: 'NETWORK_ERROR',
+      message: 'Mất phản hồi từ API Gateway. Vui lòng thử lại thao tác này.',
+    });
   }
 
   let payload = null;
-  const rawText = await response.text();
   if (rawText) {
     try {
       payload = JSON.parse(rawText);
@@ -132,7 +209,12 @@ export async function apiRequest(path, { method = 'GET', token = null, body = un
     });
   }
 
-  return payload;
+  return { status: response.status, headers: response.headers, data: payload };
+}
+
+export async function apiRequest(path, options = {}) {
+  const result = await apiRequestWithResponse(path, options);
+  return result.data;
 }
 
 export const coreApi = {
@@ -233,5 +315,49 @@ export const coreApi = {
       token,
       body,
     });
+  },
+
+  // Gọi AI phân tích hội thoại (T14-W01 · Issue #54)
+  async createAnalysisRun(
+    token,
+    groupId,
+    { triggerMessageId, focusMessageId = null, idempotencyKey = undefined } = {},
+  ) {
+    const operation = createAnalysisRunOperation({
+      groupId,
+      triggerMessageId,
+      focusMessageId,
+      idempotencyKey: idempotencyKey === undefined ? createIdempotencyKey() : idempotencyKey,
+    });
+
+    const { status, headers, data } = await apiRequestWithResponse(
+      `/groups/${encodeURIComponent(operation.groupId)}/analysis-runs`,
+      {
+        method: 'POST',
+        token,
+        body: operation.payload,
+        headers: {
+          'Idempotency-Key': operation.idempotencyKey,
+        },
+      },
+    );
+
+    const headerLocation = headers.get('location')?.trim() || null;
+    const fallbackLocation = data?.id
+      ? `${API_BASE}/groups/${encodeURIComponent(operation.groupId)}/analysis-runs/${encodeURIComponent(data.id)}`
+      : null;
+
+    return {
+      id: data?.id ?? null,
+      runId: data?.id ?? null,
+      status: data?.status ?? 'queued',
+      location: headerLocation || fallbackLocation,
+      hasLocationHeader: Boolean(headerLocation),
+      httpStatus: status,
+      groupId: operation.groupId,
+      triggerMessageId: operation.payload.triggerMessageId,
+      focusMessageId: operation.payload.focusMessageId ?? null,
+      idempotencyKey: operation.idempotencyKey,
+    };
   },
 };
