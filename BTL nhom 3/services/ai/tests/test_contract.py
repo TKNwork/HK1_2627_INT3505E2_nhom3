@@ -357,15 +357,22 @@ def test_group_c_clarify_mixed_known_and_unknown_evidence_id_rejected():
         validate_pair(req, res)
 
 
+@pytest.mark.parametrize("validate_in_analyzer", [False, True], ids=["endpoint", "analyzer"])
 def test_group_c_http_boundary_returns_500_invalid_ai_output_on_unknown_evidence(
     monkeypatch: pytest.MonkeyPatch,
+    validate_in_analyzer: bool,
 ):
     payload = _load_sample("resolved.request.json")
     bad_result_data = _load_sample("resolved.response.json")
     bad_result_data["evidenceMessageIds"] = [UNKNOWN_UUID]
     bad_result = AnalyzeResult(**bad_result_data)
 
-    monkeypatch.setattr(ai_main, "analyze_conversation", lambda _req: bad_result)
+    def analyze_with_unknown_evidence(request: AnalyzeRequest) -> AnalyzeResult:
+        if validate_in_analyzer:
+            validate_pair(request, bad_result)
+        return bad_result
+
+    monkeypatch.setattr(ai_main, "analyze_conversation", analyze_with_unknown_evidence)
 
     status, body = _asgi_request("POST", "/internal/analyze", payload)
     assert status == 500
