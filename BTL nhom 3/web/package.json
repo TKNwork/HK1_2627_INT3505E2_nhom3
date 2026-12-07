@@ -7,8 +7,13 @@
     "dev": "vite --host 0.0.0.0 --port 5173 --strictPort",
     "build": "vite build",
     "test": "vitest run",
+    "test:unit": "vitest run src/__tests__/api-client.test.js src/__tests__/reminder-components.test.jsx",
+    "test:ui": "vitest run src/__tests__/web-issues.test.jsx src/__tests__/web-extended-flows.test.jsx src/__tests__/ai-trigger-w01.test.jsx src/__tests__/ai-status-w02.test.jsx src/__tests__/schedule-display-w03.test.jsx src/__tests__/schedule-edit-cancel-w04.test.jsx src/__tests__/web-journey-w05.test.jsx",
+    "test:journey": "vitest run src/__tests__/web-journey-w05.test.jsx",
     "test:watch": "vitest",
-    "test:live": "node tests/live_web_e2e.mjs"
+    "test:live": "node tests/live_web_e2e.mjs",
+    "test:live:w14": "node tests/live_web_e2e_w14.mjs",
+    "test:live:w14:proxy-check": "node tests/verify_live_w14_via_vite_proxy.mjs"
   },
   "dependencies": {
     "react": "19.1.1",
