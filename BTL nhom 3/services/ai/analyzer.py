@@ -154,6 +154,7 @@ def _resolve_date(
     confirmed_msg: ConversationMessage,
     prior_messages: list[ConversationMessage],
     tz: ZoneInfo,
+    evidence: set[UUID],
 ) -> Optional[date]:
     confirmed_parts = _extract_date_parts(confirmed_msg.text)
 
@@ -166,6 +167,8 @@ def _resolve_date(
             continue
         if fallback_date_parts is None:
             fallback_date_parts = parts
+            if confirmed_parts is None:
+                evidence.add(msg.id)
         if parts[2] is not None and inferred_year is None:
             inferred_year = parts[2]
 
@@ -216,8 +219,6 @@ def _is_off_topic_message(msg: ConversationMessage) -> bool:
 
 
 def _is_natural_confirmation(msg: ConversationMessage) -> bool:
-    if _is_bot_trigger_message(msg) or _is_off_topic_message(msg):
-        return False
     text = msg.text
     if _NEGATED_CONFIRM_RE.search(text):
         return False
@@ -312,6 +313,8 @@ def analyze_conversation(request: AnalyzeRequest) -> AnalyzeResult:
     confirmed_idx: Optional[int] = None
     has_negated_confirm = False
     for idx, msg in enumerate(scoped_messages):
+        if _is_bot_trigger_message(msg) or _is_off_topic_message(msg):
+            continue
         if _NEGATED_CONFIRM_RE.search(msg.text):
             has_negated_confirm = True
             continue
@@ -323,7 +326,15 @@ def analyze_conversation(request: AnalyzeRequest) -> AnalyzeResult:
                 _extract_time(msg.text) is not None
                 or _extract_date_parts(msg.text) is not None
             )
-            if not has_negated_confirm or has_time_or_date:
+            previous = scoped_messages[idx - 1] if idx else None
+            replies_to_proposal = (
+                previous is not None
+                and not _is_off_topic_message(previous)
+                and not _is_bot_trigger_message(previous)
+                and (_extract_time(previous.text) is not None or _extract_date_parts(previous.text) is not None)
+                and not re.search(r"\b(cảm ơn|cám ơn|thanks)\b", msg.text, re.IGNORECASE)
+            )
+            if has_time_or_date or (replies_to_proposal and not has_negated_confirm):
                 confirmed_idx = idx
                 has_negated_confirm = False
 
@@ -344,7 +355,7 @@ def analyze_conversation(request: AnalyzeRequest) -> AnalyzeResult:
     relevant_prior = [
         m for m in prior_messages if not _is_bot_trigger_message(m) and not _is_off_topic_message(m)
     ]
-    evidence_ids: list[UUID] = [confirmed_msg.id]
+    evidence = {confirmed_msg.id}
 
     # 2. Xác định giờ từ tin chốt; nếu tin chốt không ghi giờ thì kế thừa đề xuất gần nhất.
     resolved_time = _extract_time(confirmed_msg.text)
@@ -353,12 +364,11 @@ def analyze_conversation(request: AnalyzeRequest) -> AnalyzeResult:
             candidate = _extract_time(msg.text)
             if candidate is not None:
                 resolved_time = candidate
-                if msg.id not in evidence_ids:
-                    evidence_ids.insert(0, msg.id)
+                evidence.add(msg.id)
                 break
 
     # 3. Xác định ngày từ tin chốt (kế thừa năm từ ngữ cảnh nếu tin chốt chỉ ghi dd/mm).
-    resolved_date = _resolve_date(confirmed_msg, relevant_prior, tz)
+    resolved_date = _resolve_date(confirmed_msg, relevant_prior, tz, evidence)
 
     if resolved_time is None or resolved_date is None:
         return AnalyzeResult(
@@ -374,10 +384,13 @@ def analyze_conversation(request: AnalyzeRequest) -> AnalyzeResult:
     lead_minutes = _extract_lead_minutes(confirmed_msg.text)
     if lead_minutes is None and trigger_msg is not None and trigger_msg.id != confirmed_msg.id:
         lead_minutes = _extract_lead_minutes(trigger_msg.text)
+        if lead_minutes is not None:
+            evidence.add(trigger_msg.id)
     if lead_minutes is None:
         for msg in reversed(relevant_prior):
             candidate_lead = _extract_lead_minutes(msg.text)
             if candidate_lead is not None:
+                evidence.add(msg.id)
                 lead_minutes = candidate_lead
                 break
 
@@ -388,12 +401,13 @@ def analyze_conversation(request: AnalyzeRequest) -> AnalyzeResult:
         for msg in reversed(relevant_prior):
             candidate_loc = _extract_location(msg.text)
             if candidate_loc is not None:
+                evidence.add(msg.id)
                 location = candidate_loc
                 break
 
     result = AnalyzeResult(
         outcome=Outcome.scheduled,
-        evidenceMessageIds=evidence_ids,
+        evidenceMessageIds=[m.id for m in messages if m.id in evidence],
         reminder=ReminderDraft(
             title=title,
             startsAt=starts_at,

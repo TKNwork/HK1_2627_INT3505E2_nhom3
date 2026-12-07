@@ -92,7 +92,7 @@ def test_reschedule_keeps_date_location_and_lead_minutes():
     assert result.reminder.timezone == "Asia/Ho_Chi_Minh"
     assert result.reminder.location == "Phòng A"
     assert result.reminder.leadMinutes == 15
-    assert result.evidenceMessageIds == [UUID("a1000000-0000-4000-8000-000000000003")]
+    assert result.evidenceMessageIds == [req.messages[0].id, req.messages[2].id]
 
 
 def test_reschedule_without_lead_minutes_returns_null():
@@ -178,6 +178,7 @@ def test_off_topic_message_with_other_time_does_not_skew_short_confirmation():
     assert result.reminder.startsAt == datetime.fromisoformat("2026-12-14T10:00:00+07:00")
     assert result.reminder.location == "Phòng A"
     assert result.evidenceMessageIds == [
+        UUID("a3000000-0000-4000-8000-000000000001"),
         UUID("a3000000-0000-4000-8000-000000000002"),
         UUID("a3000000-0000-4000-8000-000000000004"),
     ]
@@ -205,6 +206,7 @@ def test_ai04_lead_duration_in_hours_not_misread_as_meeting_time():
     assert result.reminder.startsAt == datetime.fromisoformat("2026-12-06T10:30:00+07:00")
     assert result.reminder.leadMinutes == 60
     assert result.evidenceMessageIds == [
+        UUID("a4000000-0000-4000-8000-000000000001"),
         UUID("a4000000-0000-4000-8000-000000000002"),
         UUID("a4000000-0000-4000-8000-000000000003"),
     ]
@@ -233,7 +235,7 @@ def test_ai06_focus_message_id_isolates_schedule_and_allows_trigger_lead_minutes
     assert result.reminder is not None
     assert result.reminder.startsAt == datetime.fromisoformat("2026-12-09T09:00:00+07:00")
     assert result.reminder.leadMinutes == 15
-    assert result.evidenceMessageIds == [UUID("a6000000-0000-4000-8000-000000000002")]
+    assert result.evidenceMessageIds == [req.messages[1].id, req.messages[4].id]
 
 
 def test_ai07_natural_confirmation_does_not_false_positive_on_negation_followup_or_banter():
@@ -310,3 +312,26 @@ def test_starts_at_offset_matches_request_timezone():
     assert result.reminder.timezone == "Asia/Tokyo"
     assert result.reminder.startsAt == datetime.fromisoformat("2026-12-20T09:00:00+09:00")
     assert result.reminder.startsAt.utcoffset().total_seconds() == 9 * 3600
+
+@pytest.mark.parametrize(
+    ("dialogue", "expected_hour"),
+    [
+        (["Họp 10h ngày 08/12/2026 nhé?", "Mình gửi slide rồi.", "Ok, cảm ơn cậu."], None),
+        (["Họp 10h ngày 08/12/2026 nhé?", "Ok."], 10),
+        (["Chốt họp 10h ngày 08/12/2026.", "Ngoài lề, chốt đi ăn 19h30 nhé."], 10),
+    ],
+)
+def test_confirmation_belongs_to_schedule(dialogue, expected_hour):
+    messages = [
+        {"id": UUID(int=i), "seq": i, "text": text}
+        for i, text in enumerate([*dialogue, "@AI xem lịch"], start=1)
+    ]
+    request = AnalyzeRequest(groupId=UUID(int=100), triggerMessageId=messages[-1]["id"],
+                             timezone="Asia/Ho_Chi_Minh", messages=messages)
+    result = analyze_conversation(request)
+    if expected_hour is None:
+        assert result.outcome == Outcome.no_action
+        assert result.reminder is None
+    else:
+        assert result.outcome == Outcome.scheduled
+        assert result.reminder.startsAt.hour == expected_hour
