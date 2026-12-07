@@ -119,7 +119,7 @@ Tệp chuẩn hóa dùng chung cho AI, Core và Web nằm tại `services/ai/sam
 | `AI-16` | `needs_clarification` | Yêu cầu đặt lịch có giờ nhưng thiếu ngày (`needsBusinessDecisionA03: true`, cần chốt giữa `needs_clarification`/`no_action` ở #62). |
 | `AI-17` | `needs_clarification` | Yêu cầu đặt lịch có ngày và địa điểm nhưng thiếu giờ (`needsBusinessDecisionA03: true`, cần chốt ở #62). |
 
-Từ gốc repo (hoặc thư mục `BTL nhom 3`), Core/Web có thể liệt kê hoặc chạy lại một ca cụ thể:
+Từ thư mục gốc của Git repository, Core/Web có thể liệt kê hoặc chạy lại một ca cụ thể:
 
 ```powershell
 python "BTL nhom 3/services/ai/run_demo.py" --list-cases

@@ -7,6 +7,8 @@ from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
+import pytest
+
 AI_DIR = Path(__file__).resolve().parents[1]
 SAMPLES = AI_DIR / "samples"
 
@@ -246,3 +248,28 @@ def test_r8_off_topic_and_handover_no_action_sample_match_contract():
     assert actual.reminder is None
     assert actual.question is None
     assert actual.evidenceMessageIds == []
+
+@pytest.mark.parametrize(
+    ("dialogue", "outcome", "question_parts"),
+    [
+        (["Chốt họp 10h ngày 08/12/2026.", "Mình không đồng ý giờ đó, đổi sang 15h được không?", "@AI xem lịch"],
+         Outcome.needs_clarification, ["10h", "15h"]),
+        (["Chốt họp 10h ngày 08/12/2026.", "Mình không bận, tham gia được.", "@AI xem lịch"],
+         Outcome.scheduled, []),
+        (["Chốt họp 10h ngày 08/12/2026.", "Mình sẽ gửi slide lúc 9h.", "@AI xem lịch"],
+         Outcome.scheduled, []),
+        (["Họp 10h nhé.", "@AI đặt lịch họp lúc 10h giúp nhóm."], Outcome.needs_clarification, ["10h", "ngày nào"]),
+        (["@AI đặt lịch họp ngày 08/12/2026."], Outcome.needs_clarification, ["08/12", "mấy giờ"]),
+    ],
+)
+def test_objections_and_direct_requests(dialogue, outcome, question_parts):
+    messages = [{"id": UUID(int=i), "seq": i, "text": text} for i, text in enumerate(dialogue, 1)]
+    request = AnalyzeRequest(groupId=UUID(int=100), timezone="Asia/Ho_Chi_Minh",
+                             triggerMessageId=messages[-1]["id"], messages=messages)
+    result = analyze_conversation(request)
+    validate_pair(request, result)
+    assert result.outcome == outcome
+    if outcome == Outcome.scheduled:
+        assert result.reminder.startsAt.hour == 10
+    else:
+        assert all(part in result.question for part in question_parts)
