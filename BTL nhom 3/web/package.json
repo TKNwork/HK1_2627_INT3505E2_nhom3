@@ -13,7 +13,8 @@
     "test:watch": "vitest",
     "test:live": "node tests/live_web_e2e.mjs",
     "test:live:w14": "node tests/live_web_e2e_w14.mjs",
-    "test:live:w14:proxy-check": "node tests/verify_live_w14_via_vite_proxy.mjs"
+    "test:live:w14:proxy-check": "node tests/verify_live_w14_via_vite_proxy.mjs",
+    "test:demo:check": "node tests/verify_w06_demo_package.mjs"
   },
   "dependencies": {
     "react": "19.1.1",

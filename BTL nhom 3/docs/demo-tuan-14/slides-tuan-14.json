@@ -1,0 +1,1094 @@
+{
+  "width": 13.333,
+  "height": 7.5,
+  "meta": {
+    "title": "SmartSchedule — Demo & Nghiệm thu Tuần 14 (Nhóm 3 · INT3505E2)",
+    "author": "Nhóm 3 · SmartSchedule (TV1–TV4)"
+  },
+  "theme": {
+    "colors": {
+      "dk1": "0F172A",
+      "lt1": "FFFFFF",
+      "dk2": "334155",
+      "lt2": "F8FAFC",
+      "accent1": "2563EB",
+      "accent2": "0D9488",
+      "accent3": "D97706",
+      "accent4": "DC2626"
+    },
+    "majorFont": "Segoe UI",
+    "minorFont": "Segoe UI"
+  },
+  "slides": [
+    {
+      "background": {
+        "type": "gradient",
+        "stops": [
+          { "position": 0, "color": "0F172A" },
+          { "position": 100, "color": "1E3A8A" }
+        ],
+        "angle": 135
+      },
+      "transition": "fade",
+      "elements": [
+        {
+          "type": "text",
+          "name": "CoverKicker",
+          "position": { "x": 0.7, "y": 0.55, "w": 8.0, "h": 0.4 },
+          "text": "NHÓM 3 · INT3505E2 · MỐC NGHIỆM THU TUẦN 14",
+          "fontSize": 12,
+          "bold": true,
+          "color": "93C5FD",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "name": "CoverDate",
+          "position": { "x": 9.0, "y": 0.55, "w": 3.63, "h": 0.4 },
+          "text": "T14-W06 (#59) · 08/12/2026",
+          "fontSize": 12,
+          "color": "CBD5E1",
+          "align": "right",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "name": "CoverTitle",
+          "position": { "x": 0.7, "y": 1.6, "w": 11.93, "h": 1.05 },
+          "text": "SmartSchedule",
+          "fontSize": 48,
+          "bold": true,
+          "color": "FFFFFF",
+          "fontFamily": "Segoe UI",
+          "animations": [
+            { "type": "fadeIn", "duration": 600, "trigger": "afterPrevious", "order": 0 }
+          ]
+        },
+        {
+          "type": "text",
+          "name": "CoverSubtitle",
+          "position": { "x": 0.7, "y": 2.7, "w": 11.93, "h": 0.9 },
+          "text": "Chuyển hội thoại phòng chat tiếng Việt thành lịch nhắc chung & thông báo Telegram",
+          "fontSize": 22,
+          "color": "DBEAFE",
+          "fontFamily": "Segoe UI",
+          "animations": [
+            { "type": "fadeIn", "duration": 500, "trigger": "afterPrevious", "delay": 150, "order": 1 }
+          ]
+        },
+        {
+          "type": "shape",
+          "name": "CoverRule",
+          "shapeType": "rect",
+          "position": { "x": 0.7, "y": 3.72, "w": 3.6, "h": 0.06 },
+          "fill": "38BDF8",
+          "animations": [
+            { "type": "wipeIn", "direction": "right", "duration": 400, "trigger": "afterPrevious", "order": 2 }
+          ]
+        },
+        {
+          "type": "text",
+          "name": "CoverAgenda",
+          "position": { "x": 0.7, "y": 3.95, "w": 11.93, "h": 0.55 },
+          "text": "Phạm vi MVP · Kiến trúc · Luồng dữ liệu · Pattern · Kết quả kiểm thử · Lỗi đã sửa · Giới hạn & Demo dự phòng",
+          "fontSize": 14,
+          "color": "CBD5E1",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 0.7, "y": 5.15, "w": 2.8, "h": 1.45 },
+          "fill": "1E293B",
+          "line": { "color": "3B82F6", "width": 1.2 },
+          "text": [
+            { "text": "TV1 · Core & Gateway", "fontSize": 13.5, "bold": true, "color": "93C5FD" },
+            { "text": "FastAPI, Core DB, OpenAPI, quyền phòng & Redis events", "fontSize": 11.5, "color": "E2E8F0" }
+          ],
+          "align": "left",
+          "vertAlign": "middle",
+          "margin": 0.14,
+          "animations": [
+            { "type": "flyIn", "direction": "bottom", "duration": 450, "trigger": "afterPrevious", "order": 3 }
+          ]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 3.74, "y": 5.15, "w": 2.8, "h": 1.45 },
+          "fill": "1E293B",
+          "line": { "color": "14B8A6", "width": 1.2 },
+          "text": [
+            { "text": "TV2 · Web React", "fontSize": 13.5, "bold": true, "color": "5EEAD4" },
+            { "text": "Phòng chat, gọi @AI, lịch chung, sửa/hủy & xử lý 412", "fontSize": 11.5, "color": "E2E8F0" }
+          ],
+          "align": "left",
+          "vertAlign": "middle",
+          "margin": 0.14,
+          "animations": [
+            { "type": "flyIn", "direction": "bottom", "duration": 450, "trigger": "withPrevious", "delay": 100, "order": 4 }
+          ]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 6.78, "y": 5.15, "w": 2.8, "h": 1.45 },
+          "fill": "1E293B",
+          "line": { "color": "F59E0B", "width": 1.2 },
+          "text": [
+            { "text": "TV3 · AI Service", "fontSize": 13.5, "bold": true, "color": "FDE68A" },
+            { "text": "Phân tích tiếng Việt, tin căn cứ & bộ đo 17 ca chuẩn hóa", "fontSize": 11.5, "color": "E2E8F0" }
+          ],
+          "align": "left",
+          "vertAlign": "middle",
+          "margin": 0.14,
+          "animations": [
+            { "type": "flyIn", "direction": "bottom", "duration": 450, "trigger": "withPrevious", "delay": 200, "order": 5 }
+          ]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 9.83, "y": 5.15, "w": 2.8, "h": 1.45 },
+          "fill": "1E293B",
+          "line": { "color": "EF4444", "width": 1.2 },
+          "text": [
+            { "text": "TV4 · Notification & QA", "fontSize": 13.5, "bold": true, "color": "FCA5A5" },
+            { "text": "Telegram bot, bảng deliveries & kiểm thử tích hợp", "fontSize": 11.5, "color": "E2E8F0" }
+          ],
+          "align": "left",
+          "vertAlign": "middle",
+          "margin": 0.14,
+          "animations": [
+            { "type": "flyIn", "direction": "bottom", "duration": 450, "trigger": "withPrevious", "delay": 300, "order": 6 }
+          ]
+        }
+      ]
+    },
+    {
+      "background": "FFFFFF",
+      "transition": "fade",
+      "elements": [
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.35, "w": 12.23, "h": 0.32 },
+          "text": "01 · BÀI TOÁN & PHẠM VI MVP",
+          "fontSize": 11,
+          "bold": true,
+          "color": "2563EB",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.65, "w": 12.23, "h": 0.52 },
+          "text": "Giải quyết nhầm lịch trong chat nhóm bằng 17 thao tác MVP",
+          "fontSize": 25,
+          "bold": true,
+          "color": "0F172A",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 1.18, "w": 12.23, "h": 0.35 },
+          "text": "Đối chiếu Project Brief (01-project-brief.md) và OpenAPI 3.1.1 (21 thao tác = 17 MVP + 4 Admin ngoài MVP)",
+          "fontSize": 13,
+          "color": "475569",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 0.55, "y": 1.72, "w": 6.95, "h": 5.0 },
+          "fill": "EFF6FF",
+          "line": { "color": "93C5FD", "width": 1.2 },
+          "margin": 0.22,
+          "vertAlign": "top",
+          "text": [
+            { "text": "Trong phạm vi MVP (17 thao tác Core + Telegram)", "fontSize": 15.5, "bold": true, "color": "1E3A8A" },
+            { "text": " ", "fontSize": 6 },
+            { "text": "Tài khoản & phiên (5 API): đăng ký, đăng nhập JWT + cookie HttpOnly, refresh xoay vòng token, /me, đăng xuất thu hồi phiên.", "fontSize": 12.5, "color": "1E293B", "bullet": true },
+            { "text": "Phòng chat & thành viên (8 API): tạo phòng (owner), tham gia bằng inviteCode, chủ phòng thêm bằng userId (201/403/404/409), gửi/trả lời và đọc lịch sử phân trang after.", "fontSize": 12.5, "color": "1E293B", "bullet": true },
+            { "text": "Phân tích @AI (2 API): POST analysis-runs (202 + Location + Idempotency-Key) và GET kết quả 3 nhánh scheduled / needs_clarification / no_action kèm evidenceMessageIds.", "fontSize": 12.5, "color": "1E293B", "bullet": true },
+            { "text": "Lịch chung & nhắc Telegram (2 API + Worker): liệt kê/lọc lịch theo startsAt, chủ phòng đổi giờ hoặc hủy với If-Match, gửi nhắc qua Telegram đúng phiên bản mới nhất.", "fontSize": 12.5, "color": "1E293B", "bullet": true }
+          ],
+          "animations": [
+            { "type": "flyIn", "direction": "left", "duration": 450, "trigger": "afterPrevious", "order": 0 }
+          ]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 7.78, "y": 1.72, "w": 5.0, "h": 2.55 },
+          "fill": "FFFBEB",
+          "line": { "color": "FCD34D", "width": 1.2 },
+          "margin": 0.2,
+          "vertAlign": "top",
+          "text": [
+            { "text": "Ngoài phạm vi MVP", "fontSize": 15, "bold": true, "color": "92400E" },
+            { "text": " ", "fontSize": 5 },
+            { "text": "4 API quản trị Admin (liệt kê, chi tiết, khóa/mở khóa, xóa tài khoản) — đã đặc tả sẵn trong OpenAPI.", "fontSize": 12, "color": "1E293B", "bullet": true },
+            { "text": "Hội thoại ngoài tiếng Việt và kênh nhắc ngoài Telegram.", "fontSize": 12, "color": "1E293B", "bullet": true },
+            { "text": "Hybrid LLM (Ollama + Qwen2.5) đặt ở Pha 2 sau Tuần 14.", "fontSize": 12, "color": "1E293B", "bullet": true }
+          ],
+          "animations": [
+            { "type": "flyIn", "direction": "right", "duration": 450, "trigger": "afterPrevious", "order": 1 }
+          ]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 7.78, "y": 4.48, "w": 5.0, "h": 2.24 },
+          "fill": "F0FDFA",
+          "line": { "color": "99F6E4", "width": 1.2 },
+          "margin": 0.2,
+          "vertAlign": "top",
+          "text": [
+            { "text": "Kịch bản trọng tâm nghiệm thu", "fontSize": 15, "bold": true, "color": "115E59" },
+            { "text": " ", "fontSize": 5 },
+            { "text": "A đề xuất 8h30 → B đổi sang 10h → A chốt 10h ngày 02/12, nhắc trước 15 phút → gọi @AI → lưu lịch 10h (nhắc 09h45) → chủ phòng đổi 10h→11h (v2) hoặc hủy (v3), đồng thời thử nhánh hỏi lại khi nhóm còn bất đồng.", "fontSize": 12, "color": "1E293B" }
+          ],
+          "animations": [
+            { "type": "flyIn", "direction": "right", "duration": 450, "trigger": "withPrevious", "delay": 150, "order": 2 }
+          ]
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 6.96, "w": 10.5, "h": 0.3 },
+          "text": "SmartSchedule · Nhóm 3 · Nguồn: docs/01-project-brief.md & docs/03-api-contract.md",
+          "fontSize": 10,
+          "color": "64748B",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 11.4, "y": 6.96, "w": 1.38, "h": 0.3 },
+          "text": "2 / 9",
+          "fontSize": 10,
+          "color": "64748B",
+          "align": "right",
+          "fontFamily": "Segoe UI"
+        }
+      ]
+    },
+    {
+      "background": "FFFFFF",
+      "transition": "fade",
+      "elements": [
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.35, "w": 12.23, "h": 0.32 },
+          "text": "02 · KIẾN TRÚC HỆ THỐNG",
+          "fontSize": 11,
+          "bold": true,
+          "color": "2563EB",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.65, "w": 12.23, "h": 0.52 },
+          "text": "Kiến trúc tách dịch vụ theo ranh giới dữ liệu & hợp đồng",
+          "fontSize": 25,
+          "bold": true,
+          "color": "0F172A",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 1.18, "w": 12.23, "h": 0.35 },
+          "text": "Web gọi /api/v1 qua Gateway; AI không trạng thái; Core giữ nguồn chân lý và phát sự kiện sang Notification",
+          "fontSize": 13,
+          "color": "475569",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 0.55, "y": 1.72, "w": 6.85, "h": 4.95 },
+          "fill": "F8FAFC",
+          "line": { "color": "CBD5E1", "width": 1 }
+        },
+        {
+          "type": "image",
+          "name": "ArchitectureDiagram",
+          "src": "../assets/architecture.png",
+          "position": { "x": 0.72, "y": 1.98, "w": 6.5, "h": 4.39 }
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 7.68, "y": 1.72, "w": 5.1, "h": 1.12 },
+          "fill": "EFF6FF",
+          "line": { "color": "93C5FD", "width": 1.1 },
+          "margin": 0.12,
+          "vertAlign": "middle",
+          "text": [
+            { "text": "Web React (:5173) + Nginx Gateway (:8080)", "fontSize": 13, "bold": true, "color": "1D4ED8" },
+            { "text": "Proxy /api/v1 tương đối; Gateway chuyển /api/v1, /docs và /openapi.json về Core.", "fontSize": 11, "color": "1E293B" }
+          ],
+          "animations": [
+            { "type": "flyIn", "direction": "right", "duration": 400, "trigger": "afterPrevious", "order": 0 }
+          ]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 7.68, "y": 2.99, "w": 5.1, "h": 1.12 },
+          "fill": "F8FAFC",
+          "line": { "color": "94A3B8", "width": 1.1 },
+          "margin": 0.12,
+          "vertAlign": "middle",
+          "text": [
+            { "text": "Core Service (:8000) + Core PostgreSQL", "fontSize": 13, "bold": true, "color": "0F172A" },
+            { "text": "Kiểm tra phiên & quyền mỗi request; lọc tin AI; lưu AnalysisRun & Reminder; phát sự kiện sau commit.", "fontSize": 11, "color": "1E293B" }
+          ],
+          "animations": [
+            { "type": "flyIn", "direction": "right", "duration": 400, "trigger": "afterPrevious", "order": 1 }
+          ]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 7.68, "y": 4.26, "w": 5.1, "h": 1.12 },
+          "fill": "F0FDFA",
+          "line": { "color": "99F6E4", "width": 1.1 },
+          "margin": 0.12,
+          "vertAlign": "middle",
+          "text": [
+            { "text": "AI Service (:8001 · FastAPI Stateless)", "fontSize": 13, "bold": true, "color": "0F766E" },
+            { "text": "Nhận POST /internal/analyze nội bộ; không giữ DB/phiên; chạy analyzer.py + validation 2 lớp.", "fontSize": 11, "color": "1E293B" }
+          ],
+          "animations": [
+            { "type": "flyIn", "direction": "right", "duration": 400, "trigger": "afterPrevious", "order": 2 }
+          ]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 7.68, "y": 5.53, "w": 5.1, "h": 1.14 },
+          "fill": "FFFBEB",
+          "line": { "color": "FCD34D", "width": 1.1 },
+          "margin": 0.12,
+          "vertAlign": "middle",
+          "text": [
+            { "text": "Notification (:8003) + Redis + Notif DB", "fontSize": 13, "bold": true, "color": "B45309" },
+            { "text": "Lưu liên kết Telegram, tiêu thụ sự kiện tạo/đổi/hủy lịch từ Redis và quản lý reminder_deliveries.", "fontSize": 11, "color": "1E293B" }
+          ],
+          "animations": [
+            { "type": "flyIn", "direction": "right", "duration": 400, "trigger": "afterPrevious", "order": 3 }
+          ]
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 6.96, "w": 10.5, "h": 0.3 },
+          "text": "SmartSchedule · Nhóm 3 · Nguồn: docs/02-thiet-ke.md & compose.yaml",
+          "fontSize": 10,
+          "color": "64748B",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 11.4, "y": 6.96, "w": 1.38, "h": 0.3 },
+          "text": "3 / 9",
+          "fontSize": 10,
+          "color": "64748B",
+          "align": "right",
+          "fontFamily": "Segoe UI"
+        }
+      ]
+    },
+    {
+      "background": "FFFFFF",
+      "transition": "fade",
+      "elements": [
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.35, "w": 12.23, "h": 0.32 },
+          "text": "03 · LUỒNG DỮ LIỆU TRỌNG TÂM",
+          "fontSize": 11,
+          "bold": true,
+          "color": "2563EB",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.65, "w": 12.23, "h": 0.52 },
+          "text": "Hành trình xuyên dịch vụ: Chat → AI → Reminder → Telegram",
+          "fontSize": 25,
+          "bold": true,
+          "color": "0F172A",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 1.18, "w": 12.23, "h": 0.35 },
+          "text": "Truy vết thống nhất theo chuỗi ID: triggerMessageId → runId → reminderId → eventId → delivery",
+          "fontSize": 13,
+          "color": "475569",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 0.55, "y": 1.72, "w": 2.22, "h": 1.02 },
+          "fill": "2563EB",
+          "text": "1. Gửi tin @AI\nPOST /messages (201)",
+          "fontSize": 11.5,
+          "bold": true,
+          "color": "FFFFFF",
+          "align": "center",
+          "vertAlign": "middle",
+          "animations": [{ "type": "fadeIn", "duration": 350, "trigger": "afterPrevious", "order": 0 }]
+        },
+        {
+          "type": "shape",
+          "shapeType": "rightArrow",
+          "position": { "x": 2.81, "y": 2.09, "w": 0.2, "h": 0.28 },
+          "fill": "94A3B8"
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 3.05, "y": 1.72, "w": 2.22, "h": 1.02 },
+          "fill": "1D4ED8",
+          "text": "2. Tạo AnalysisRun\nPOST /analysis-runs (202)",
+          "fontSize": 11.5,
+          "bold": true,
+          "color": "FFFFFF",
+          "align": "center",
+          "vertAlign": "middle",
+          "animations": [{ "type": "fadeIn", "duration": 350, "trigger": "afterPrevious", "order": 1 }]
+        },
+        {
+          "type": "shape",
+          "shapeType": "rightArrow",
+          "position": { "x": 5.31, "y": 2.09, "w": 0.2, "h": 0.28 },
+          "fill": "94A3B8"
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 5.55, "y": 1.72, "w": 2.22, "h": 1.02 },
+          "fill": "0D9488",
+          "text": "3. AI phân tích\nPOST /internal/analyze",
+          "fontSize": 11.5,
+          "bold": true,
+          "color": "FFFFFF",
+          "align": "center",
+          "vertAlign": "middle",
+          "animations": [{ "type": "fadeIn", "duration": 350, "trigger": "afterPrevious", "order": 2 }]
+        },
+        {
+          "type": "shape",
+          "shapeType": "rightArrow",
+          "position": { "x": 7.81, "y": 2.09, "w": 0.2, "h": 0.28 },
+          "fill": "94A3B8"
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 8.05, "y": 1.72, "w": 2.22, "h": 1.02 },
+          "fill": "059669",
+          "text": "4. Lưu & Poll\nGET Location / /reminders",
+          "fontSize": 11.5,
+          "bold": true,
+          "color": "FFFFFF",
+          "align": "center",
+          "vertAlign": "middle",
+          "animations": [{ "type": "fadeIn", "duration": 350, "trigger": "afterPrevious", "order": 3 }]
+        },
+        {
+          "type": "shape",
+          "shapeType": "rightArrow",
+          "position": { "x": 10.31, "y": 2.09, "w": 0.2, "h": 0.28 },
+          "fill": "94A3B8"
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 10.55, "y": 1.72, "w": 2.23, "h": 1.02 },
+          "fill": "D97706",
+          "text": "5. Phát sự kiện & Gửi\nRedis → Telegram",
+          "fontSize": 11.5,
+          "bold": true,
+          "color": "FFFFFF",
+          "align": "center",
+          "vertAlign": "middle",
+          "animations": [{ "type": "fadeIn", "duration": 350, "trigger": "afterPrevious", "order": 4 }]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 0.55, "y": 3.05, "w": 3.88, "h": 3.65 },
+          "fill": "F0FDFA",
+          "line": { "color": "99F6E4", "width": 1.2 },
+          "margin": 0.18,
+          "vertAlign": "top",
+          "text": [
+            { "text": "Nhánh 1 · Đã chốt (scheduled)", "fontSize": 14.5, "bold": true, "color": "115E59" },
+            { "text": " ", "fontSize": 5 },
+            { "text": "Core tạo Reminder (v1: 10:00, leadMinutes=15) và trả reminderId + evidenceMessageIds.", "fontSize": 12, "color": "1E293B", "bullet": true },
+            { "text": "Web tải GET /reminders, ghép đúng reminderId, hiện giờ họp 10:00, giờ nhắc 09:45 và tin căn cứ.", "fontSize": 12, "color": "1E293B", "bullet": true },
+            { "text": "Core phát reminder.created (v1, sendAt=09:45) sang Notification tạo lượt gửi Telegram.", "fontSize": 12, "color": "1E293B", "bullet": true }
+          ],
+          "animations": [{ "type": "flyIn", "direction": "bottom", "duration": 450, "trigger": "afterPrevious", "order": 5 }]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 4.72, "y": 3.05, "w": 3.88, "h": 3.65 },
+          "fill": "FFFBEB",
+          "line": { "color": "FCD34D", "width": 1.2 },
+          "margin": 0.18,
+          "vertAlign": "top",
+          "text": [
+            { "text": "Nhánh 2 · Hỏi lại (needs_clarification)", "fontSize": 14.5, "bold": true, "color": "92400E" },
+            { "text": " ", "fontSize": 5 },
+            { "text": "Khi 8h30 vs 10h chưa chốt hoặc thiếu ngày/giờ, AI trả question và danh sách tin bất đồng.", "fontSize": 12, "color": "1E293B", "bullet": true },
+            { "text": "Core đăng duy nhất 1 tin senderType=ai vào phòng chat; không tạo Reminder hay sự kiện nhắc.", "fontSize": 12, "color": "1E293B", "bullet": true },
+            { "text": "Web đồng bộ chat, chống nhân đôi câu hỏi khi vừa poll Location vừa tải lại lịch sử.", "fontSize": 12, "color": "1E293B", "bullet": true }
+          ],
+          "animations": [{ "type": "flyIn", "direction": "bottom", "duration": 450, "trigger": "withPrevious", "delay": 120, "order": 6 }]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 8.9, "y": 3.05, "w": 3.88, "h": 3.65 },
+          "fill": "EFF6FF",
+          "line": { "color": "93C5FD", "width": 1.2 },
+          "margin": 0.18,
+          "vertAlign": "top",
+          "text": [
+            { "text": "Nhánh 3 · Chủ phòng đổi / hủy lịch", "fontSize": 14.5, "bold": true, "color": "1E3A8A" },
+            { "text": " ", "fontSize": 5 },
+            { "text": "Owner gửi PATCH kèm If-Match: \"v1\" (đổi sang 11:00 hoặc gửi status=cancelled).", "fontSize": 12, "color": "1E293B", "bullet": true },
+            { "text": "Thành công trả 200 + ETag \"v2\"/\"v3\"; thành viên khác tải lại thấy khớp giờ mới hoặc cancelled.", "fontSize": 12, "color": "1E293B", "bullet": true },
+            { "text": "Notification nhận v2/v3 và vô hiệu hóa mọi lượt gửi pending của phiên bản cũ.", "fontSize": 12, "color": "1E293B", "bullet": true }
+          ],
+          "animations": [{ "type": "flyIn", "direction": "bottom", "duration": 450, "trigger": "withPrevious", "delay": 240, "order": 7 }]
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 6.96, "w": 10.5, "h": 0.3 },
+          "text": "SmartSchedule · Nhóm 3 · Hợp đồng đồng bộ giữa OpenAPI, AI schemas.py và ReminderEvent",
+          "fontSize": 10,
+          "color": "64748B",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 11.4, "y": 6.96, "w": 1.38, "h": 0.3 },
+          "text": "4 / 9",
+          "fontSize": 10,
+          "color": "64748B",
+          "align": "right",
+          "fontFamily": "Segoe UI"
+        }
+      ]
+    },
+    {
+      "background": "FFFFFF",
+      "transition": "fade",
+      "elements": [
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.35, "w": 12.23, "h": 0.32 },
+          "text": "04 · PATTERN & QUYẾT ĐỊNH KỸ THUẬT",
+          "fontSize": 11,
+          "bold": true,
+          "color": "2563EB",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.65, "w": 12.23, "h": 0.52 },
+          "text": "4 cơ chế bảo vệ tính đúng đắn khi đồng thời, lỗi mạng và phân tách",
+          "fontSize": 25,
+          "bold": true,
+          "color": "0F172A",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 1.18, "w": 12.23, "h": 0.35 },
+          "text": "Mọi phản hồi lỗi chuẩn hóa theo schema chung { code, message, requestId, details? }",
+          "fontSize": 13,
+          "color": "475569",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 0.55, "y": 1.72, "w": 5.95, "h": 2.38 },
+          "fill": "EFF6FF",
+          "line": { "color": "93C5FD", "width": 1.2 },
+          "margin": 0.2,
+          "vertAlign": "top",
+          "text": [
+            { "text": "1. Async 202 + Location Polling + Idempotency-Key", "fontSize": 14.5, "bold": true, "color": "1E3A8A" },
+            { "text": " ", "fontSize": 4 },
+            { "text": "POST /analysis-runs yêu cầu Idempotency-Key (1–128 ký tự). Retry cùng khóa + cùng payload khi mất mạng chỉ tạo 1 run; dùng lại khóa với payload khác trả 409 CONFLICT. Web hủy polling bằng AbortController khi đổi phòng/unmount.", "fontSize": 12, "color": "1E293B" }
+          ],
+          "animations": [{ "type": "fadeIn", "duration": 400, "trigger": "afterPrevious", "order": 0 }]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 6.83, "y": 1.72, "w": 5.95, "h": 2.38 },
+          "fill": "F0FDFA",
+          "line": { "color": "99F6E4", "width": 1.2 },
+          "margin": 0.2,
+          "vertAlign": "top",
+          "text": [
+            { "text": "2. Optimistic Concurrency với ETag mạnh (If-Match)", "fontSize": 14.5, "bold": true, "color": "115E59" },
+            { "text": " ", "fontSize": 4 },
+            { "text": "PATCH lịch gửi If-Match: \"v<version>\". Thiếu header → 428 PRECONDITION_REQUIRED; hai tab sửa cùng v1 → một 200 (ETag \"v2\") và một 412 VERSION_MISMATCH. Web tự tải bản mới nhất để chủ phòng đối chiếu và quyết định lại.", "fontSize": 12, "color": "1E293B" }
+          ],
+          "animations": [{ "type": "fadeIn", "duration": 400, "trigger": "afterPrevious", "order": 1 }]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 0.55, "y": 4.35, "w": 5.95, "h": 2.38 },
+          "fill": "F8FAFC",
+          "line": { "color": "CBD5E1", "width": 1.2 },
+          "margin": 0.2,
+          "vertAlign": "top",
+          "text": [
+            { "text": "3. Validation 2 lớp Core–AI & Bộ luật tiếng Việt Pha 1", "fontSize": 14.5, "bold": true, "color": "0F172A" },
+            { "text": " ", "fontSize": 4 },
+            { "text": "Lớp 1 kiểm tra schema Pydantic (extra='forbid' → 422); Lớp 2 validate_pair chặn UUID căn cứ lạ (500 INVALID_AI_OUTPUT). Chọn analyzer.py ở Pha 1 để chạy offline 100%, ổn định hợp đồng và giữ sẵn đường mở rộng Hybrid LLM Pha 2.", "fontSize": 12, "color": "1E293B" }
+          ],
+          "animations": [{ "type": "fadeIn", "duration": 400, "trigger": "afterPrevious", "order": 2 }]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 6.83, "y": 4.35, "w": 5.95, "h": 2.38 },
+          "fill": "FFFBEB",
+          "line": { "color": "FCD34D", "width": 1.2 },
+          "margin": 0.2,
+          "vertAlign": "top",
+          "text": [
+            { "text": "4. Idempotent Consumer & Chuẩn múi giờ IANA", "fontSize": 14.5, "bold": true, "color": "92400E" },
+            { "text": " ", "fontSize": 4 },
+            { "text": "Notification kiểm tra applied_reminder_events theo eventId, chỉ áp phiên bản tăng dần và hủy lượt pending cũ. Web định dạng/gửi startsAt có offset bằng Temporal.ZonedDateTime (dự phòng Intl) để tránh lệch giờ & DST.", "fontSize": 12, "color": "1E293B" }
+          ],
+          "animations": [{ "type": "fadeIn", "duration": 400, "trigger": "afterPrevious", "order": 3 }]
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 6.96, "w": 10.5, "h": 0.3 },
+          "text": "SmartSchedule · Nhóm 3 · Nguồn: docs/03-api-contract.md, docs/05-trien-khai-song-song.md (#65, #66)",
+          "fontSize": 10,
+          "color": "64748B",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 11.4, "y": 6.96, "w": 1.38, "h": 0.3 },
+          "text": "5 / 9",
+          "fontSize": 10,
+          "color": "64748B",
+          "align": "right",
+          "fontFamily": "Segoe UI"
+        }
+      ]
+    },
+    {
+      "background": "FFFFFF",
+      "transition": "fade",
+      "elements": [
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.35, "w": 12.23, "h": 0.32 },
+          "text": "05 · KẾT QUẢ KIỂM THỬ (PHÂN BIỆT MÔ PHỎNG & DỊCH VỤ THẬT)",
+          "fontSize": 11,
+          "bold": true,
+          "color": "2563EB",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.65, "w": 12.23, "h": 0.52 },
+          "text": "Tổng hợp số liệu kiểm thử đã xác minh trên từng thành phần",
+          "fontSize": 25,
+          "bold": true,
+          "color": "0F172A",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 1.18, "w": 12.23, "h": 0.35 },
+          "text": "Cập nhật mốc 08/12/2026 (nhánh Web W05/W06 + AI A01–A06 + Core W13 + Notification N01; đồng bộ thêm khi N07 #72 chốt)",
+          "fontSize": 13,
+          "color": "475569",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "table",
+          "position": { "x": 0.55, "y": 1.68, "w": 12.23, "h": 4.25 },
+          "headerRow": true,
+          "fontSize": 11.5,
+          "color": "0F172A",
+          "rows": [
+            [
+              { "text": "Thành phần / Issue", "bold": true, "fill": "1E3A8A", "color": "FFFFFF" },
+              { "text": "Lệnh kiểm thử & Môi trường", "bold": true, "fill": "1E3A8A", "color": "FFFFFF" },
+              { "text": "Kết quả đạt", "bold": true, "fill": "1E3A8A", "color": "FFFFFF" },
+              { "text": "Loại xác minh", "bold": true, "fill": "1E3A8A", "color": "FFFFFF" }
+            ],
+            [
+              "AI Service (TV3 · #60–#65)",
+              "pytest services/ai/tests & evaluate_dataset.py",
+              "155/155 pytest (b373dba); 17/17 (100%) vn_dataset (9 scheduled, 6 clarify, 2 no_action)",
+              "Dịch vụ AI thật (offline, TestClient)"
+            ],
+            [
+              "Web Unit & UI (TV2 · #22–#25, #54–#58)",
+              "npm run test:unit + test:ui + build (Vitest 3.2.7)",
+              "55/55 đạt (23 unit + 32 UI 3 phiên độc lập); Vite production build đạt",
+              "Mô phỏng Core theo OpenAPI (jsdom)"
+            ],
+            [
+              "Web Live Proxy W14 (TV2 · #58)",
+              "npm run test:live:w14:proxy-check",
+              "2/2 lượt liên tiếp đạt (scheduled v1→v2→v3, clarify, 401/403/409/412/428)",
+              "Vite proxy thật + AI thật + Core stub"
+            ],
+            [
+              "Core nền tảng W13 (TV1 · #32)",
+              "smoke_core.py (2 lượt) & pytest test_core_api.py",
+              "2/2 lượt smoke đạt; 12/12 pytest Core đạt (Gateway + PostgreSQL 17 thật)",
+              "Core + Gateway + PostgreSQL thật"
+            ],
+            [
+              "Notification DB & Bot (TV4 · #29–#31, #66)",
+              "unittest services/notification/tests + migration 002",
+              "20/20 unittest đạt; migration nâng cấp & khóa duy nhất đạt",
+              "PostgreSQL 17 thật + Telegram mô phỏng"
+            ]
+          ]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 0.55, "y": 6.08, "w": 12.23, "h": 0.72 },
+          "fill": "FFFBEB",
+          "line": { "color": "FCD34D", "width": 1.1 },
+          "margin": 0.12,
+          "vertAlign": "middle",
+          "text": "Lưu ý trung thực: Tỷ lệ 17/17 (100%) của AI đo trên 17 ca chuẩn hóa vn_dataset.json (ngày dd/mm/yyyy có dấu), không suy rộng cho mọi hội thoại tự nhiên. Lượt chạy tích hợp cuối trên Gateway + Core C01–C06 + Telegram thật đang theo dõi ở #46–#52 và #67–#72.",
+          "fontSize": 10.5,
+          "color": "78350F"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 6.96, "w": 10.5, "h": 0.3 },
+          "text": "SmartSchedule · Nhóm 3 · Nguồn: docs/05-trien-khai-song-song.md, docs/06-kiem-thu-core-tuan-13.md, docs/08-kiem-thu-web-tuan-14.md",
+          "fontSize": 10,
+          "color": "64748B",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 11.4, "y": 6.96, "w": 1.38, "h": 0.3 },
+          "text": "6 / 9",
+          "fontSize": 10,
+          "color": "64748B",
+          "align": "right",
+          "fontFamily": "Segoe UI"
+        }
+      ]
+    },
+    {
+      "background": "FFFFFF",
+      "transition": "fade",
+      "elements": [
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.35, "w": 12.23, "h": 0.32 },
+          "text": "06 · LỖI NGHIỆP VỤ & KỸ THUẬT ĐÃ PHÁT HIỆN VÀ SỬA",
+          "fontSize": 11,
+          "bold": true,
+          "color": "2563EB",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.65, "w": 12.23, "h": 0.52 },
+          "text": "Các lỗi thực tế đã khóa bằng kiểm thử hồi quy tự động",
+          "fontSize": 25,
+          "bold": true,
+          "color": "0F172A",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 1.18, "w": 12.23, "h": 0.35 },
+          "text": "Mỗi lỗi đều có ca tái hiện tối thiểu và test hồi quy trong repo",
+          "fontSize": 13,
+          "color": "475569",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 0.55, "y": 1.72, "w": 4.45, "h": 5.0 },
+          "fill": "F0FDFA",
+          "line": { "color": "99F6E4", "width": 1.2 },
+          "margin": 0.18,
+          "vertAlign": "top",
+          "text": [
+            { "text": "AI Service (B-01 .. B-10 · #61–#63)", "fontSize": 14, "bold": true, "color": "115E59" },
+            { "text": " ", "fontSize": 4 },
+            { "text": "B-01: Nhầm '1 giờ' trong 'nhắc trước 1 giờ' thành giờ họp 01:00 → loại _LEAD_RE trước khi tách giờ.", "fontSize": 11.2, "color": "1E293B", "bullet": true },
+            { "text": "B-02/B-05: Địa điểm dính tiểu từ và tin ngoài lề 19h30 làm lệch giờ → lọc off-topic & cắt tiểu từ.", "fontSize": 11.2, "color": "1E293B", "bullet": true },
+            { "text": "B-03/B-06: Bỏ qua focusMessageId và thiếu ID tin @AI nêu leadMinutes → khoanh scoped_messages.", "fontSize": 11.2, "color": "1E293B", "bullet": true },
+            { "text": "B-07/B-08/B-09: Phản đối sau chốt, thiếu ngày/giờ và phủ định chốt → luật R1–R8.", "fontSize": 11.2, "color": "1E293B", "bullet": true },
+            { "text": "B-10: Khóa 3 nhóm lỗi biên HTTP (422, schema, 500 INVALID_AI_OUTPUT).", "fontSize": 11.2, "color": "1E293B", "bullet": true }
+          ],
+          "animations": [{ "type": "flyIn", "direction": "bottom", "duration": 450, "trigger": "afterPrevious", "order": 0 }]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 5.25, "y": 1.72, "w": 4.15, "h": 5.0 },
+          "fill": "EFF6FF",
+          "line": { "color": "93C5FD", "width": 1.2 },
+          "margin": 0.18,
+          "vertAlign": "top",
+          "text": [
+            { "text": "Web React (#54–#58)", "fontSize": 14, "bold": true, "color": "1E3A8A" },
+            { "text": " ", "fontSize": 4 },
+            { "text": "Chặn false-positive @ai trong email (contact@ai.com) và cấp Idempotency-Key mới cho mỗi lần gọi.", "fontSize": 11.2, "color": "1E293B", "bullet": true },
+            { "text": "Hủy polling/request về muộn bằng AbortController để không rò trạng thái từ phòng A sang phòng B.", "fontSize": 11.2, "color": "1E293B", "bullet": true },
+            { "text": "Chống nhân đôi câu hỏi AI khi vừa đọc GET run vừa làm mới/tải lại lịch sử chat.", "fontSize": 11.2, "color": "1E293B", "bullet": true },
+            { "text": "Mở rộng lọc sang 'all' và giữ nguyên thẻ khi tải lại sau 412 để không mất thẻ đã bị tab khác hủy.", "fontSize": 11.2, "color": "1E293B", "bullet": true }
+          ],
+          "animations": [{ "type": "flyIn", "direction": "bottom", "duration": 450, "trigger": "withPrevious", "delay": 120, "order": 1 }]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 9.65, "y": 1.72, "w": 3.13, "h": 5.0 },
+          "fill": "F8FAFC",
+          "line": { "color": "CBD5E1", "width": 1.2 },
+          "margin": 0.18,
+          "vertAlign": "top",
+          "text": [
+            { "text": "Core & Hạ tầng (#44, #66)", "fontSize": 14, "bold": true, "color": "0F172A" },
+            { "text": " ", "fontSize": 4 },
+            { "text": "Core (#44): Đảm bảo access token phát ra trong cùng một giây luôn phân biệt nhau.", "fontSize": 11.2, "color": "1E293B", "bullet": true },
+            { "text": "AI Windows (#75): Sửa xuất UTF-8 trên Windows và hoàn thiện fixture bằng chứng.", "fontSize": 11.2, "color": "1E293B", "bullet": true },
+            { "text": "Notification (#66): Thêm ràng buộc duy nhất (reminder_id, version, user_id) và bảo toàn telegram_links.", "fontSize": 11.2, "color": "1E293B", "bullet": true }
+          ],
+          "animations": [{ "type": "flyIn", "direction": "bottom", "duration": 450, "trigger": "withPrevious", "delay": 240, "order": 2 }]
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 6.96, "w": 10.5, "h": 0.3 },
+          "text": "SmartSchedule · Nhóm 3 · Test hồi quy tại services/ai/tests, web/src/__tests__ và services/notification/tests",
+          "fontSize": 10,
+          "color": "64748B",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 11.4, "y": 6.96, "w": 1.38, "h": 0.3 },
+          "text": "7 / 9",
+          "fontSize": 10,
+          "color": "64748B",
+          "align": "right",
+          "fontFamily": "Segoe UI"
+        }
+      ]
+    },
+    {
+      "background": "FFFFFF",
+      "transition": "fade",
+      "elements": [
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.35, "w": 12.23, "h": 0.32 },
+          "text": "07 · GIỚI HẠN HIỆN TẠI & VIỆC CÒN MỞ",
+          "fontSize": 11,
+          "bold": true,
+          "color": "2563EB",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.65, "w": 12.23, "h": 0.52 },
+          "text": "Minh bạch giới hạn Pha 1 và danh mục tích hợp đang theo dõi",
+          "fontSize": 25,
+          "bold": true,
+          "color": "0F172A",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 1.18, "w": 12.23, "h": 0.35 },
+          "text": "Ghi rõ nguyên nhân, tác động và thành viên phụ trách cho từng hạng mục còn mở",
+          "fontSize": 13,
+          "color": "475569",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 0.55, "y": 1.72, "w": 5.95, "h": 5.0 },
+          "fill": "FFFBEB",
+          "line": { "color": "FCD34D", "width": 1.2 },
+          "margin": 0.22,
+          "vertAlign": "top",
+          "text": [
+            { "text": "Giới hạn kỹ thuật đã biết (Pha 1 · L-01..L-04)", "fontSize": 15, "bold": true, "color": "92400E" },
+            { "text": " ", "fontSize": 5 },
+            { "text": "L-01 · Ngày tương đối: chưa phân giải 'tối mai', 'thứ 6 tuần sau' nếu thiếu dd/mm/yyyy.", "fontSize": 12, "color": "1E293B", "bullet": true },
+            { "text": "L-02 · Teencode & không dấu: câu như 'chot 9h mai nhe' dễ bị regex có dấu bỏ sót.", "fontSize": 12, "color": "1E293B", "bullet": true },
+            { "text": "L-03 · Thiếu năm toàn hội thoại: suy năm theo đồng hồ máy chạy (rủi ro cuối tháng 12).", "fontSize": 12, "color": "1E293B", "bullet": true },
+            { "text": "L-04 · Tiêu đề lịch cố định 2 mẫu ('Họp nhóm' / 'Lịch hẹn nhóm').", "fontSize": 12, "color": "1E293B", "bullet": true },
+            { "text": "Hướng mở Pha 2 (TV3): Hybrid 3 lớp (context_builder → Ollama + Qwen2.5 → validate_pair + fallback analyzer.py).", "fontSize": 12, "color": "1E293B", "bullet": true }
+          ],
+          "animations": [{ "type": "flyIn", "direction": "left", "duration": 450, "trigger": "afterPrevious", "order": 0 }]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 6.83, "y": 1.72, "w": 5.95, "h": 5.0 },
+          "fill": "EFF6FF",
+          "line": { "color": "93C5FD", "width": 1.2 },
+          "margin": 0.22,
+          "vertAlign": "top",
+          "text": [
+            { "text": "Việc tích hợp còn mở & người theo dõi", "fontSize": 15, "bold": true, "color": "1E3A8A" },
+            { "text": " ", "fontSize": 5 },
+            { "text": "TV1 (Core · #46–#52): Hoàn tất & merge C01–C06 (analysis-runs, reminders, If-Match, phát sự kiện Redis) và đối chiếu 17 API MVP trên Swagger live (C07).", "fontSize": 12, "color": "1E293B", "bullet": true },
+            { "text": "TV4 (Notification & QA · #67–#72): Hoàn thiện consumer Redis, gửi Telegram thật theo giờ gần hiện tại (N05), chạy test xuyên dịch vụ (N06) và chốt báo cáo N07.", "fontSize": 12, "color": "1E293B", "bullet": true },
+            { "text": "TV2 (Web · #58–#59): Chạy 1 lượt cuối npm run test:live:w14 + chụp 5 ảnh thật trên Docker Gateway ngay khi C01–C05 merge, rồi cập nhật slide khớp số liệu N07.", "fontSize": 12, "color": "1E293B", "bullet": true }
+          ],
+          "animations": [{ "type": "flyIn", "direction": "right", "duration": 450, "trigger": "afterPrevious", "order": 1 }]
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 6.96, "w": 10.5, "h": 0.3 },
+          "text": "SmartSchedule · Nhóm 3 · Nguồn: docs/05-trien-khai-song-song.md (L-01..L-05) & docs/08-kiem-thu-web-tuan-14.md",
+          "fontSize": 10,
+          "color": "64748B",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 11.4, "y": 6.96, "w": 1.38, "h": 0.3 },
+          "text": "8 / 9",
+          "fontSize": 10,
+          "color": "64748B",
+          "align": "right",
+          "fontFamily": "Segoe UI"
+        }
+      ]
+    },
+    {
+      "background": "FFFFFF",
+      "transition": "fade",
+      "elements": [
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.35, "w": 12.23, "h": 0.32 },
+          "text": "08 · KỊCH BẢN DEMO TRỰC TIẾP & BẢN DỰ PHÒNG OFFLINE",
+          "fontSize": 11,
+          "bold": true,
+          "color": "2563EB",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 0.65, "w": 12.23, "h": 0.52 },
+          "text": "Phân vai trình bày 4 thành viên & phương án dự phòng mất mạng",
+          "fontSize": 25,
+          "bold": true,
+          "color": "0F172A",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 1.18, "w": 12.23, "h": 0.35 },
+          "text": "Chi tiết từng thao tác, lệnh terminal và bảng tra cứu 17 API xem tại docs/09-demo-va-du-phong-tuan-14.md",
+          "fontSize": 13,
+          "color": "475569",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "table",
+          "position": { "x": 0.55, "y": 1.68, "w": 12.23, "h": 3.5 },
+          "headerRow": true,
+          "fontSize": 11.5,
+          "color": "0F172A",
+          "rows": [
+            [
+              { "text": "Thành viên", "bold": true, "fill": "0F172A", "color": "FFFFFF" },
+              { "text": "Thời lượng", "bold": true, "fill": "0F172A", "color": "FFFFFF" },
+              { "text": "Slide & Màn hình", "bold": true, "fill": "0F172A", "color": "FFFFFF" },
+              { "text": "Thao tác trực tiếp", "bold": true, "fill": "0F172A", "color": "FFFFFF" }
+            ],
+            [
+              "TV1 · Core/Gateway",
+              "3–4 phút",
+              "Slide 1–3, 5 · Swagger (:8080/docs)",
+              "Giải thích PATCH /reminders (If-Match), minh họa 200 vs 412/403, tra nhanh bất kỳ endpoint MVP nào."
+            ],
+            [
+              "TV2 · Web React",
+              "4–5 phút",
+              "Slide 4, 9 · Web 3 cửa sổ (:5173)",
+              "Tạo phòng → chốt giờ → gọi @AI → xem lịch & tin căn cứ → đổi 10h→11h → xung đột 2 tab 412 → hỏi lại → chặn outsider 403."
+            ],
+            [
+              "TV3 · AI Service",
+              "2–3 phút",
+              "Slide 5–8 · Terminal AI",
+              "Chạy evaluate_dataset.py (17/17) và run_demo.py --case AI-05 / AI-10; trình bày validation 2 lớp & hướng Pha 2."
+            ],
+            [
+              "TV4 · Notification/QA",
+              "3 phút",
+              "Slide 6, 8–9 · Telegram & Terminal",
+              "Trình bày sự kiện created/updated/cancelled, xác nhận tin Telegram thật (hoặc mock/DB nếu mất mạng) và chạy test."
+            ]
+          ]
+        },
+        {
+          "type": "shape",
+          "shapeType": "roundRect",
+          "position": { "x": 0.55, "y": 5.38, "w": 12.23, "h": 1.36 },
+          "fill": "F0FDFA",
+          "line": { "color": "99F6E4", "width": 1.2 },
+          "margin": 0.16,
+          "vertAlign": "middle",
+          "text": [
+            { "text": "Bản dự phòng 100% Local (khi mất mạng / Telegram gián đoạn)", "fontSize": 14, "bold": true, "color": "115E59" },
+            { "text": "1) Swagger offline qua Prism (serve_demo.py :8012)  ·  2) Chạy AI thật offline (evaluate_dataset.py)  ·  3) Chạy Web proxy + AI thật (npm run test:live:w14:proxy-check)  ·  4) Mở gói bằng chứng JSON đóng dấu commit 9b453d3 (08/12/2026) tại docs/demo-tuan-14/backup/.", "fontSize": 11.5, "color": "1E293B" }
+          ],
+          "animations": [{ "type": "fadeIn", "duration": 450, "trigger": "afterPrevious", "order": 0 }]
+        },
+        {
+          "type": "text",
+          "position": { "x": 0.55, "y": 6.96, "w": 10.5, "h": 0.3 },
+          "text": "SmartSchedule · Nhóm 3 · Gói demo & dự phòng tại docs/demo-tuan-14/ và docs/09-demo-va-du-phong-tuan-14.md",
+          "fontSize": 10,
+          "color": "64748B",
+          "fontFamily": "Segoe UI"
+        },
+        {
+          "type": "text",
+          "position": { "x": 11.4, "y": 6.96, "w": 1.38, "h": 0.3 },
+          "text": "9 / 9",
+          "fontSize": 10,
+          "color": "64748B",
+          "align": "right",
+          "fontFamily": "Segoe UI"
+        }
+      ]
+    }
+  ]
+}

@@ -12,6 +12,7 @@
 
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -546,6 +547,14 @@ async function waitForHttpReady(url, timeoutMs = 15000) {
 }
 
 async function main() {
+  const argv = process.argv.slice(2);
+  let reportPath = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--report' && argv[i + 1]) {
+      reportPath = path.resolve(argv[++i]);
+    }
+  }
+
   const coreServer = createContractCoreHttpServer();
   await new Promise((resolve) => coreServer.listen(0, '127.0.0.1', resolve));
   const corePort = coreServer.address().port;
@@ -588,16 +597,67 @@ async function main() {
     );
 
     // Chạy 2 lượt liên tiếp trên cùng tiến trình để xác minh không đụng dữ liệu giữa các lượt
+    const roundReports = [];
     for (const round of [1, 2]) {
       console.log(`\n--- Lượt chạy live_web_e2e_w14.mjs #${round} qua Vite HTTP Proxy thật ---`);
+      const tempReportPath = reportPath ? `${reportPath}.round${round}.tmp.json` : null;
+      const scriptArgs = ['--web-url', webUrl, '--poll-interval-ms', '25'];
+      if (tempReportPath) {
+        mkdirSync(path.dirname(tempReportPath), { recursive: true });
+        scriptArgs.push('--report', tempReportPath);
+      }
       const exitCode = await runNodeScriptAsync(
         path.resolve(__dirname, 'live_web_e2e_w14.mjs'),
-        ['--web-url', webUrl, '--poll-interval-ms', '25'],
+        scriptArgs,
         { cwd: WEB_DIR, env: process.env },
       );
       if (exitCode !== 0) {
         throw new Error(`Lượt chạy #${round} của live_web_e2e_w14.mjs thất bại (exit=${exitCode}).`);
       }
+      if (tempReportPath) {
+        roundReports.push(JSON.parse(readFileSync(tempReportPath, 'utf8')));
+      }
+    }
+
+    if (reportPath) {
+      const commitProc = spawn('git', ['rev-parse', '--short', 'HEAD'], {
+        cwd: WEB_DIR,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      let commitSha = 'unknown';
+      for await (const chunk of commitProc.stdout) {
+        commitSha = chunk.toString('utf8').trim() || commitSha;
+      }
+      const bundle = {
+        metadata: {
+          schema: 'smartschedule.w14.backup-trace.v1',
+          environmentMode: 'vite-proxy-real-ai-core-stub',
+          isLiveCorePostgres: false,
+          realComponents: [
+            'Vite Dev Server HTTP Proxy (vite.config.js /api/v1)',
+            'services/ai/analyzer.py + schemas.validate_pair (Python)',
+            'web/tests/live_web_e2e_w14.mjs',
+          ],
+          simulatedComponents: [
+            'OpenAPI Core HTTP Stub (thay cho Core C01-C05/PostgreSQL khi chưa merge)',
+          ],
+          commit: commitSha,
+          capturedAt: new Date().toISOString(),
+          roundsExecuted: roundReports.length,
+        },
+        rounds: roundReports,
+      };
+      writeFileSync(reportPath, `${JSON.stringify(bundle, null, 2)}\n`, 'utf8');
+      for (const round of [1, 2]) {
+        const tmpFile = `${reportPath}.round${round}.tmp.json`;
+        try {
+          const { unlinkSync } = await import('node:fs');
+          unlinkSync(tmpFile);
+        } catch {
+          // bỏ qua nếu file tạm không còn
+        }
+      }
+      console.log(`Đã lưu gói bằng chứng dự phòng tại: ${reportPath}`);
     }
 
     console.log(

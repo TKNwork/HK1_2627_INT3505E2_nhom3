@@ -1,0 +1,57 @@
+{
+  "metadata": {
+    "schema": "smartschedule.w14.notification-backup.v1",
+    "sourceContract": "BTL nhom 3/services/notification/REMINDER_EVENT_CONTRACT.md",
+    "sourceSamples": [
+      "BTL nhom 3/services/notification/samples/reminder.created.json",
+      "BTL nhom 3/services/notification/samples/reminder.updated.json",
+      "BTL nhom 3/services/notification/samples/reminder.cancelled.json"
+    ],
+    "commit": "9b453d3",
+    "capturedAt": "2026-12-08T03:36:00+07:00",
+    "environmentMode": "contract-samples-and-offline-fallback",
+    "isLiveTelegram": false,
+    "note": "Bản mẫu sự kiện chuẩn và quy trình dự phòng khi Telegram/mạng gián đoạn; bằng chứng gửi Telegram thật (N05 #70) sẽ bổ sung sau khi TV4 hoàn tất."
+  },
+  "events": [
+    {
+      "eventId": "33000000-0000-4000-8000-000000000001",
+      "type": "reminder.created",
+      "reminderId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "version": 1,
+      "sendAt": "2026-12-02T09:45:00+07:00",
+      "recipientUserIds": ["44000000-0000-4000-8000-000000000001"]
+    },
+    {
+      "eventId": "33000000-0000-4000-8000-000000000002",
+      "type": "reminder.updated",
+      "reminderId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "version": 2,
+      "sendAt": "2026-12-02T10:45:00+07:00",
+      "recipientUserIds": ["44000000-0000-4000-8000-000000000001"]
+    },
+    {
+      "eventId": "33000000-0000-4000-8000-000000000003",
+      "type": "reminder.cancelled",
+      "reminderId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "version": 3,
+      "sendAt": null,
+      "recipientUserIds": ["44000000-0000-4000-8000-000000000001"]
+    }
+  ],
+  "telegramDisruptionFallback": {
+    "assumption": "Mất kết nối Internet hoặc Telegram Bot API trả lỗi/timeout trong buổi demo",
+    "expectedDeliveryStates": {
+      "createdV1": "pending (scheduled_at = 09:45+07:00) -> khi gặp lỗi mạng giữ trạng thái failed/delivery_unknown kèm attempt_count và result_detail đã lọc bí mật",
+      "updatedV2": "lượt pending của v1 chuyển sang cancelled; tạo lượt pending mới của v2 lúc 10:45+07:00",
+      "cancelledV3": "mọi lượt pending trước đó (v1/v2) chuyển sang cancelled; không gửi tin nhầm"
+    },
+    "offlineVerificationCommands": [
+      "docker compose exec -T notification python -m worker --validate-event < services/notification/samples/reminder.created.json",
+      "docker compose -p smartschedule-link-test run --rm --no-deps -T -v \"$(Resolve-Path './services/notification'):/review:ro\" notification python -m unittest discover -s /review/tests -v"
+    ]
+  }
+}

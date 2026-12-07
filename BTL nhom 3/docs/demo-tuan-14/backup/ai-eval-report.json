@@ -1,0 +1,591 @@
+{
+  "metadata": {
+    "commit": "9b453d3",
+    "dataset_path": "vn_dataset.json",
+    "dataset_version": "1.0",
+    "dataset_sha256": "1c5ebde4b3f70db762c84d441aca8cbb5fbbd02cda6c54f5eb768a2442b0369e",
+    "dataset_sha256_short": "1c5ebde4b3f7",
+    "total_cases": 17
+  },
+  "cases": [
+    {
+      "id": "AI-01",
+      "name": "Chốt giờ rõ ràng kèm nhắc trước 15 phút (mẫu Tuần 13)",
+      "expected": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-02T10:00:00+07:00",
+        "leadMinutes": 15,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": [
+          "11000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "actual": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-02T10:00:00+07:00",
+        "leadMinutes": 15,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": [
+          "11000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-02",
+      "name": "Hai mốc giờ mâu thuẫn cùng ngày, chưa chốt (mẫu Tuần 13)",
+      "expected": {
+        "outcome": "needs_clarification",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": "Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12?",
+        "evidenceMessageIds": [
+          "22000000-0000-4000-8000-000000000001",
+          "22000000-0000-4000-8000-000000000002"
+        ]
+      },
+      "actual": {
+        "outcome": "needs_clarification",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": "Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12?",
+        "evidenceMessageIds": [
+          "22000000-0000-4000-8000-000000000001",
+          "22000000-0000-4000-8000-000000000002"
+        ]
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-03",
+      "name": "Chốt giờ buổi chiều kèm địa điểm, không nêu leadMinutes",
+      "expected": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-05T14:30:00+07:00",
+        "leadMinutes": null,
+        "location": "phòng B204",
+        "question": null,
+        "evidenceMessageIds": [
+          "03000000-0000-4000-8000-000000000002"
+        ]
+      },
+      "actual": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-05T14:30:00+07:00",
+        "leadMinutes": null,
+        "location": "phòng B204",
+        "question": null,
+        "evidenceMessageIds": [
+          "03000000-0000-4000-8000-000000000002"
+        ]
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-04",
+      "name": "Chốt ngắn gọn kế thừa đề xuất gần nhất, nhắc trước 1 giờ",
+      "expected": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-06T10:30:00+07:00",
+        "leadMinutes": 60,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": [
+          "04000000-0000-4000-8000-000000000001",
+          "04000000-0000-4000-8000-000000000002",
+          "04000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "actual": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-06T10:30:00+07:00",
+        "leadMinutes": 60,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": [
+          "04000000-0000-4000-8000-000000000001",
+          "04000000-0000-4000-8000-000000000002",
+          "04000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-05",
+      "name": "Đổi giờ và chốt ngắn gọn, kế thừa đủ ngày, địa điểm và leadMinutes",
+      "expected": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-08T10:00:00+07:00",
+        "leadMinutes": 15,
+        "location": "Phòng A",
+        "question": null,
+        "evidenceMessageIds": [
+          "05000000-0000-4000-8000-000000000001",
+          "05000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "actual": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-08T10:00:00+07:00",
+        "leadMinutes": 15,
+        "location": "Phòng A",
+        "question": null,
+        "evidenceMessageIds": [
+          "05000000-0000-4000-8000-000000000001",
+          "05000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-06",
+      "name": "Hai lịch trong cùng hội thoại, dùng focusMessageId để chọn nhánh",
+      "expected": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-09T09:00:00+07:00",
+        "leadMinutes": 20,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": [
+          "06000000-0000-4000-8000-000000000002"
+        ]
+      },
+      "actual": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-09T09:00:00+07:00",
+        "leadMinutes": 20,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": [
+          "06000000-0000-4000-8000-000000000002"
+        ]
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-07",
+      "name": "Đồng thuận tự nhiên không dùng từ khóa 'chốt'",
+      "expected": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-11T15:30:00+07:00",
+        "leadMinutes": null,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": [
+          "07000000-0000-4000-8000-000000000002"
+        ]
+      },
+      "actual": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-11T15:30:00+07:00",
+        "leadMinutes": null,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": [
+          "07000000-0000-4000-8000-000000000002"
+        ]
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-08",
+      "name": "Bất đồng về ngày họp dù cùng giờ",
+      "expected": {
+        "outcome": "needs_clarification",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": "Nhóm chọn họp lúc 9h ngày 12/12 hay 13/12?",
+        "evidenceMessageIds": [
+          "08000000-0000-4000-8000-000000000001",
+          "08000000-0000-4000-8000-000000000002"
+        ]
+      },
+      "actual": {
+        "outcome": "needs_clarification",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": "Nhóm chọn họp lúc 9h ngày 12/12 hay 13/12?",
+        "evidenceMessageIds": [
+          "08000000-0000-4000-8000-000000000001",
+          "08000000-0000-4000-8000-000000000002"
+        ]
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-09",
+      "name": "Bất đồng cả ngày lẫn giờ với 3 đề xuất",
+      "expected": {
+        "outcome": "needs_clarification",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": "Nhóm chọn họp lúc 8h30, 10h hay 14h vào ngày 12/12 hay 13/12?",
+        "evidenceMessageIds": [
+          "09000000-0000-4000-8000-000000000001",
+          "09000000-0000-4000-8000-000000000002",
+          "09000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "actual": {
+        "outcome": "needs_clarification",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": "Nhóm chọn họp lúc 8h30, 10h hay 14h vào ngày 12/12 hay 13/12?",
+        "evidenceMessageIds": [
+          "09000000-0000-4000-8000-000000000001",
+          "09000000-0000-4000-8000-000000000002",
+          "09000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-10",
+      "name": "Có lời chốt ban đầu nhưng bị phản đối và chưa chốt lại",
+      "expected": {
+        "outcome": "needs_clarification",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": "Nhóm chọn họp lúc 9h hay 15h ngày 14/12?",
+        "evidenceMessageIds": [
+          "10000000-0000-4000-8000-000000000002",
+          "10000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "actual": {
+        "outcome": "needs_clarification",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": "Nhóm chọn họp lúc 9h hay 15h ngày 14/12?",
+        "evidenceMessageIds": [
+          "10000000-0000-4000-8000-000000000002",
+          "10000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-11",
+      "name": "Phủ định chốt giờ tường minh",
+      "expected": {
+        "outcome": "no_action",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": []
+      },
+      "actual": {
+        "outcome": "no_action",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": []
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-12",
+      "name": "Hội thoại tán gẫu không có lịch hẹn",
+      "expected": {
+        "outcome": "no_action",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": []
+      },
+      "actual": {
+        "outcome": "no_action",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": []
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-13",
+      "name": "Chốt ban đầu -> bị phản đối -> xác nhận mới chốt giờ cuối",
+      "expected": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-16T14:30:00+07:00",
+        "leadMinutes": null,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": [
+          "14000000-0000-4000-8000-000000000004"
+        ]
+      },
+      "actual": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-16T14:30:00+07:00",
+        "leadMinutes": null,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": [
+          "14000000-0000-4000-8000-000000000004"
+        ]
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-14",
+      "name": "Nêu cấu hình nhắc trước ngay trong tin gọi @ai",
+      "expected": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-18T20:00:00+07:00",
+        "leadMinutes": 15,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": [
+          "15000000-0000-4000-8000-000000000002",
+          "15000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "actual": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-18T20:00:00+07:00",
+        "leadMinutes": 15,
+        "location": null,
+        "question": null,
+        "evidenceMessageIds": [
+          "15000000-0000-4000-8000-000000000002",
+          "15000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-15",
+      "name": "Lời chốt sau tin ngoài lề có chứa giờ khác",
+      "expected": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-14T10:00:00+07:00",
+        "leadMinutes": null,
+        "location": "Phòng A",
+        "question": null,
+        "evidenceMessageIds": [
+          "16000000-0000-4000-8000-000000000001",
+          "16000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "actual": {
+        "outcome": "scheduled",
+        "startsAt": "2026-12-14T10:00:00+07:00",
+        "leadMinutes": null,
+        "location": "Phòng A",
+        "question": null,
+        "evidenceMessageIds": [
+          "16000000-0000-4000-8000-000000000001",
+          "16000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-16",
+      "name": "Yêu cầu đặt lịch nhưng thiếu ngày",
+      "expected": {
+        "outcome": "needs_clarification",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": "Nhóm định họp lúc 10h vào ngày nào?",
+        "evidenceMessageIds": [
+          "17000000-0000-4000-8000-000000000002"
+        ]
+      },
+      "actual": {
+        "outcome": "needs_clarification",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": "Nhóm định họp lúc 10h vào ngày nào?",
+        "evidenceMessageIds": [
+          "17000000-0000-4000-8000-000000000002"
+        ]
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    },
+    {
+      "id": "AI-17",
+      "name": "Yêu cầu đặt lịch nhưng thiếu giờ",
+      "expected": {
+        "outcome": "needs_clarification",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": "Nhóm định họp ngày 19/12 tại Phòng B lúc mấy giờ?",
+        "evidenceMessageIds": [
+          "18000000-0000-4000-8000-000000000002"
+        ]
+      },
+      "actual": {
+        "outcome": "needs_clarification",
+        "startsAt": null,
+        "leadMinutes": null,
+        "location": null,
+        "question": "Nhóm định họp ngày 19/12 tại Phòng B lúc mấy giờ?",
+        "evidenceMessageIds": [
+          "18000000-0000-4000-8000-000000000002"
+        ]
+      },
+      "exact_match": true,
+      "contract_error": null,
+      "analyzer_error": null,
+      "classification_error": false,
+      "field_errors": []
+    }
+  ],
+  "summary": {
+    "total_cases": 17,
+    "exact_match_cases": 17,
+    "exact_match_rate": 1.0,
+    "by_outcome": {
+      "scheduled": {
+        "total": 9,
+        "correct": 9,
+        "incorrect": 0,
+        "classification_errors": 0,
+        "field_error_cases": 0,
+        "contract_errors": 0,
+        "analyzer_errors": 0
+      },
+      "needs_clarification": {
+        "total": 6,
+        "correct": 6,
+        "incorrect": 0,
+        "classification_errors": 0,
+        "field_error_cases": 0,
+        "contract_errors": 0,
+        "analyzer_errors": 0
+      },
+      "no_action": {
+        "total": 2,
+        "correct": 2,
+        "incorrect": 0,
+        "classification_errors": 0,
+        "field_error_cases": 0,
+        "contract_errors": 0,
+        "analyzer_errors": 0
+      }
+    },
+    "errors": {
+      "classification_errors": {
+        "count": 0,
+        "cases": []
+      },
+      "field_extraction_errors": {
+        "startsAt": {
+          "count": 0,
+          "cases": []
+        },
+        "location": {
+          "count": 0,
+          "cases": []
+        },
+        "leadMinutes": {
+          "count": 0,
+          "cases": []
+        },
+        "question": {
+          "count": 0,
+          "cases": []
+        },
+        "evidenceMessageIds": {
+          "count": 0,
+          "cases": []
+        }
+      },
+      "field_error_cases": {
+        "count": 0,
+        "cases": []
+      },
+      "contract_errors": {
+        "count": 0,
+        "cases": []
+      },
+      "analyzer_errors": {
+        "count": 0,
+        "cases": []
+      }
+    }
+  }
+}

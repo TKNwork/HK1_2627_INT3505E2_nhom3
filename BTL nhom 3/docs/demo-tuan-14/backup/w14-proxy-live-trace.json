@@ -1,0 +1,172 @@
+{
+  "metadata": {
+    "schema": "smartschedule.w14.backup-trace.v1",
+    "environmentMode": "vite-proxy-real-ai-core-stub",
+    "isLiveCorePostgres": false,
+    "realComponents": [
+      "Vite Dev Server HTTP Proxy (vite.config.js /api/v1)",
+      "services/ai/analyzer.py + schemas.validate_pair (Python)",
+      "web/tests/live_web_e2e_w14.mjs"
+    ],
+    "simulatedComponents": [
+      "OpenAPI Core HTTP Stub (thay cho Core C01-C05/PostgreSQL khi chưa merge)"
+    ],
+    "commit": "9b453d3",
+    "capturedAt": "2026-12-07T20:36:41.485Z",
+    "roundsExecuted": 2
+  },
+  "rounds": [
+    {
+      "runTag": "5652b952",
+      "startedAt": "2026-12-07T20:36:38.061Z",
+      "webUrl": "http://127.0.0.1:51581",
+      "scheduledJourney": {
+        "groupId": "48cca89e-ffcf-42bc-aad2-04bdba56f10e",
+        "triggerMessageId": "b3794d85-2ff1-49c9-93f5-12d7b2af985b",
+        "runId": "57022e20-1955-4841-a544-3857894daad6",
+        "location": "/api/v1/groups/48cca89e-ffcf-42bc-aad2-04bdba56f10e/analysis-runs/57022e20-1955-4841-a544-3857894daad6",
+        "statusesSeen": [
+          "processing",
+          "completed"
+        ],
+        "evidenceMessageIds": [
+          "5deb778c-f2e3-4c5f-993e-ab0187987f39"
+        ],
+        "reminderId": "85202670-45cd-4b7b-aa6a-c671c2b72a9d",
+        "v1StartsAt": "2026-12-02T10:00:00+07:00",
+        "v2StartsAt": "2026-12-02T11:00:00+07:00",
+        "v2Etag": "\"v2\"",
+        "v3Status": "cancelled",
+        "v3Etag": "\"v3\""
+      },
+      "clarificationJourney": {
+        "groupId": "d65e2d8f-6f42-4b5e-a13c-7a7a5f5690f4",
+        "triggerMessageId": "f19d06d9-faa6-4be0-9498-fead8b019682",
+        "runId": "d6c87044-aed8-4f34-a92b-030c342f5f25",
+        "location": "/api/v1/groups/d65e2d8f-6f42-4b5e-a13c-7a7a5f5690f4/analysis-runs/d6c87044-aed8-4f34-a92b-030c342f5f25",
+        "statusesSeen": [
+          "processing",
+          "completed"
+        ],
+        "evidenceMessageIds": [
+          "7b5f78b5-3a72-422e-a862-cbb0a4371a2f",
+          "7146cdea-60e5-4435-8ab9-3416cb6b47a5"
+        ],
+        "question": "Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12?",
+        "aiMessageId": "a1babaf3-05a4-46b8-8209-3977da82495b",
+        "remindersCount": 0
+      },
+      "rejections": {
+        "unauthenticatedMe": {
+          "status": 401,
+          "code": "UNAUTHENTICATED",
+          "requestId": "req-proxy-68ad4c15"
+        },
+        "idempotencyConflict": {
+          "status": 409,
+          "code": "CONFLICT",
+          "requestId": "req-proxy-6e0f36f4"
+        },
+        "staleVersion412": {
+          "status": 412,
+          "code": "VERSION_MISMATCH",
+          "requestId": "req-proxy-5033e166"
+        },
+        "missingIfMatch428": {
+          "status": 428,
+          "code": "PRECONDITION_REQUIRED",
+          "requestId": "req-proxy-e301d103"
+        },
+        "memberPatch403": {
+          "status": 403,
+          "code": "FORBIDDEN",
+          "requestId": "req-proxy-3618d657"
+        },
+        "outsider403": {
+          "getGroupRequestId": "req-proxy-76e2268d",
+          "getMessagesRequestId": "req-proxy-c49cafa5",
+          "createRunRequestId": "req-proxy-e4be75a0",
+          "listRemindersRequestId": "req-proxy-b06be753",
+          "patchReminderRequestId": "req-proxy-1f9ef0db"
+        }
+      },
+      "finishedAt": "2026-12-07T20:36:39.969Z"
+    },
+    {
+      "runTag": "35a6da55",
+      "startedAt": "2026-12-07T20:36:40.052Z",
+      "webUrl": "http://127.0.0.1:51581",
+      "scheduledJourney": {
+        "groupId": "053e3aaf-1a7f-4ae2-b189-32e648bc4e35",
+        "triggerMessageId": "40c5d12a-d245-4522-ad5e-c39b365b3b87",
+        "runId": "1ef61921-ad95-4427-9d5b-2f1d10e76f34",
+        "location": "/api/v1/groups/053e3aaf-1a7f-4ae2-b189-32e648bc4e35/analysis-runs/1ef61921-ad95-4427-9d5b-2f1d10e76f34",
+        "statusesSeen": [
+          "processing",
+          "completed"
+        ],
+        "evidenceMessageIds": [
+          "3433425c-ef0d-4a03-92c5-d44dd10a29fb"
+        ],
+        "reminderId": "8509ad41-0f61-4665-8d6a-3ca498a78190",
+        "v1StartsAt": "2026-12-02T10:00:00+07:00",
+        "v2StartsAt": "2026-12-02T11:00:00+07:00",
+        "v2Etag": "\"v2\"",
+        "v3Status": "cancelled",
+        "v3Etag": "\"v3\""
+      },
+      "clarificationJourney": {
+        "groupId": "e4a64c4e-b941-42e6-9462-f75344e59340",
+        "triggerMessageId": "3f7a6464-44f1-4346-8012-85f55885bdb6",
+        "runId": "bb2544ee-ed89-4b4d-a886-11e9a36af5ed",
+        "location": "/api/v1/groups/e4a64c4e-b941-42e6-9462-f75344e59340/analysis-runs/bb2544ee-ed89-4b4d-a886-11e9a36af5ed",
+        "statusesSeen": [
+          "processing",
+          "completed"
+        ],
+        "evidenceMessageIds": [
+          "97cbacf4-7afc-408c-bc69-a2792cffb574",
+          "a9d0cf9e-b212-4b2f-af30-58365f9985d0"
+        ],
+        "question": "Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12?",
+        "aiMessageId": "660b1af1-2e07-4e20-a9a9-cbd7d9b72275",
+        "remindersCount": 0
+      },
+      "rejections": {
+        "unauthenticatedMe": {
+          "status": 401,
+          "code": "UNAUTHENTICATED",
+          "requestId": "req-proxy-e2ebc631"
+        },
+        "idempotencyConflict": {
+          "status": 409,
+          "code": "CONFLICT",
+          "requestId": "req-proxy-252a47d6"
+        },
+        "staleVersion412": {
+          "status": 412,
+          "code": "VERSION_MISMATCH",
+          "requestId": "req-proxy-b53e862b"
+        },
+        "missingIfMatch428": {
+          "status": 428,
+          "code": "PRECONDITION_REQUIRED",
+          "requestId": "req-proxy-274f0d3d"
+        },
+        "memberPatch403": {
+          "status": 403,
+          "code": "FORBIDDEN",
+          "requestId": "req-proxy-a5d89953"
+        },
+        "outsider403": {
+          "getGroupRequestId": "req-proxy-9c7c92b9",
+          "getMessagesRequestId": "req-proxy-6b27364a",
+          "createRunRequestId": "req-proxy-f6638059",
+          "listRemindersRequestId": "req-proxy-75660de4",
+          "patchReminderRequestId": "req-proxy-85f073b7"
+        }
+      },
+      "finishedAt": "2026-12-07T20:36:41.420Z"
+    }
+  ]
+}
