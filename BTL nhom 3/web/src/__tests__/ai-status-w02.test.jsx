@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App.jsx';
@@ -886,7 +886,7 @@ describe('[T14-W02] Issue #55 · Theo dõi trạng thái lần phân tích qua L
         groupDetail={{ id: GROUP_A, name: 'Phòng Đồ Án A', myRole: 'owner' }}
         members={[]}
         roomError={null}
-        analysisPollIntervalMs={80}
+        analysisPollIntervalMs={300}
         onSessionExpired={sessionExpiredSpy}
         latestAnalysisRun={{
           id: runId,
@@ -904,9 +904,9 @@ describe('[T14-W02] Issue #55 · Theo dõi trạng thái lần phân tích qua L
     });
 
     // 1. Dừng theo dõi thủ công -> không chạy tiếp poll theo timer
-    await user.click(screen.getByTestId('pause-poll-run-btn'));
+    fireEvent.click(screen.getByTestId('pause-poll-run-btn'));
     expect(await screen.findByTestId('ai-run-paused-notice')).toBeInTheDocument();
-    await sleep(120);
+    await sleep(350);
     expect(server.getPollRequests(runId)).toHaveLength(1);
 
     // 2. Kiểm tra lại -> gặp 401 -> kích hoạt onSessionExpired và dừng polling

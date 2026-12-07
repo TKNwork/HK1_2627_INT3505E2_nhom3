@@ -10,10 +10,13 @@ import {
   isAnalysisRunTerminal,
   loadStoredSession,
   normalizeAnalysisRun,
+  normalizeReminder,
   resolveAnalysisRunLocation,
   saveStoredSession,
 } from '../api/client.js';
 import { parseGroupIdFromPath } from '../App.jsx';
+import { findMatchingClarificationMessage } from '../components/ChatPanel.jsx';
+import { computeReminderSchedule, sortReminders } from '../utils/reminderFormat.js';
 
 describe('API Client & Helpers Contract Tests', () => {
   afterEach(() => {
@@ -460,5 +463,214 @@ describe('API Client & Helpers Contract Tests', () => {
       status: 0,
       code: 'TIMEOUT_ERROR',
     });
+  });
+
+  it('coreApi.listReminders gọi đúng query lọc/phân trang, chuyển tiếp signal và chuẩn hóa location rỗng thành null (không sinh dữ liệu giả)', async () => {
+    const groupId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const fetchSpy = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: '33333333-3333-4333-8333-333333333333',
+              groupId,
+              title: 'Họp nhóm',
+              startsAt: '2026-12-02T10:00:00+07:00',
+              timezone: 'Asia/Ho_Chi_Minh',
+              location: '   ',
+              leadMinutes: 15,
+              status: 'active',
+              version: 1,
+            },
+            {
+              id: '33333333-3333-4333-8333-333333333334',
+              groupId,
+              title: 'Báo cáo tuần',
+              startsAt: '2026-12-03T14:30:00+07:00',
+              timezone: 'Asia/Ho_Chi_Minh',
+              location: '  Phòng họp B203  ',
+              leadMinutes: 30,
+              status: 'cancelled',
+              version: 2,
+            },
+          ],
+          nextCursor: 'cursor-next-2',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const controller = new AbortController();
+    const page = await coreApi.listReminders(
+      'tok-w03',
+      groupId,
+      {
+        status: 'active',
+        from: '2026-12-01T00:00:00+07:00',
+        to: '2026-12-10T00:00:00+07:00',
+        cursor: 'cursor-1',
+        limit: 20,
+      },
+      { signal: controller.signal },
+    );
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [calledUrl, calledInit] = fetchSpy.mock.calls[0];
+    const parsed = new URL(calledUrl, 'http://localhost');
+    expect(parsed.pathname).toBe(`/api/v1/groups/${groupId}/reminders`);
+    expect(parsed.searchParams.get('status')).toBe('active');
+    expect(parsed.searchParams.get('from')).toBe('2026-12-01T00:00:00+07:00');
+    expect(parsed.searchParams.get('to')).toBe('2026-12-10T00:00:00+07:00');
+    expect(parsed.searchParams.get('cursor')).toBe('cursor-1');
+    expect(parsed.searchParams.get('limit')).toBe('20');
+    expect(calledInit).toMatchObject({
+      method: 'GET',
+      signal: controller.signal,
+      headers: { Authorization: 'Bearer tok-w03' },
+    });
+
+    expect(page).toEqual({
+      items: [
+        {
+          id: '33333333-3333-4333-8333-333333333333',
+          groupId,
+          title: 'Họp nhóm',
+          startsAt: '2026-12-02T10:00:00+07:00',
+          timezone: 'Asia/Ho_Chi_Minh',
+          location: null,
+          leadMinutes: 15,
+          status: 'active',
+          version: 1,
+        },
+        {
+          id: '33333333-3333-4333-8333-333333333334',
+          groupId,
+          title: 'Báo cáo tuần',
+          startsAt: '2026-12-03T14:30:00+07:00',
+          timezone: 'Asia/Ho_Chi_Minh',
+          location: 'Phòng họp B203',
+          leadMinutes: 30,
+          status: 'cancelled',
+          version: 2,
+        },
+      ],
+      nextCursor: 'cursor-next-2',
+    });
+
+    await expect(coreApi.listReminders('tok-w03', '')).rejects.toMatchObject({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+    });
+
+    expect(() => normalizeReminder({ id: 'bad', status: 'unknown' })).toThrowError(
+      ApiRequestError,
+    );
+  });
+
+  it('computeReminderSchedule tính đúng giờ họp 10:00, giờ nhắc 09:45 theo múi giờ IANA (cả Temporal lẫn dự phòng Intl) và không mutate khi sortReminders', () => {
+    const fixtureReminder = {
+      id: '33333333-3333-4333-8333-333333333333',
+      groupId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      title: 'Họp nhóm',
+      startsAt: '2026-12-02T10:00:00+07:00',
+      timezone: 'Asia/Ho_Chi_Minh',
+      location: null,
+      leadMinutes: 15,
+      status: 'active',
+      version: 1,
+    };
+
+    const scheduleNative = computeReminderSchedule(fixtureReminder, {
+      viewerTimeZone: 'Asia/Ho_Chi_Minh',
+    });
+    expect(scheduleNative).toMatchObject({
+      valid: true,
+      meetingTime: '10:00',
+      meetingDate: '02/12/2026',
+      meetingDateTime: '10:00 · 02/12/2026',
+      remindTime: '09:45',
+      remindDate: '02/12/2026',
+      remindDateTime: '09:45 · 02/12/2026',
+      leadLabel: 'Trước 15 phút',
+      location: null,
+      localEquivalent: null,
+    });
+    expect(scheduleNative.timezoneLabel).toContain('Asia/Ho_Chi_Minh');
+
+    // Khi múi giờ thiết bị khác Asia/Ho_Chi_Minh, vẫn hiển thị đúng giờ gốc + bổ sung quy đổi thiết bị
+    const scheduleDifferentViewer = computeReminderSchedule(fixtureReminder, {
+      viewerTimeZone: 'UTC',
+    });
+    expect(scheduleDifferentViewer.meetingTime).toBe('10:00');
+    expect(scheduleDifferentViewer.remindTime).toBe('09:45');
+    expect(scheduleDifferentViewer.localEquivalent).toMatchObject({
+      timeZone: 'UTC',
+      meetingDateTime: '03:00 · 02/12/2026',
+      remindDateTime: '02:45 · 02/12/2026',
+    });
+
+    // Kiểm tra trường hợp qua nửa đêm & nhánh dự phòng khi Temporal không khả dụng (Safari cũ)
+    const midnightReminder = {
+      ...fixtureReminder,
+      startsAt: '2026-12-03T00:10:00+07:00',
+      leadMinutes: 30,
+      location: 'Phòng Lab 305',
+    };
+    const originalTemporal = globalThis.Temporal;
+    vi.stubGlobal('Temporal', undefined);
+    try {
+      const fallbackFixture = computeReminderSchedule(fixtureReminder, {
+        viewerTimeZone: 'Asia/Ho_Chi_Minh',
+      });
+      expect(fallbackFixture.meetingDateTime).toBe('10:00 · 02/12/2026');
+      expect(fallbackFixture.remindDateTime).toBe('09:45 · 02/12/2026');
+
+      const fallbackMidnight = computeReminderSchedule(midnightReminder, {
+        viewerTimeZone: 'Asia/Ho_Chi_Minh',
+      });
+      expect(fallbackMidnight.meetingDateTime).toBe('00:10 · 03/12/2026');
+      expect(fallbackMidnight.remindDateTime).toBe('23:40 · 02/12/2026');
+      expect(fallbackMidnight.location).toBe('Phòng Lab 305');
+    } finally {
+      vi.stubGlobal('Temporal', originalTemporal);
+    }
+
+    // sortReminders sắp theo startsAt tăng dần rồi id tăng dần mà không mutate mảng đầu vào
+    const rawList = [
+      { id: 'b-id', startsAt: '2026-12-02T10:00:00+07:00' },
+      { id: 'a-id', startsAt: '2026-12-02T10:00:00+07:00' },
+      { id: 'c-id', startsAt: '2026-12-02T08:30:00+07:00' },
+    ];
+    const sorted = sortReminders(rawList);
+    expect(sorted.map((item) => item.id)).toEqual(['c-id', 'a-id', 'b-id']);
+    expect(rawList.map((item) => item.id)).toEqual(['b-id', 'a-id', 'c-id']);
+  });
+
+  it('findMatchingClarificationMessage ghép đúng tin nhắn senderType=ai do Core đăng và bỏ qua tin người dùng', () => {
+    const question = 'Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12?';
+    const triggerId = '22000000-0000-4000-8000-000000000003';
+    const messages = [
+      { id: 'm1', senderType: 'user', text: question, replyToId: null, seq: 1 },
+      { id: 'm2', senderType: 'ai', text: question, replyToId: null, seq: 2 },
+      { id: triggerId, senderType: 'user', text: '@AI nhóm họp lúc nào?', replyToId: null, seq: 3 },
+      { id: 'm4', senderType: 'ai', text: question, replyToId: triggerId, seq: 4 },
+    ];
+
+    const matched = findMatchingClarificationMessage(messages, {
+      status: 'completed',
+      outcome: 'needs_clarification',
+      question,
+      triggerMessageId: triggerId,
+      triggerSeq: 3,
+    });
+    expect(matched?.id).toBe('m4');
+
+    expect(
+      findMatchingClarificationMessage(
+        [{ id: 'm1', senderType: 'user', text: question, replyToId: triggerId, seq: 4 }],
+        { status: 'completed', outcome: 'needs_clarification', question, triggerMessageId: triggerId },
+      ),
+    ).toBeNull();
   });
 });
