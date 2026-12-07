@@ -1062,6 +1062,206 @@ select:focus {
   word-break: break-all;
 }
 
+.reminders-role-hint {
+  margin: 0;
+}
+
+.reminder-owner-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.btn-danger-outline {
+  background: var(--surface);
+  color: var(--danger);
+  border-color: var(--danger-border);
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background: var(--danger-bg);
+}
+
+.reminder-edit-form {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.reminder-edit-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.reminder-edit-title {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text);
+}
+
+.reminder-edit-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--warning-text);
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+}
+
+.reminder-edit-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.reminder-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.reminder-field .field-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.reminder-field input {
+  padding: 0.45rem 0.6rem;
+  font-size: 0.86rem;
+}
+
+.reminder-field input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.reminder-field input:is(:user-invalid, .field-input-invalid) {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.field-help-text {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.field-error-text {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.reminder-edit-preview {
+  background: var(--info-bg);
+  border: 1px solid var(--info-border);
+  border-radius: 6px;
+  padding: 0.45rem 0.55rem;
+  font-size: 0.78rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.reminder-edit-iso code {
+  font-size: 0.72rem;
+  word-break: break-all;
+}
+
+.reminder-edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.reminder-feedback-banner,
+.reminder-conflict-banner,
+.reminder-dst-warning {
+  font-size: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.reminder-conflict-detail {
+  margin-top: 0.25rem;
+  padding-top: 0.35rem;
+  border-top: 1px dashed var(--warning-border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+/* Native modal <dialog> for destructive confirmation */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(15, 23, 42, 0.48);
+}
+
+.confirm-dialog {
+  width: min(440px, calc(100vw - 2rem));
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+}
+
+.confirm-dialog[open] {
+  display: block;
+}
+
+.confirm-dialog-body {
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.confirm-dialog-title {
+  margin: 0;
+  font-size: 1.08rem;
+  line-height: 1.35;
+}
+
+.confirm-dialog-desc {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.confirm-dialog-desc code {
+  font-size: 0.8rem;
+  background: var(--surface-alt);
+  padding: 0.08rem 0.3rem;
+  border-radius: 4px;
+}
+
+.confirm-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
 /* AI Clarification Messages & Evidence References */
 .message-card.ai-message {
   background: #ecfeff;

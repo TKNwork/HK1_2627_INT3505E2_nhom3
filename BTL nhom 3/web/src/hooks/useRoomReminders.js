@@ -1,19 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { coreApi, isAbortError } from '../api/client.js';
-import { mergeUniqueReminders, sortReminders } from '../utils/reminderFormat.js';
+import {
+  computeReminderSchedule,
+  mergeUniqueReminders,
+  sortReminders,
+} from '../utils/reminderFormat.js';
 
 const DEFAULT_REMINDERS_PAGE_LIMIT = 20;
 const MAX_MATCH_SCAN_PAGES = 10;
 
+function omitKey(obj, key) {
+  if (!obj || !(key in obj)) return obj;
+  const next = { ...obj };
+  delete next[key];
+  return next;
+}
+
 /**
  * Quản lý danh sách lịch chung của phòng từ GET /api/v1/groups/{groupId}/reminders
- * (T14-C04 #49 / T14-W03 #56).
+ * và thao tác đổi giờ / hủy lịch của chủ phòng qua PATCH /api/v1/groups/{groupId}/reminders/{reminderId}
+ * (T14-C04 #49, T14-C05 #50, T14-W03 #56, T14-W04 #57).
  *
  * Bảo đảm:
  * - Tải lại dữ liệu lịch thật từ Core mỗi khi vào hoặc quay lại phòng (không trộn giữa các phòng).
  * - Hủy request đang chạy bằng AbortController và chặn phản hồi về muộn khi đổi phòng/unmount.
  * - Với outcome=scheduled, tải lại danh sách thật (duyệt thêm trang nếu cần) để ghép đúng reminderId
  *   và gắn evidenceMessageIds; tuyệt đối không tự tạo thẻ lịch giả trên client.
+ * - Khi đổi giờ hoặc hủy lịch, gửi If-Match dạng ETag mạnh ("v<version>") từ Reminder.version;
+ *   chỉ đồng bộ version, giờ mới và trạng thái từ phản hồi 200 của server.
+ * - Khi nhận 412 VERSION_MISMATCH, tự động tải bản lịch mới nhất từ server để người dùng xem và
+ *   quyết định lại; khi nhận 403 hoặc lỗi mạng, giữ nguyên dữ liệu thẻ và hiển thị lỗi trung thực.
  */
 export function useRoomReminders({
   token,
@@ -28,6 +44,11 @@ export function useRoomReminders({
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
+
+  const [mutatingById, setMutatingById] = useState({});
+  const [mutationNoticeById, setMutationNoticeById] = useState({});
+  const [mutationErrorById, setMutationErrorById] = useState({});
+  const [conflictById, setConflictById] = useState({});
 
   const [matchedReminderIdByGroup, setMatchedReminderIdByGroup] = useState({});
   const [missingMatchedReminderIdByGroup, setMissingMatchedReminderIdByGroup] = useState({});
@@ -48,12 +69,23 @@ export function useRoomReminders({
   const isMountedRef = useRef(true);
   const requestSeqRef = useRef(0);
   const activeControllerRef = useRef(null);
+  const mutatingIdsRef = useRef(new Set());
+  const skipNextFilterFetchRef = useRef(false);
+  const prevFetchedGroupIdRef = useRef(null);
 
   const abortActiveRequest = useCallback(() => {
     if (activeControllerRef.current) {
       activeControllerRef.current.abort();
       activeControllerRef.current = null;
     }
+  }, []);
+
+  const clearRoomMutationStates = useCallback(() => {
+    mutatingIdsRef.current.clear();
+    setMutatingById({});
+    setMutationNoticeById({});
+    setMutationErrorById({});
+    setConflictById({});
   }, []);
 
   useEffect(() => {
@@ -74,15 +106,17 @@ export function useRoomReminders({
     setLoading(false);
     setLoadingMore(false);
     setError(null);
+    clearRoomMutationStates();
     setMatchedReminderIdByGroup({});
     setMissingMatchedReminderIdByGroup({});
     setReminderEvidenceByGroup({});
-  }, [currentUserId, abortActiveRequest]);
+  }, [currentUserId, abortActiveRequest, clearRoomMutationStates]);
 
-  // Đặt lại bộ lọc trạng thái về "all" khi chuyển phòng để mỗi phòng hiển thị độc lập
+  // Đặt lại bộ lọc trạng thái và thông báo thao tác khi chuyển phòng để mỗi phòng hiển thị độc lập
   useEffect(() => {
     setStatusFilter('all');
-  }, [groupId]);
+    clearRoomMutationStates();
+  }, [groupId, clearRoomMutationStates]);
 
   const fetchReminders = useCallback(
     async ({
@@ -91,6 +125,8 @@ export function useRoomReminders({
       cursor = null,
       append = false,
       targetReminderId = null,
+      preserveOnError = false,
+      suppressGlobalError = false,
     }) => {
       const activeToken = latestTokenRef.current;
       if (!activeToken || !targetGroupId) return null;
@@ -110,7 +146,9 @@ export function useRoomReminders({
       } else {
         setLoading(true);
       }
-      setError(null);
+      if (!suppressGlobalError) {
+        setError(null);
+      }
 
       const queryStatus =
         filterStatus === 'active' || filterStatus === 'cancelled' ? filterStatus : undefined;
@@ -132,8 +170,8 @@ export function useRoomReminders({
         let collectedItems = firstPage.items || [];
         let latestCursor = firstPage.nextCursor ?? null;
 
-        // Nếu đang ghép một reminderId từ outcome=scheduled mà chưa thấy ở trang 1,
-        // tiếp tục đọc qua nextCursor (có giới hạn an toàn) để ghép đúng lịch thật từ Core.
+        // Nếu đang ghép một reminderId (từ outcome=scheduled hoặc tải lại sau 412) mà chưa thấy ở trang 1,
+        // tiếp tục đọc qua nextCursor (có giới hạn an toàn) để lấy đúng bản ghi thật từ Core.
         if (
           targetReminderId &&
           !append &&
@@ -178,10 +216,11 @@ export function useRoomReminders({
         if (targetReminderId) {
           const found = sortedItems.some((item) => item.id === targetReminderId);
           setMissingMatchedReminderIdByGroup((prev) => {
+            if (!prev[targetGroupId] && found) return prev;
             const next = { ...prev };
             if (found) {
               delete next[targetGroupId];
-            } else {
+            } else if (!suppressGlobalError) {
               next[targetGroupId] = targetReminderId;
             }
             return next;
@@ -197,7 +236,7 @@ export function useRoomReminders({
           });
         }
 
-        return { items: sortedItems, nextCursor: latestCursor };
+        return { ok: true, items: sortedItems, nextCursor: latestCursor };
       } catch (err) {
         if (isAbortError(err) || isStale()) {
           return null;
@@ -206,17 +245,20 @@ export function useRoomReminders({
           onSessionExpiredRef.current?.(err.message);
           return null;
         }
-        if (!append) {
-          setReminders([]);
-          setNextCursor(null);
-        }
-        setError({
+        const normalizedError = {
           status: err.status || 0,
           code: err.code || 'ERROR',
           message: err.message || 'Không thể tải danh sách lịch chung của phòng.',
           requestId: err.requestId || null,
-        });
-        return null;
+        };
+        if (!append && !preserveOnError) {
+          setReminders([]);
+          setNextCursor(null);
+        }
+        if (!suppressGlobalError) {
+          setError(normalizedError);
+        }
+        return { ok: false, error: normalizedError };
       } finally {
         if (activeControllerRef.current === controller) {
           activeControllerRef.current = null;
@@ -235,7 +277,15 @@ export function useRoomReminders({
 
   // Luôn tải lại lịch thật từ server mỗi khi vào phòng, quay lại phòng, hoặc đổi bộ lọc
   useEffect(() => {
+    const isSameGroup = prevFetchedGroupIdRef.current === groupId;
+    if (skipNextFilterFetchRef.current && isSameGroup) {
+      skipNextFilterFetchRef.current = false;
+      return undefined;
+    }
+    skipNextFilterFetchRef.current = false;
+
     if (!token || !groupId || roomError) {
+      prevFetchedGroupIdRef.current = null;
       abortActiveRequest();
       requestSeqRef.current += 1;
       setReminders([]);
@@ -246,6 +296,7 @@ export function useRoomReminders({
       return undefined;
     }
 
+    prevFetchedGroupIdRef.current = groupId;
     setReminders([]);
     setNextCursor(null);
     setError(null);
@@ -326,6 +377,7 @@ export function useRoomReminders({
 
       const nextFilter = statusFilterRef.current === 'cancelled' ? 'all' : statusFilterRef.current;
       if (nextFilter !== statusFilterRef.current) {
+        skipNextFilterFetchRef.current = true;
         setStatusFilter(nextFilter);
       }
 
@@ -338,6 +390,244 @@ export function useRoomReminders({
     },
     [fetchReminders, roomError],
   );
+
+  const refreshLatestForConflict = useCallback(
+    async (targetGroupId, reminderId) => {
+      if (statusFilterRef.current !== 'all') {
+        skipNextFilterFetchRef.current = true;
+        setStatusFilter('all');
+      }
+
+      const reloadResult = await fetchReminders({
+        targetGroupId,
+        filterStatus: 'all',
+        append: false,
+        targetReminderId: reminderId,
+        preserveOnError: true,
+        suppressGlobalError: true,
+      });
+
+      if (!isMountedRef.current || activeGroupIdRef.current !== targetGroupId) {
+        return null;
+      }
+
+      if (!reloadResult) {
+        setConflictById((prev) => {
+          if (!prev[reminderId]) return prev;
+          return {
+            ...prev,
+            [reminderId]: {
+              ...prev[reminderId],
+              reloading: false,
+            },
+          };
+        });
+        return null;
+      }
+
+      if (!reloadResult.ok) {
+        setConflictById((prev) => {
+          if (!prev[reminderId]) return prev;
+          return {
+            ...prev,
+            [reminderId]: {
+              ...prev[reminderId],
+              reloading: false,
+              reloadError: reloadResult.error,
+            },
+          };
+        });
+        return reloadResult;
+      }
+
+      const latestReminder =
+        (reloadResult.items || []).find((item) => item.id === reminderId) || null;
+      setConflictById((prev) => {
+        if (!prev[reminderId]) return prev;
+        return {
+          ...prev,
+          [reminderId]: {
+            ...prev[reminderId],
+            reloading: false,
+            reloadError: null,
+            latestReminder,
+            missingAfterReload: !latestReminder,
+          },
+        };
+      });
+      return { ok: true, latestReminder };
+    },
+    [fetchReminders],
+  );
+
+  const mutateReminder = useCallback(
+    async ({ reminder, action, startsAt = undefined }) => {
+      const targetGroupId = activeGroupIdRef.current;
+      const activeToken = latestTokenRef.current;
+      const reminderId = reminder?.id;
+
+      if (!activeToken || !targetGroupId || !reminderId || roomError) {
+        return { ok: false, skipped: true };
+      }
+
+      if (mutatingIdsRef.current.has(reminderId)) {
+        return { ok: false, skipped: true };
+      }
+
+      mutatingIdsRef.current.add(reminderId);
+      setMutatingById((prev) => ({ ...prev, [reminderId]: action }));
+      setMutationErrorById((prev) => omitKey(prev, reminderId));
+      setMutationNoticeById((prev) => omitKey(prev, reminderId));
+      setConflictById((prev) => omitKey(prev, reminderId));
+
+      try {
+        const payload =
+          action === 'cancel'
+            ? { version: reminder.version, status: 'cancelled' }
+            : { version: reminder.version, startsAt };
+
+        const result = await coreApi.updateReminder(
+          activeToken,
+          targetGroupId,
+          reminderId,
+          payload,
+        );
+
+        if (!isMountedRef.current || activeGroupIdRef.current !== targetGroupId) {
+          return { ok: true, stale: true, ...result };
+        }
+
+        const updatedReminder = result.reminder;
+        setReminders((prev) => mergeUniqueReminders(prev, [updatedReminder]));
+
+        const updatedSchedule = computeReminderSchedule(updatedReminder);
+        const noticeMessage =
+          action === 'cancel'
+            ? `Đã hủy lịch và đồng bộ phiên bản v${updatedReminder.version} từ máy chủ.`
+            : `Đã đổi giờ họp sang ${updatedSchedule.meetingDateTime} (nhắc ${updatedSchedule.remindDateTime || updatedSchedule.leadLabel}) và đồng bộ phiên bản v${updatedReminder.version}.`;
+
+        setMutationNoticeById((prev) => ({
+          ...prev,
+          [reminderId]: {
+            action,
+            version: updatedReminder.version,
+            etag: result.etag,
+            startsAt: updatedReminder.startsAt,
+            status: updatedReminder.status,
+            message: noticeMessage,
+          },
+        }));
+
+        return { ok: true, ...result };
+      } catch (err) {
+        if (isAbortError(err) || !isMountedRef.current || activeGroupIdRef.current !== targetGroupId) {
+          return { ok: false, aborted: true };
+        }
+
+        if (err.status === 401) {
+          onSessionExpiredRef.current?.(err.message);
+          return { ok: false, status: 401, error: err };
+        }
+
+        if (err.status === 412) {
+          const conflictInfo = {
+            action,
+            previousVersion: reminder.version,
+            attemptedStartsAt: action === 'reschedule' ? startsAt : null,
+            status: 412,
+            code: err.code || 'VERSION_MISMATCH',
+            message: err.message || 'Phiên bản lịch đã thay đổi do một cập nhật khác.',
+            requestId: err.requestId || null,
+            latestReminder: null,
+            missingAfterReload: false,
+            reloading: true,
+            reloadError: null,
+          };
+
+          setConflictById((prev) => ({
+            ...prev,
+            [reminderId]: conflictInfo,
+          }));
+
+          const refreshed = await refreshLatestForConflict(targetGroupId, reminderId);
+          return {
+            ok: false,
+            status: 412,
+            conflict: true,
+            latestReminder: refreshed?.latestReminder || null,
+            error: err,
+          };
+        }
+
+        const normalizedError = {
+          action,
+          status: err.status || 0,
+          code: err.code || 'ERROR',
+          message:
+            err.message ||
+            (action === 'cancel'
+              ? 'Không thể hủy lịch. Chưa có thay đổi nào được xác nhận.'
+              : 'Không thể cập nhật giờ họp. Chưa có thay đổi nào được xác nhận.'),
+          requestId: err.requestId || null,
+        };
+
+        setMutationErrorById((prev) => ({
+          ...prev,
+          [reminderId]: normalizedError,
+        }));
+
+        return { ok: false, status: normalizedError.status, error: err };
+      } finally {
+        mutatingIdsRef.current.delete(reminderId);
+        if (isMountedRef.current && activeGroupIdRef.current === targetGroupId) {
+          setMutatingById((prev) => omitKey(prev, reminderId));
+        }
+      }
+    },
+    [roomError, refreshLatestForConflict],
+  );
+
+  const rescheduleReminder = useCallback(
+    (reminder, startsAt) => mutateReminder({ reminder, action: 'reschedule', startsAt }),
+    [mutateReminder],
+  );
+
+  const cancelReminder = useCallback(
+    (reminder) => mutateReminder({ reminder, action: 'cancel' }),
+    [mutateReminder],
+  );
+
+  const retryConflictReload = useCallback(
+    (reminderId) => {
+      const targetGroupId = activeGroupIdRef.current;
+      if (!targetGroupId || !reminderId || roomError) return Promise.resolve(null);
+      setConflictById((prev) => {
+        if (!prev[reminderId]) return prev;
+        return {
+          ...prev,
+          [reminderId]: {
+            ...prev[reminderId],
+            reloading: true,
+            reloadError: null,
+          },
+        };
+      });
+      return refreshLatestForConflict(targetGroupId, reminderId);
+    },
+    [refreshLatestForConflict, roomError],
+  );
+
+  const dismissReminderConflict = useCallback((reminderId) => {
+    setConflictById((prev) => omitKey(prev, reminderId));
+  }, []);
+
+  const dismissReminderNotice = useCallback((reminderId) => {
+    setMutationNoticeById((prev) => omitKey(prev, reminderId));
+  }, []);
+
+  const dismissReminderError = useCallback((reminderId) => {
+    setMutationErrorById((prev) => omitKey(prev, reminderId));
+  }, []);
 
   const matchedReminderId = groupId ? matchedReminderIdByGroup[groupId] || null : null;
   const missingMatchedReminderId = groupId
@@ -353,11 +643,21 @@ export function useRoomReminders({
     loading,
     loadingMore,
     error,
+    mutatingById,
+    mutationNoticeById,
+    mutationErrorById,
+    conflictById,
     matchedReminderId,
     missingMatchedReminderId,
     reminderEvidenceById,
     reloadReminders,
     loadMoreReminders,
     syncScheduledReminder,
+    rescheduleReminder,
+    cancelReminder,
+    retryConflictReload,
+    dismissReminderConflict,
+    dismissReminderNotice,
+    dismissReminderError,
   };
 }
