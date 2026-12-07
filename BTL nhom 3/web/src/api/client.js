@@ -15,6 +15,7 @@ export const ANALYSIS_RUN_OUTCOMES = Object.freeze([
   'needs_clarification',
   'no_action',
 ]);
+export const REMINDER_STATUSES = Object.freeze(['active', 'cancelled']);
 
 export function isAnalysisRunPending(status) {
   return status === 'queued' || status === 'processing';
@@ -159,6 +160,61 @@ export function normalizeAnalysisRun(data, context = {}) {
       typeof data.question === 'string' && data.question.trim() ? data.question.trim() : null,
     errorCode:
       typeof data.errorCode === 'string' && data.errorCode.trim() ? data.errorCode.trim() : null,
+  };
+}
+
+export function normalizeReminder(data) {
+  if (!data || typeof data !== 'object') {
+    throw new ApiRequestError({
+      status: 502,
+      code: 'INVALID_RESPONSE',
+      message: 'Phản hồi lịch nhắc từ máy chủ không đúng định dạng JSON.',
+    });
+  }
+
+  const id = typeof data.id === 'string' ? data.id.trim() : '';
+  const groupId = typeof data.groupId === 'string' ? data.groupId.trim() : '';
+  const title = typeof data.title === 'string' ? data.title.trim() : '';
+  const startsAt = typeof data.startsAt === 'string' ? data.startsAt.trim() : '';
+  const timezone = typeof data.timezone === 'string' ? data.timezone.trim() : '';
+  const status = typeof data.status === 'string' ? data.status.trim() : '';
+  const leadMinutes = Number(data.leadMinutes);
+  const version = Number(data.version);
+
+  if (
+    !id ||
+    !groupId ||
+    !title ||
+    !startsAt ||
+    !timezone ||
+    !REMINDER_STATUSES.includes(status) ||
+    !Number.isInteger(leadMinutes) ||
+    leadMinutes < 0 ||
+    !Number.isInteger(version) ||
+    version < 1
+  ) {
+    throw new ApiRequestError({
+      status: 502,
+      code: 'INVALID_RESPONSE',
+      message: 'Dữ liệu lịch nhắc từ máy chủ thiếu trường bắt buộc hoặc sai định dạng.',
+    });
+  }
+
+  const location =
+    typeof data.location === 'string' && data.location.trim().length > 0
+      ? data.location.trim()
+      : null;
+
+  return {
+    id,
+    groupId,
+    title,
+    startsAt,
+    timezone,
+    location,
+    leadMinutes,
+    status,
+    version,
   };
 }
 
@@ -478,10 +534,10 @@ export const coreApi = {
   },
 
   // Hội thoại và trả lời tin nhắn (Issue #24)
-  listMessages(token, groupId, { after, limit = 20 } = {}) {
+  listMessages(token, groupId, { after, limit = 20 } = {}, { signal = undefined } = {}) {
     return apiRequest(
       `/groups/${encodeURIComponent(groupId)}/messages${buildQuery({ after, limit })}`,
-      { token },
+      { token, signal },
     );
   },
 
@@ -590,5 +646,44 @@ export const coreApi = {
     }
     const location = `${API_BASE}/groups/${encodeURIComponent(normalizedGroupId)}/analysis-runs/${encodeURIComponent(normalizedRunId)}`;
     return this.getAnalysisRunByLocation(token, location, options);
+  },
+
+  // Lịch chung của phòng (T14-C04 · #49 / T14-W03 · #56)
+  async listReminders(
+    token,
+    groupId,
+    { status, from, to, cursor, limit = 20 } = {},
+    { signal = undefined } = {},
+  ) {
+    const normalizedGroupId = typeof groupId === 'string' ? groupId.trim() : '';
+    if (!normalizedGroupId) {
+      throw new ApiRequestError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Thiếu groupId của phòng để tải danh sách lịch nhắc.',
+      });
+    }
+
+    const data = await apiRequest(
+      `/groups/${encodeURIComponent(normalizedGroupId)}/reminders${buildQuery({
+        status,
+        from,
+        to,
+        cursor,
+        limit,
+      })}`,
+      { token, signal },
+    );
+
+    const rawItems = Array.isArray(data?.items) ? data.items : [];
+    const items = rawItems.map((item) => normalizeReminder(item));
+
+    return {
+      items,
+      nextCursor:
+        typeof data?.nextCursor === 'string' && data.nextCursor.trim().length > 0
+          ? data.nextCursor.trim()
+          : null,
+    };
   },
 };

@@ -1,4 +1,6 @@
 import React from 'react';
+import { computeReminderSchedule } from '../utils/reminderFormat.js';
+import EvidenceReferences from './EvidenceReferences.jsx';
 
 function formatRunStatusLabel(status) {
   switch (status) {
@@ -92,6 +94,18 @@ function getBannerTitle(run) {
 
 export default function AnalysisRunStatusBanner({
   run,
+  matchedReminder = null,
+  matchedClarificationMessage = null,
+  syncingClarification = false,
+  messagesById = null,
+  resolvedEvidenceById = null,
+  resolvingEvidenceIds = null,
+  unavailableEvidenceIds = null,
+  resolveSenderLabel = null,
+  onInspectEvidenceMessage = null,
+  onJumpToReminder = null,
+  onJumpToMessage = null,
+  onReloadMessagesForClarification = null,
   onRetryCheck,
   onPauseTracking,
   onDismiss,
@@ -115,6 +129,7 @@ export default function AnalysisRunStatusBanner({
       : { role: 'status', 'aria-live': 'polite' };
 
   const evidenceIds = Array.isArray(run.evidenceMessageIds) ? run.evidenceMessageIds : [];
+  const matchedSchedule = matchedReminder ? computeReminderSchedule(matchedReminder) : null;
 
   return (
     <div
@@ -156,23 +171,83 @@ export default function AnalysisRunStatusBanner({
 
       {isCompleted && run.outcome === 'scheduled' && (
         <div className="ai-run-detail" data-testid="ai-run-outcome-scheduled">
-          Đã chuyển kết quả sang phần hiển thị lịch chung.
+          {matchedReminder && matchedSchedule ? (
+            <div className="matched-run-summary" data-testid="ai-run-matched-reminder-summary">
+              <span>
+                Đã ghép lịch chung: <strong>{matchedReminder.title}</strong> · Họp{' '}
+                {matchedSchedule.meetingDateTime} ({matchedSchedule.timezoneLabel}) · Nhắc{' '}
+                {matchedSchedule.remindDateTime}.
+              </span>
+              {onJumpToReminder && (
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => onJumpToReminder(matchedReminder.id)}
+                  data-testid="jump-to-matched-reminder-btn"
+                >
+                  Xem thẻ lịch
+                </button>
+              )}
+            </div>
+          ) : (
+            <span>Đã chuyển kết quả sang phần hiển thị lịch chung.</span>
+          )}
           {run.reminderId && (
-            <>
-              {' '}
+            <div className="banner-meta">
               Reminder ID: <code data-testid="ai-run-reminder-id">{run.reminderId}</code>
-            </>
+            </div>
           )}
         </div>
       )}
 
       {isCompleted && run.outcome === 'needs_clarification' && (
         <div className="ai-run-detail" data-testid="ai-run-outcome-clarification">
-          {run.question ? (
-            <>
-              Câu hỏi làm rõ từ AI:{' '}
-              <strong data-testid="ai-run-question">{run.question}</strong>
-            </>
+          {matchedClarificationMessage ? (
+            <div
+              className="matched-run-summary"
+              data-testid="ai-run-clarification-in-chat"
+              data-clarification-message-id={matchedClarificationMessage.id}
+            >
+              <span>
+                Trợ lý AI đã đăng câu hỏi làm rõ trong luồng chat (tin #
+                {matchedClarificationMessage.seq}). Không có thẻ lịch mới nào được tạo.
+              </span>
+              {onJumpToMessage && (
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => onJumpToMessage(matchedClarificationMessage.id)}
+                  data-testid="jump-to-clarification-msg-btn"
+                >
+                  Xem câu hỏi trong chat
+                </button>
+              )}
+            </div>
+          ) : run.question ? (
+            <div>
+              <div>
+                Câu hỏi làm rõ từ AI:{' '}
+                <strong data-testid="ai-run-question">{run.question}</strong>
+              </div>
+              <div className="banner-meta">
+                {syncingClarification
+                  ? 'Đang đồng bộ tin nhắn câu hỏi do Core đăng trong hội thoại...'
+                  : 'Chưa thấy tin nhắn AI tương ứng trong trang lịch sử hiện tại.'}
+                {!syncingClarification && onReloadMessagesForClarification && (
+                  <>
+                    {' '}
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={onReloadMessagesForClarification}
+                      data-testid="sync-clarification-msg-btn"
+                    >
+                      Đồng bộ hội thoại
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
           ) : (
             'AI cần nhóm xác nhận thêm thông tin trước khi tạo lịch.'
           )}
@@ -180,15 +255,17 @@ export default function AnalysisRunStatusBanner({
       )}
 
       {isCompleted && evidenceIds.length > 0 && (
-        <div className="banner-meta" data-testid="ai-run-evidence-ids">
-          Tin làm căn cứ ({evidenceIds.length}):{' '}
-          {evidenceIds.map((id, idx) => (
-            <React.Fragment key={id}>
-              {idx > 0 ? ', ' : ''}
-              <code>{id}</code>
-            </React.Fragment>
-          ))}
-        </div>
+        <EvidenceReferences
+          evidenceMessageIds={evidenceIds}
+          messagesById={messagesById}
+          resolvedEvidenceById={resolvedEvidenceById}
+          resolvingEvidenceIds={resolvingEvidenceIds}
+          unavailableEvidenceIds={unavailableEvidenceIds}
+          resolveSenderLabel={resolveSenderLabel}
+          onInspectEvidenceMessage={onInspectEvidenceMessage}
+          compact
+          testId="ai-run-evidence-ids"
+        />
       )}
 
       {isRunFailed && (
