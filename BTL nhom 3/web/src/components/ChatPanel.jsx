@@ -41,6 +41,20 @@ function isRetryableAnalysisError(err) {
   );
 }
 
+function TrackedAnalysisRun({ handoff, groupId, ...options }) {
+  const { activeRun, retryTrackingRun, pauseTrackingRun, dismissTrackedRun } =
+    useAnalysisRunTracker({ ...options, groupId, externalLatestRun: handoff });
+  if (!activeRun) return null;
+  return (
+    <AnalysisRunStatusBanner
+      run={activeRun}
+      onRetryCheck={() => retryTrackingRun(groupId)}
+      onPauseTracking={() => pauseTrackingRun(groupId)}
+      onDismiss={() => dismissTrackedRun(groupId)}
+    />
+  );
+}
+
 export default function ChatPanel({
   token,
   currentUser,
@@ -74,23 +88,13 @@ export default function ChatPanel({
   const [sendErrorByGroup, setSendErrorByGroup] = useState({});
   const [aiStateByGroup, setAiStateByGroup] = useState({});
 
-  const {
-    activeRun: activeTrackedRun,
-    startTrackingRun,
-    retryTrackingRun,
-    pauseTrackingRun,
-    dismissTrackedRun,
-  } = useAnalysisRunTracker({
-    token,
-    groupId,
-    currentUserId: currentUser?.id,
-    externalLatestRun: latestAnalysisRun,
-    pollIntervalMs: analysisPollIntervalMs,
-    requestTimeoutMs: analysisRequestTimeoutMs,
-    onAnalysisRunUpdated,
-    onAnalysisRunCompleted,
-    onSessionExpired,
-  });
+  const [handoffs, setHandoffs] = useState([]);
+  function rememberRun(run) {
+    if (!run?.location || !run.groupId || !(run.runId || run.id)) return;
+    setHandoffs(previous => previous.some(entry =>
+      entry.groupId === run.groupId && (entry.runId || entry.id) === (run.runId || run.id)
+    ) ? previous : [...previous, run]);
+  }
 
   const activeGroupIdRef = useRef(groupId);
   activeGroupIdRef.current = groupId;
@@ -112,6 +116,7 @@ export default function ChatPanel({
 
   // Xóa trạng thái cục bộ theo phòng khi đổi tài khoản đang đăng nhập
   useEffect(() => {
+    setHandoffs([]);
     setDraftByGroup({});
     setReplyTargetByGroup({});
     setFocusTargetByGroup({});
@@ -121,6 +126,10 @@ export default function ChatPanel({
     aiStateByGroupRef.current = {};
     setAiStateByGroup({});
   }, [currentUser?.id]);
+
+  useEffect(() => {
+    rememberRun(latestAnalysisRun);
+  }, [latestAnalysisRun]);
 
   function updateAiOperation(group, triggerId, state) {
     const operations = { ...aiStateByGroupRef.current[group] };
@@ -356,7 +365,7 @@ export default function ChatPanel({
     const originGroupId = operation.groupId;
     const triggerId = operation.payload.triggerMessageId;
     const activeToken = tokenToUse || latestTokenRef.current || token;
-    pauseTrackingRun(originGroupId);
+
 
     const pending = {
       phase: isRetry ? 'retrying' : 'creating',
@@ -397,7 +406,7 @@ export default function ChatPanel({
 
       updateAiOperation(originGroupId, triggerId, null);
 
-      startTrackingRun(handoff);
+      rememberRun(handoff);
       onAnalysisRunCreated?.(handoff);
       return handoff;
     } catch (err) {
@@ -758,14 +767,20 @@ export default function ChatPanel({
         </div>
       ))}
 
-      {activeTrackedRun && (
-        <AnalysisRunStatusBanner
-          run={activeTrackedRun}
-          onRetryCheck={() => retryTrackingRun(groupId)}
-          onPauseTracking={() => pauseTrackingRun(groupId)}
-          onDismiss={() => dismissTrackedRun(groupId)}
+      {handoffs.map(run => (
+        <TrackedAnalysisRun
+          key={run.groupId + '/' + (run.runId || run.id)}
+          handoff={run}
+          groupId={groupId}
+          token={token}
+          currentUserId={currentUser?.id}
+          pollIntervalMs={analysisPollIntervalMs}
+          requestTimeoutMs={analysisRequestTimeoutMs}
+          onAnalysisRunUpdated={onAnalysisRunUpdated}
+          onAnalysisRunCompleted={onAnalysisRunCompleted}
+          onSessionExpired={onSessionExpired}
         />
-      )}
+      ))}
 
       <div className="messages-viewport" data-testid="messages-list">
         {loadingInitial ? (
