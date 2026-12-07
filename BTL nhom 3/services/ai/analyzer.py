@@ -26,9 +26,38 @@ _CONFIRM_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Cách nói đồng thuận tự nhiên tiếng Việt không dùng từ khóa "chốt".
+_NATURAL_CONFIRM_RE = re.compile(
+    r"(?<!chưa\s)(?<!không\s)\b(ok|oke|okay|đồng\s+ý|vậy\s+cứ|cứ\s+thế|cứ\s+vậy|được\s+đấy|được\s+nha|được\s+nhé)\b",
+    re.IGNORECASE,
+)
+
 # Phủ định chốt giờ tường minh -> giữ hành vi no_action (không hỏi lại, không tạo lịch).
 _NEGATED_CONFIRM_RE = re.compile(
-    r"\b(chưa|không)\s+(chốt|thống\s+nhất|nhất\s+trí|quyết\s+định)\b",
+    r"\b(chưa|không)\s+(chốt|thống\s+nhất|nhất\s+trí|quyết\s+định|đồng\s+ý|ok|oke|okay)\b",
+    re.IGNORECASE,
+)
+
+# Phản đối hoặc đề xuất đổi lịch sau lời chốt trước đó -> cần hỏi lại nếu chưa chốt lại.
+_OBJECTION_RE = re.compile(
+    r"\b(khoan|không\s+(?:họp|đi|tham\s+gia|kịp|ổn|tiện)(?:\s+được)?|"
+    r"(?:đổi|chuyển|dời|lùi)\s+sang|(?:đổi|chuyển)\s+thành|sang\s+lúc)\b",
+    re.IGNORECASE,
+)
+
+# Loại trừ câu hỏi nghi vấn khi xét lời chốt (vd: "chốt 15h được không?").
+_CONFIRM_QUESTION_EXCLUDE_RE = re.compile(
+    r"(\?\s*$|\b(được\s+không|ok\s+không|ổn\s+không)\b)",
+    re.IGNORECASE,
+)
+
+# Dấu hiệu tin ngoài lề (không thuộc ngữ cảnh lịch họp đang bàn).
+_OFF_TOPIC_MARKER_RE = re.compile(
+    r"\b(ngoài\s+lề|tiện\s+thể|lạc\s+đề|chuyện\s+ngoài)\b",
+    re.IGNORECASE,
+)
+_OFF_TOPIC_CASUAL_RE = re.compile(
+    r"\b(đi\s+ăn|ăn\s+trưa|ăn\s+tối|liên\s+hoan|nhậu|uống\s+nước|cà\s+phê|cafe|trà\s+sữa)\b",
     re.IGNORECASE,
 )
 
@@ -56,9 +85,17 @@ _LOCATION_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Loại bỏ tiểu từ/từ cảm thán cuối câu dính vào tên địa điểm ("Phòng A nhé" -> "Phòng A").
+_LOCATION_TRAILING_RE = re.compile(
+    r"(?:\s+(?:nhé|nha|nhỉ|nhá|đi|luôn|đấy|ạ|mọi\s+người|cả\s+nhà|các\s+bạn|nhóm|giúp|với))+\s*$",
+    re.IGNORECASE,
+)
+
 
 def _extract_time(text: str) -> Optional[time]:
-    matches = list(_TIME_RE.finditer(text))
+    # Loại bỏ cụm thời lượng nhắc trước (vd: "nhắc trước 1 giờ") để tránh bắt nhầm thành 01:00.
+    cleaned = _LEAD_RE.sub(" ", text)
+    matches = list(_TIME_RE.finditer(cleaned))
     if not matches:
         return None
     # Nếu một tin nhắn nhắc nhiều mốc giờ, ưu tiên mốc cuối cùng trong câu.
@@ -109,6 +146,7 @@ def _extract_location(text: str) -> Optional[str]:
     if not match:
         return None
     loc = match.group(1).strip()
+    loc = _LOCATION_TRAILING_RE.sub("", loc).strip()
     return loc or None
 
 
@@ -123,6 +161,7 @@ def _resolve_date(
     confirmed_msg: ConversationMessage,
     prior_messages: list[ConversationMessage],
     tz: ZoneInfo,
+    evidence: set[UUID],
 ) -> Optional[date]:
     confirmed_parts = _extract_date_parts(confirmed_msg.text)
 
@@ -135,6 +174,8 @@ def _resolve_date(
             continue
         if fallback_date_parts is None:
             fallback_date_parts = parts
+            if confirmed_parts is None:
+                evidence.add(msg.id)
         if parts[2] is not None and inferred_year is None:
             inferred_year = parts[2]
 
@@ -175,10 +216,29 @@ def _is_bot_trigger_message(msg: ConversationMessage) -> bool:
     return msg.text.lstrip().lower().startswith("@ai")
 
 
-def _detect_clarification(messages: list[ConversationMessage]) -> Optional[AnalyzeResult]:
+def _is_off_topic_message(msg: ConversationMessage) -> bool:
+    text = msg.text
+    if _OFF_TOPIC_MARKER_RE.search(text):
+        return True
+    if _OFF_TOPIC_CASUAL_RE.search(text) and "họp" not in text.lower():
+        return True
+    return False
+
+
+def _is_natural_confirmation(msg: ConversationMessage) -> bool:
+    text = msg.text
+    if _NEGATED_CONFIRM_RE.search(text):
+        return False
+    if _CONFIRM_QUESTION_EXCLUDE_RE.search(text):
+        return False
+    return bool(_NATURAL_CONFIRM_RE.search(text))
+
+
+def _detect_clarification(
+    messages: list[ConversationMessage],
+    fallback_date: Optional[tuple[int, int]] = None,
+) -> Optional[AnalyzeResult]:
     """Phát hiện hội thoại còn bất đồng về giờ/ngày họp (chưa chốt) để hỏi lại."""
-    if any(_NEGATED_CONFIRM_RE.search(msg.text) for msg in messages):
-        return None
 
     distinct_times: list[time] = []
     time_evidence_ids: list[UUID] = []
@@ -186,7 +246,7 @@ def _detect_clarification(messages: list[ConversationMessage]) -> Optional[Analy
     date_evidence_ids: list[UUID] = []
 
     for msg in messages:
-        if _is_bot_trigger_message(msg):
+        if _is_bot_trigger_message(msg) or _is_off_topic_message(msg):
             continue
 
         proposed_time = _extract_time(msg.text)
@@ -206,12 +266,13 @@ def _detect_clarification(messages: list[ConversationMessage]) -> Optional[Analy
 
     if len(distinct_times) >= 2:
         time_opts = _join_options([_format_time_vi(t) for t in distinct_times])
-        if len(distinct_dates) == 1:
-            day, month = distinct_dates[0]
+        effective_dates = distinct_dates or ([fallback_date] if fallback_date is not None else [])
+        if len(effective_dates) == 1:
+            day, month = effective_dates[0]
             question = f"Nhóm chọn họp lúc {time_opts} ngày {day:02d}/{month:02d}?"
             evidence_ids = time_evidence_ids
-        elif len(distinct_dates) >= 2:
-            date_opts = _join_options([f"{d:02d}/{m:02d}" for d, m in distinct_dates])
+        elif len(effective_dates) >= 2:
+            date_opts = _join_options([f"{d:02d}/{m:02d}" for d, m in effective_dates])
             question = f"Nhóm chọn họp lúc {time_opts} vào ngày {date_opts}?"
             evidence_set = set(time_evidence_ids) | set(date_evidence_ids)
             evidence_ids = [msg.id for msg in messages if msg.id in evidence_set]
@@ -248,18 +309,77 @@ def analyze_conversation(request: AnalyzeRequest) -> AnalyzeResult:
     """Phân tích hội thoại để trích xuất lịch nhắc hoặc câu hỏi làm rõ."""
     tz = ZoneInfo(request.timezone)
     messages = request.messages
+    trigger_msg = next((m for m in messages if m.id == request.triggerMessageId), None)
 
-    # 1. Tìm tin chốt giờ mới nhất theo seq.
+    # Nếu có focusMessageId, giới hạn nhánh phân tích đến đúng tin nhắn được chọn.
+    if request.focusMessageId is not None:
+        focus_idx = next(i for i, m in enumerate(messages) if m.id == request.focusMessageId)
+        scoped_messages = messages[: focus_idx + 1]
+    else:
+        scoped_messages = messages
+
+    # 1. Tìm tin chốt giờ mới nhất theo seq trong phạm vi đang xét (bỏ qua tin @AI và tin ngoài lề).
     confirmed_idx: Optional[int] = None
-    for idx, msg in enumerate(messages):
-        if _CONFIRM_RE.search(msg.text):
+    has_negated_confirm = False
+    for idx, msg in enumerate(scoped_messages):
+        if _is_bot_trigger_message(msg) or _is_off_topic_message(msg):
+            continue
+        if _NEGATED_CONFIRM_RE.search(msg.text):
+            if confirmed_idx is not None and re.search(r"\bkhông\s+đồng\s+ý\b", msg.text, re.I):
+                continue  # A disagreement after confirmation is handled below.
+            confirmed_idx = None
+            has_negated_confirm = True
+            continue
+        if _CONFIRM_RE.search(msg.text) and not _CONFIRM_QUESTION_EXCLUDE_RE.search(msg.text):
             confirmed_idx = idx
+            has_negated_confirm = False
+        elif _is_natural_confirmation(msg):
+            has_time_or_date = (
+                _extract_time(msg.text) is not None
+                or _extract_date_parts(msg.text) is not None
+            )
+            previous = scoped_messages[idx - 1] if idx else None
+            replies_to_proposal = (
+                previous is not None
+                and not _is_off_topic_message(previous)
+                and not _is_bot_trigger_message(previous)
+                and (_extract_time(previous.text) is not None or _extract_date_parts(previous.text) is not None)
+                and not re.search(r"\b(cảm ơn|cám ơn|thanks)\b", msg.text, re.IGNORECASE)
+            )
+            if has_time_or_date or (replies_to_proposal and not has_negated_confirm):
+                confirmed_idx = idx
+                has_negated_confirm = False
 
     if confirmed_idx is None:
-        clarification = _detect_clarification(messages)
+        clarification = None if has_negated_confirm else _detect_clarification(scoped_messages)
         if clarification is not None:
             validate_pair(request, clarification)
             return clarification
+        if not has_negated_confirm and trigger_msg and re.search(
+            r"^\s*@ai\s+(?:tạo|đặt|lên)\s+lịch\b", trigger_msg.text, re.I
+        ):
+            # A direct request is actionable even without a preceding confirmation.
+            context = [
+                m for m in scoped_messages if m.seq < trigger_msg.seq
+                and not _is_off_topic_message(m) and not _is_bot_trigger_message(m)
+            ]
+            sources = {trigger_msg.id}
+            requested_time = _extract_time(trigger_msg.text)
+            if requested_time is None:
+                for msg in reversed(context):
+                    requested_time = _extract_time(msg.text)
+                    if requested_time is not None:
+                        sources.add(msg.id)
+                        break
+            requested_date = _resolve_date(trigger_msg, context, tz, sources)
+            question = None
+            if requested_time is not None and requested_date is None:
+                question = f"Nhóm định họp lúc {_format_time_vi(requested_time)} vào ngày nào?"
+            elif requested_date is not None and requested_time is None:
+                question = f"Nhóm định họp ngày {requested_date:%d/%m} lúc mấy giờ?"
+            if question:
+                return AnalyzeResult(outcome=Outcome.needs_clarification, reminder=None,
+                                     question=question, evidenceMessageIds=[m.id for m in messages if m.id in sources])
         return AnalyzeResult(
             outcome=Outcome.no_action,
             evidenceMessageIds=[],
@@ -267,25 +387,107 @@ def analyze_conversation(request: AnalyzeRequest) -> AnalyzeResult:
             question=None,
         )
 
-    confirmed_msg = messages[confirmed_idx]
-    prior_messages = messages[:confirmed_idx]
-    evidence_ids: list[UUID] = [confirmed_msg.id]
+    confirmed_msg = scoped_messages[confirmed_idx]
+    prior_messages = scoped_messages[:confirmed_idx]
+    relevant_prior = [
+        m for m in prior_messages if not _is_bot_trigger_message(m) and not _is_off_topic_message(m)
+    ]
+    evidence = {confirmed_msg.id}
 
     # 2. Xác định giờ từ tin chốt; nếu tin chốt không ghi giờ thì kế thừa đề xuất gần nhất.
     resolved_time = _extract_time(confirmed_msg.text)
     if resolved_time is None:
-        for msg in reversed(prior_messages):
+        for msg in reversed(relevant_prior):
             candidate = _extract_time(msg.text)
             if candidate is not None:
                 resolved_time = candidate
-                if msg.id not in evidence_ids:
-                    evidence_ids.insert(0, msg.id)
+                evidence.add(msg.id)
                 break
 
     # 3. Xác định ngày từ tin chốt (kế thừa năm từ ngữ cảnh nếu tin chốt chỉ ghi dd/mm).
-    resolved_date = _resolve_date(confirmed_msg, prior_messages, tz)
+    resolved_date = _resolve_date(confirmed_msg, relevant_prior, tz, evidence)
 
-    if resolved_time is None or resolved_date is None:
+    # 3b. Trích xuất địa điểm sớm để dùng cho cả nhánh scheduled lẫn câu hỏi bổ sung giờ/ngày.
+    location = _extract_location(confirmed_msg.text)
+    if location is None:
+        for msg in reversed(relevant_prior):
+            candidate_loc = _extract_location(msg.text)
+            if candidate_loc is not None:
+                evidence.add(msg.id)
+                location = candidate_loc
+                break
+
+    # 3c. Kiểm tra phản đối hoặc đề xuất mâu thuẫn xuất hiện SAU lời chốt mà chưa chốt lại.
+    post_confirm_messages = [
+        m
+        for m in scoped_messages[confirmed_idx + 1 :]
+        if not _is_bot_trigger_message(m) and not _is_off_topic_message(m)
+    ]
+    objection_msgs: list[ConversationMessage] = []
+    for msg in post_confirm_messages:
+        msg_time = _extract_time(msg.text)
+        msg_date = _extract_date_parts(msg.text)
+        has_diff_time = (
+            msg_time is not None and resolved_time is not None and msg_time != resolved_time
+        )
+        has_diff_date = (
+            msg_date is not None
+            and resolved_date is not None
+            and (msg_date[0], msg_date[1]) != (resolved_date.day, resolved_date.month)
+        )
+        objection_text = re.sub(r"\bkhông\s+(?:bận|kẹt)\b", "", msg.text, flags=re.I)
+        alternative = re.search(r"\b(họp|lịch họp|giờ họp|hay là|thay vào|rảnh)\b", msg.text, re.I)
+        disagrees = re.search(r"\bkhông\s+đồng\s+ý\b", msg.text, re.I)
+        asks_to_confirm = _CONFIRM_RE.search(msg.text) and _CONFIRM_QUESTION_EXCLUDE_RE.search(msg.text)
+        # "Bận gửi slide lúc 9h, 10h họp được" chỉ nêu việc bận ở mốc khác.
+        busy_at_meeting = any(
+            re.search(r"\b(?:bận|kẹt)\b", clause, re.I)
+            and (_extract_time(clause) in (None, resolved_time))
+            for clause in re.split(r"[,;.!?]", objection_text)
+        )
+        if (
+            disagrees
+            or _OBJECTION_RE.search(objection_text)
+            or busy_at_meeting
+            or ((alternative or asks_to_confirm) and (has_diff_time or has_diff_date))
+        ):
+            objection_msgs.append(msg)
+
+    if objection_msgs:
+        fallback_day_month = (
+            (resolved_date.day, resolved_date.month) if resolved_date is not None else None
+        )
+        clarification = _detect_clarification(
+            [confirmed_msg, *objection_msgs],
+            fallback_date=fallback_day_month,
+        )
+        if clarification is not None:
+            validate_pair(request, clarification)
+            return clarification
+
+        obj_evidence_ids = [confirmed_msg.id]
+        for msg in objection_msgs:
+            if msg.id not in obj_evidence_ids:
+                obj_evidence_ids.append(msg.id)
+        if resolved_time is not None and resolved_date is not None:
+            question = (
+                f"Có thành viên phản đối mốc {_format_time_vi(resolved_time)} "
+                f"ngày {resolved_date.day:02d}/{resolved_date.month:02d}, "
+                "nhóm muốn chọn lại ngày giờ họp nào?"
+            )
+        else:
+            question = "Có thành viên phản đối mốc đã chốt, nhóm muốn chọn lại ngày giờ họp nào?"
+        result = AnalyzeResult(
+            outcome=Outcome.needs_clarification,
+            evidenceMessageIds=obj_evidence_ids,
+            reminder=None,
+            question=question,
+        )
+        validate_pair(request, result)
+        return result
+
+    # 3d. Nếu thiếu cả ngày lẫn giờ -> no_action; nếu thiếu đúng 1 trong 2 -> needs_clarification.
+    if resolved_time is None and resolved_date is None:
         return AnalyzeResult(
             outcome=Outcome.no_action,
             evidenceMessageIds=[],
@@ -293,32 +495,52 @@ def analyze_conversation(request: AnalyzeRequest) -> AnalyzeResult:
             question=None,
         )
 
+    loc_part = f" tại {location}" if location else ""
+    if resolved_date is None and resolved_time is not None:
+        result = AnalyzeResult(
+            outcome=Outcome.needs_clarification,
+            evidenceMessageIds=[m.id for m in messages if m.id in evidence],
+            reminder=None,
+            question=f"Nhóm định họp lúc {_format_time_vi(resolved_time)}{loc_part} vào ngày nào?",
+        )
+        validate_pair(request, result)
+        return result
+
+    if resolved_time is None and resolved_date is not None:
+        result = AnalyzeResult(
+            outcome=Outcome.needs_clarification,
+            evidenceMessageIds=[m.id for m in messages if m.id in evidence],
+            reminder=None,
+            question=(
+                f"Nhóm định họp ngày {resolved_date.day:02d}/{resolved_date.month:02d}"
+                f"{loc_part} lúc mấy giờ?"
+            ),
+        )
+        validate_pair(request, result)
+        return result
+
     starts_at = datetime.combine(resolved_date, resolved_time, tzinfo=tz)
 
-    # 4. Xác định cấu hình nhắc trước (leadMinutes = None nếu không nêu rõ).
+    # 4. Xác định cấu hình nhắc trước (ưu tiên tin chốt -> tin @ai -> ngữ cảnh lịch hiện tại; mặc định None).
     lead_minutes = _extract_lead_minutes(confirmed_msg.text)
+    if lead_minutes is None and trigger_msg is not None and trigger_msg.id != confirmed_msg.id:
+        lead_minutes = _extract_lead_minutes(trigger_msg.text)
+        if lead_minutes is not None:
+            evidence.add(trigger_msg.id)
     if lead_minutes is None:
-        for msg in reversed(messages):
-            if msg.id == confirmed_msg.id:
-                continue
+        for msg in reversed(relevant_prior):
             candidate_lead = _extract_lead_minutes(msg.text)
             if candidate_lead is not None:
+                evidence.add(msg.id)
                 lead_minutes = candidate_lead
                 break
 
-    # 5. Xác định tiêu đề và địa điểm (nếu có).
-    title = _infer_title(messages)
-    location = _extract_location(confirmed_msg.text)
-    if location is None:
-        for msg in reversed(prior_messages):
-            candidate_loc = _extract_location(msg.text)
-            if candidate_loc is not None:
-                location = candidate_loc
-                break
+    # 5. Xác định tiêu đề.
+    title = _infer_title(relevant_prior + [confirmed_msg])
 
     result = AnalyzeResult(
         outcome=Outcome.scheduled,
-        evidenceMessageIds=evidence_ids,
+        evidenceMessageIds=[m.id for m in messages if m.id in evidence],
         reminder=ReminderDraft(
             title=title,
             startsAt=starts_at,
