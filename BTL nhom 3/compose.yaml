@@ -67,6 +67,19 @@ services:
       timeout: 3s
       retries: 20
 
+  core-outbox:
+    build: ./services/core
+    environment:
+      <<: *core-database
+      REDIS_URL: redis://redis:6379/0
+    command: [python, -m, app.reminder_outbox]
+    restart: unless-stopped
+    depends_on:
+      core:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   ai:
     build: ./services/ai
     environment:

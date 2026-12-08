@@ -64,3 +64,9 @@ def test_owner_concurrent_patch(world):
     assert cancelled.status_code == 200 and cancelled.headers["etag"] == '"v3"'
     stored = world.client.get(path, headers=world.auth(world.member)).json()["items"][0]
     assert stored == cancelled.json() and stored["status"] == "cancelled" and stored["version"] == 3
+    with world.connect() as db:
+        events = db.execute("SELECT version FROM reminder_outbox ORDER BY version").fetchall()
+        assert [event["version"] for event in events] == [1, 2, 3]
+        db.execute("UPDATE reminders SET version=version+1 WHERE id=%s", (initial["id"],))
+        db.rollback()
+        assert db.execute("SELECT count(*) AS n FROM reminder_outbox").fetchone()["n"] == 3

@@ -14,6 +14,12 @@ Core (TV1) phát một đối tượng JSON cho mỗi lần tạo, đổi hoặc
 
 ## Notification áp dụng sự kiện
 
+Core áp mặc định 15 phút khi AI trả leadMinutes=null. Migration 005 chụp người nhận và payload vào
+`reminder_outbox` cùng giao dịch ghi lịch. Service `core-outbox` dùng XADD vào stream
+`smartschedule:reminders`, trường `payload`. Worker đánh dấu published_at sau khi Redis nhận.
+Nếu worker dừng giữa hai bước, consumer nhận lại cùng eventId. Khi Redis phục hồi, worker
+phát tiếp theo thứ tự phiên bản của từng lịch. [Worker Notification #67](https://github.com/TKNwork/HK1_2627_INT3505E2_nhom3/issues/67).
+
 - Bỏ qua `eventId` đã xử lý. Theo từng `reminderId`, chỉ áp dụng phiên bản lớn hơn phiên bản mới nhất đã lưu. Nếu cùng phiên bản nhưng khác `eventId`, ghi nhận bất nhất và giữ trạng thái hiện tại.
 - Khi nhận bản đổi hoặc hủy mới hơn, vô hiệu hóa mọi lượt cũ chưa gửi theo `reminderId` và `version`. Với bản hủy, xử lý cả lượt của người đã rời phòng dù UUID của họ vắng trong payload.
 
