@@ -29,6 +29,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import analysis_queue, analysis_runs, database as database_module, migrate as migrator  # noqa: E402
 from app.main import app  # noqa: E402
+from test_core_storage_postgres import storage  # noqa: E402
 
 PASSWORD = "issue47-pass"
 
@@ -511,13 +512,10 @@ def test_dispatcher_picks_up_committed_runs_via_wake_and_polling(world, monkeypa
     assert reminder_count(w, queued_before_start["id"]) == 1 and reminder_count(w, after_start["id"]) == 1
 
 
-def test_migration_003_recovers_legacy_processing_rows(pg):
-    connect = pg
-    # Rebuild a C01-only database in this schema, add a stuck 'processing' row, then upgrade.
+def test_migration_003_recovers_legacy_processing_rows(storage):
+    connect = storage
+    # Start with only the C01 migrations before exercising the full upgrade.
     with connect() as connection:
-        connection.execute("""DO $$ DECLARE t text; BEGIN
-            FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = current_schema() LOOP
-              EXECUTE format('DROP TABLE %I CASCADE', t); END LOOP; END $$""")
         for name in ("001_core", "002_analysis_reminders"):
             connection.execute((CORE / f"migrations/{name}.sql").read_text(encoding="utf-8"))
         connection.execute("CREATE TABLE schema_migrations(version text PRIMARY KEY)")
