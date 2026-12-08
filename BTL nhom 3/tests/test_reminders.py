@@ -29,7 +29,7 @@ def test_reminder_pages(world):
     page = get(**params, cursor=cursor).json()
     assert [r["id"] for r in page["items"]] == ids[1:] and page["nextCursor"] is None
     for bad in [{"cursor": cursor}, {"cursor": "x"}, {"from": end, "to": first}, {"from": first, "to": first},
-                {"from": "invalid"}, {"limit": 101}, {"limit": 0}, {"status": "unknown"}]:
+                {"from": "invalid"}, {"from": "123"}, {"limit": 101}, {"limit": 0}, {"status": "unknown"}]:
         response = get(**bad)
         assert response.status_code == 400 and response.json()["code"] == "INVALID_QUERY"
     assert world.client.get(path).status_code == 401

@@ -1268,8 +1268,7 @@ paths:
       tags:
       - Phân tích AI
       summary: Xem kết quả phân tích
-      description: Chỉ user thuộc phòng. Admin không có quyền truy cập kết quả phân tích. Khi còn bất
-        đồng, API trả 200 với outcome needs_clarification.
+      description: Thành viên đọc trạng thái hiện tại. X-Request-ID liên kết kết quả với log worker.
       parameters:
       - name: groupId
         in: path
@@ -1284,6 +1283,10 @@ paths:
       responses:
         '200':
           description: Thành công.
+          headers:
+            X-Request-ID:
+              description: ID tra log của run.
+              schema: {type: string, format: uuid}
           content:
             application/json:
               schema:
@@ -1356,8 +1359,8 @@ paths:
       tags:
       - Lịch nhắc
       summary: Xem lịch nhắc của phòng
-      description: Chỉ user thuộc phòng. Thứ tự cố định theo startsAt rồi id tăng dần. Nếu có cả from
-        và to, from phải nhỏ hơn to.
+      description: Chỉ thành viên của phòng. Sắp theo startsAt rồi id tăng dần. Cursor chỉ dùng lại
+        trong cùng phòng, status và khoảng [from,to). Khi có hai biên, from phải nhỏ hơn to.
       parameters:
       - name: groupId
         in: path

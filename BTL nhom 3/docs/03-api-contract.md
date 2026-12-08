@@ -63,6 +63,8 @@ Nếu người gọi thiếu quyền chủ phòng, Core trả `403`. Nếu phòn
 | Gọi AI phân tích hội thoại | `POST /api/v1/groups/{groupId}/analysis-runs` | `groupId` (path), `Idempotency-Key` (header) | `{triggerMessageId: uuid, focusMessageId?: uuid}` | `202` · `AnalysisAccepted` · Header `Location` | `401`, `403`, `404`, `409`, `422`, `500` |
 | Xem kết quả phân tích | `GET /api/v1/groups/{groupId}/analysis-runs/{runId}` | `groupId` (path), `runId` (path) | — | `200` · `AnalysisRun` | `401`, `403`, `404`, `500` |
 
+GET kết quả trả header `X-Request-ID` của run để tra log lỗi AI. GET lặp lại không tạo thêm lịch hoặc câu hỏi.
+
 ## Lịch nhắc
 
 | Chức năng | Method và URL path | Parameters | Request body | Phản hồi thành công | Mã lỗi HTTP |
@@ -71,6 +73,9 @@ Nếu người gọi thiếu quyền chủ phòng, Core trả `403`. Nếu phòn
 | Đổi giờ hoặc hủy lịch nhắc | `PATCH /api/v1/groups/{groupId}/reminders/{reminderId}` | `groupId` (path), `reminderId` (path), `If-Match` (header) | `{startsAt: date-time} hoặc {status: cancelled}` | `200` · `Reminder` · Header `ETag` | `401`, `403`, `404`, `412`, `422`, `428`, `500` |
 
 ## Cách dùng tham số và header
+
+Cursor danh sách lịch gắn với phòng, status và hai biên thời gian. Biên `from` được lấy, biên `to` bị loại.
+Chủ phòng chỉ có thể đổi giờ hoặc hủy khi lịch còn active. Gửi thay đổi cho lịch đã hủy với phiên bản hiện tại nhận 422.
 
 | Tên | Vị trí và quy tắc |
 |---|---|

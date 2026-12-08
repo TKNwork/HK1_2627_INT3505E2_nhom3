@@ -34,7 +34,7 @@ PASSWORD = "issue47-pass"
 
 
 @pytest.fixture
-def pg(monkeypatch):
+def pg(monkeypatch, request):
     dsn = os.environ.get("CORE_TEST_DSN")
     if not dsn:
         pytest.skip("Set CORE_TEST_DSN to run real PostgreSQL integration tests")
@@ -50,7 +50,8 @@ def pg(monkeypatch):
     monkeypatch.setattr(analysis_queue, "_dispatcher", None)
     app.dependency_overrides.clear()
     try:
-        migrator.migrate()
+        if getattr(request, "param", "current") != "empty":
+            migrator.migrate()
         yield connect
     finally:
         with psycopg.connect(dsn, connect_timeout=5) as connection:
@@ -493,13 +494,11 @@ def test_dispatcher_picks_up_committed_runs_via_wake_and_polling(world, monkeypa
     assert reminder_count(w, queued_before_start["id"]) == 1 and reminder_count(w, after_start["id"]) == 1
 
 
+@pytest.mark.parametrize("pg", ["empty"], indirect=True)
 def test_migration_003_recovers_legacy_processing_rows(pg):
     connect = pg
-    # Rebuild a C01-only database in this schema, add a stuck 'processing' row, then upgrade.
+    # Start with an empty isolated schema and install exactly the legacy C01 migrations.
     with connect() as connection:
-        connection.execute("""DO $$ DECLARE t text; BEGIN
-            FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = current_schema() LOOP
-              EXECUTE format('DROP TABLE %I CASCADE', t); END LOOP; END $$""")
         for name in ("001_core", "002_analysis_reminders"):
             connection.execute((CORE / f"migrations/{name}.sql").read_text(encoding="utf-8"))
         connection.execute("CREATE TABLE schema_migrations(version text PRIMARY KEY)")

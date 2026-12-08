@@ -1,11 +1,11 @@
 from datetime import timezone
 import hmac
 import json
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Response
-from pydantic import AwareDatetime, field_validator
+from pydantic import AwareDatetime, BeforeValidator
 
 from .auth import room_user, signing_key
 from .database import database
@@ -13,6 +13,15 @@ from .errors import ApiError, forbidden, invalid_input, not_found
 from .rooms import RequestBody, decode_cursor, encode_cursor, group_id_from_path, require_membership
 
 router = APIRouter(prefix="/api/v1", tags=["Lịch nhắc"])
+
+
+def timestamp_string(value):
+    if not isinstance(value, str) or "T" not in value.upper():
+        raise ValueError("Cần chuỗi date-time có múi giờ.")
+    return value
+
+
+Timestamp = Annotated[AwareDatetime, BeforeValidator(timestamp_string)]
 
 
 def reminder_response(row):
@@ -29,8 +38,8 @@ def signature(group, status, start, end, position):
 
 @router.get("/groups/{groupId}/reminders", operation_id="listReminders")
 def list_reminders(groupId: str, status: Literal["active", "cancelled"] | None = None,
-                   start: AwareDatetime | None = Query(None, alias="from"),
-                   end: AwareDatetime | None = Query(None, alias="to"), cursor: str | None = None,
+                   start: Timestamp | None = Query(None, alias="from"),
+                   end: Timestamp | None = Query(None, alias="to"), cursor: str | None = None,
                    limit: int = Query(20, ge=1, le=100), user_id=Depends(room_user), connection=Depends(database)):
     group = group_id_from_path(groupId)
     require_membership(connection, group, user_id)
@@ -58,14 +67,7 @@ def list_reminders(groupId: str, status: Literal["active", "cancelled"] | None =
 
 
 class Reschedule(RequestBody):
-    startsAt: AwareDatetime
-
-    @field_validator("startsAt", mode="before")
-    @classmethod
-    def require_timestamp_string(cls, value):
-        if not isinstance(value, str) or "T" not in value.upper():
-            raise ValueError("startsAt phải là chuỗi date-time có múi giờ.")
-        return value
+    startsAt: Timestamp
 
 
 class Cancel(RequestBody):
