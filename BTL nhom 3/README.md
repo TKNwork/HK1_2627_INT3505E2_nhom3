@@ -43,6 +43,8 @@ Mở repo hoặc thư mục `BTL nhom 3` trong Codex. Với issue đã chốt, d
 
 ## Tài liệu dự án
 
+[Bộ nộp checkpoint tuần 14](docs/11-bo-nop-tuan-14.md) gồm báo cáo hai trang, slide demo, phiên bản Core đã kiểm thử, ma trận 17 thao tác và các đầu vào còn mở.
+
 - [Project brief](docs/01-project-brief.md) mô tả bài toán, người dùng, bên sử dụng API, các use case và phạm vi MVP.
 - [Resource model và kiến trúc](docs/02-thiet-ke.md) mô tả tài nguyên API, kiến trúc hệ thống và công nghệ. Tài liệu có sơ đồ kiến trúc, sơ đồ tài nguyên, ERD của Core DB và Notification DB, cùng lược đồ bảng của hai cơ sở dữ liệu.
 - [Hợp đồng API](docs/03-api-contract.md) mô tả các endpoint của Core Service, quyền truy cập, cấu trúc phản hồi, mã lỗi và quy ước phân trang.
