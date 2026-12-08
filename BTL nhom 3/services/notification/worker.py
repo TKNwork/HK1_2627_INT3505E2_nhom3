@@ -3,6 +3,7 @@ import logging
 import os
 import sys
 from datetime import datetime
+from functools import partial
 from time import sleep
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -13,6 +14,8 @@ from redis import Redis
 from redis.exceptions import RedisError, ResponseError
 
 from database import connect
+from telegram_bot import TelegramError, configured_bot
+from telegram_delivery import save_result, send_telegram_reminder
 
 STREAM = "smartschedule:reminders"
 GROUP = "notification"
@@ -91,8 +94,8 @@ def apply_reminder_event(event: ReminderEvent) -> str:
             return "replay"
 
         connection.execute(
-            """UPDATE reminder_deliveries SET status = 'cancelled'
-               WHERE reminder_id = %s AND version < %s AND status IN ('pending', 'failed')""",
+            """UPDATE reminder_deliveries SET status = 'cancelled', next_attempt_at = NULL
+               WHERE reminder_id = %s AND version < %s AND status = 'pending'""",
             (event.reminderId, event.version),
         )
         if event.sendAt is not None:
@@ -112,35 +115,44 @@ def list_due_deliveries(limit=100):
         return connection.execute(
             """SELECT reminder_id, version, user_id, scheduled_at
                FROM reminder_deliveries
-               WHERE status = 'pending' AND scheduled_at <= now()
-               ORDER BY scheduled_at, reminder_id, version, user_id LIMIT %s""",
+               WHERE status IN ('pending', 'sending') AND COALESCE(next_attempt_at, scheduled_at) <= now()
+               ORDER BY COALESCE(next_attempt_at, scheduled_at), reminder_id, version, user_id LIMIT %s""",
             (limit,),
         ).fetchall()
 
 
 def deliver_if_current(candidate, deliver) -> bool:
-    """Call the sender only for a due, pending delivery of the current version.
-
-    The sender receives the connection and locked delivery row. It performs one
-    attempt and persists its result on that connection without committing it.
-    Keep the reminder lock until the attempt and its database update are complete.
-    """
+    """Resolve an interrupted attempt or send a due delivery of the current version."""
     reminder_id = candidate["reminder_id"]
     with connect() as connection:
-        lock_reminder(connection, reminder_id)
+        acquired = connection.execute(
+            "SELECT pg_try_advisory_lock(hashtextextended(%s, 0)) AS acquired",
+            (str(reminder_id),),
+        ).fetchone()["acquired"]
+        if not acquired:
+            return False
+
+        # Closing this connection releases the session lock, even after a crash.
         delivery = connection.execute(
-            """SELECT d.* FROM reminder_deliveries d
+            """SELECT d.*, e.group_id FROM reminder_deliveries d
+               JOIN applied_reminder_events e USING (reminder_id, version)
                WHERE d.reminder_id = %s AND d.version = %s AND d.user_id = %s
-                 AND d.status = 'pending' AND d.scheduled_at <= statement_timestamp()
-                 AND d.version = (
-                     SELECT CASE WHEN event_type <> 'reminder.cancelled' THEN version END
-                     FROM applied_reminder_events WHERE reminder_id = d.reminder_id
-                     ORDER BY version DESC LIMIT 1
-                 )
+                 AND (d.status = 'sending' OR (
+                     d.status = 'pending'
+                     AND COALESCE(d.next_attempt_at, d.scheduled_at) <= statement_timestamp()
+                     AND d.version = (
+                         SELECT CASE WHEN event_type <> 'reminder.cancelled' THEN version END
+                         FROM applied_reminder_events WHERE reminder_id = d.reminder_id
+                         ORDER BY version DESC LIMIT 1
+                     )
+                 ))
                FOR UPDATE OF d""",
             (reminder_id, candidate["version"], candidate["user_id"]),
         ).fetchone()
         if delivery is None:
+            return False
+        if delivery["status"] == "sending":
+            save_result(connection, delivery, "unknown", "worker_interrupted")
             return False
         deliver(connection, delivery)
     return True
@@ -168,7 +180,8 @@ def process_entry(queue, entry_id, fields):
     queue.xack(STREAM, GROUP, entry_id)
 
 
-def consume(queue, consumer):
+def consume(queue, consumer, bot=None):
+    sender = partial(send_telegram_reminder, bot=bot) if bot is not None else None
     while True:
         try:
             ensure_group(queue)
@@ -184,6 +197,10 @@ def consume(queue, consumer):
                 ):
                     for entry_id, fields in entries:
                         process_entry(queue, entry_id, fields)
+                if sender is not None:
+                    for candidate in list_due_deliveries():
+                        if deliver_if_current(candidate, sender):
+                            break
         except (RedisError, OperationalError):
             LOGGER.exception("Notification worker will reconnect and recover unacknowledged entries")
             sleep(2)
@@ -207,8 +224,16 @@ if __name__ == "__main__":
         print(f"Valid {event.type} event {event.eventId}, version {event.version}")
     elif args.consume:
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+        bot = None
+        if os.environ.get("TELEGRAM_BOT_TOKEN", "").strip():
+            try:
+                bot = configured_bot()
+            except (TelegramError, ValueError):
+                raise SystemExit("Không xác minh được bot Telegram trong cấu hình worker.") from None
+        else:
+            LOGGER.info("Telegram chưa cấu hình. Worker chỉ nhận sự kiện lịch.")
         with Redis.from_url(os.environ["REDIS_URL"], socket_timeout=5, socket_connect_timeout=3) as queue:
-            consume(queue, f"notification-{uuid4()}")
+            consume(queue, f"notification-{uuid4()}", bot)
     else:
         check_dependencies()
         print("Notification DB and Redis are ready")

@@ -107,7 +107,10 @@ services:
   notification-worker:
     build: ./services/notification
     command: [sh, -c, 'python -m migrate && exec python -m worker --consume']
-    environment: *notification-worker-env
+    environment:
+      <<: *notification-worker-env
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
     depends_on:
       notification-db:
         condition: service_healthy
