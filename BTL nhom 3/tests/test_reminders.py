@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
@@ -49,3 +51,48 @@ def test_reminder_time_filters_require_rfc3339_with_timezone(world, field, inval
     assert response.status_code == 400
     assert response.json()["code"] == "INVALID_QUERY"
     assert response.json()["requestId"]
+
+
+def test_invalid_patch_time_preserves_schedule_and_version(world):
+    initial = seed(world)
+    path = f"/api/v1/groups/{world.group}/reminders"
+    owner = world.auth(world.owner)
+    before = world.client.get(path, headers=owner).json()["items"]
+    response = world.client.patch(
+        f"{path}/{initial['id']}",
+        headers={**owner, "If-Match": '"v1"'},
+        json={"startsAt": "2026-12-11T10:00:00+0700"},
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+    assert response.json()["requestId"]
+    assert world.client.get(path, headers=owner).json()["items"] == before
+
+
+def test_owner_concurrent_patch(world):
+    initial = seed(world)
+    path = f"/api/v1/groups/{world.group}/reminders"
+    url = f"{path}/{initial['id']}"
+    change = {"startsAt": "2026-12-11T10:00:00+07:00"}
+    owner = world.auth(world.owner)
+    v1 = {**owner, "If-Match": '"v1"'}
+    assert world.client.patch(url, json=change).status_code == 401
+    assert world.client.patch(url, json=change, headers=world.auth(world.member)).status_code == 403
+    assert world.client.patch(url.replace(world.group, world.group_b), json=change,
+                              headers=world.auth(world.outsider)).status_code == 404
+    assert world.client.patch(url, json=change, headers=owner).status_code == 428
+    for bad in [{}, {"startsAt": 0}, {"startsAt": "no"}, {**change, "status": "cancelled"}, {"status": "active"}]:
+        assert world.client.patch(url, json=bad, headers=v1).status_code == 422
+    race = Barrier(2)
+    def patch(_):
+        race.wait(timeout=5)
+        return world.client.patch(url, json=change, headers=v1)
+    with ThreadPoolExecutor(2) as pool:
+        ok, stale = sorted(pool.map(patch, range(2)), key=lambda r: r.status_code)
+    assert ok.status_code == 200 and ok.headers["etag"] == '"v2"' and ok.json()["version"] == 2
+    assert ok.json()["leadMinutes"] == initial["lead_minutes"]
+    assert stale.status_code == 412 and stale.json()["code"] == "VERSION_MISMATCH"
+    cancelled = world.client.patch(url, json={"status": "cancelled"}, headers={**owner, "If-Match": ok.headers["etag"]})
+    assert cancelled.status_code == 200 and cancelled.headers["etag"] == '"v3"'
+    stored = world.client.get(path, headers=world.auth(world.member)).json()["items"][0]
+    assert stored == cancelled.json() and stored["status"] == "cancelled" and stored["version"] == 3

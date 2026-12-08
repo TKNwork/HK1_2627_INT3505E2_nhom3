@@ -76,7 +76,7 @@ Nếu người gọi thiếu quyền chủ phòng, Core trả `403`. Nếu phòn
 |---|---|
 | `userId`, `groupId`, `runId`, `reminderId` | Path, bắt buộc ở các URL có tham số tương ứng. |
 | `replyToId` | Body của API gửi tin. Nếu có thì phải tham chiếu một tin trong cùng phòng. |
-| `triggerMessageId`, `focusMessageId` | Body của API gọi AI. Trường đầu chỉ tin chứa lệnh `@AI`. Trường thứ hai là tùy chọn (khi có phải là UUID hợp lệ, không truyền `null`) để chỉ ngữ cảnh cần tập trung; cả hai phải thuộc phòng `{groupId}`. |
+| `triggerMessageId`, `focusMessageId` | Body của API gọi AI. Trường đầu chỉ tin chứa lệnh `@AI`. Trường thứ hai là tùy chọn (khi có phải là UUID hợp lệ, không truyền `null`) để chỉ ngữ cảnh cần tập trung; cả hai phải là tin do người dùng gửi trong phòng `{groupId}`. |
 | `Idempotency-Key` | Header đơn bắt buộc khi gọi AI, chuỗi dài 1–128 ký tự. Phạm vi khóa là `(requested_by, group_id, idempotency_key)`. Payload được chuẩn hóa về UUID chữ thường có gạch nối và `focusMessageId: null` khi vắng trường rồi so sánh JSONB theo ngữ nghĩa. Gửi lại cùng khóa và cùng payload trả `202` với `{id, status}` hiện tại của run cũ mà không xếp xử lý lại; dùng lại khóa với payload khác trả `409`. |
 | `Location` | Header phản hồi `202`, đường dẫn công khai tương đối qua Gateway `/api/v1/groups/{groupId}/analysis-runs/{runId}` để xem kết quả phân tích. |
 | `If-Match`, `ETag` | Khi sửa hoặc hủy lịch, gửi phiên bản hiện tại dưới dạng `If-Match: "v2"`, với số phiên bản lấy từ `Reminder.version`. Core trả `ETag` mới nếu cập nhật thành công. |
