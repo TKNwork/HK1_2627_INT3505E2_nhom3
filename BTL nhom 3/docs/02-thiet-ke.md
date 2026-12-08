@@ -34,6 +34,9 @@ Core Service quản lý tài khoản, phiên, phòng, thành viên, tin nhắn, 
 
 ![ERD của Core DB](assets/core-erd.png)
 
+Migration `002_analysis_reminders.sql` triển khai phần lần phân tích và lịch nhắc của Core DB.
+Xem [ERD thực tế, ràng buộc và ranh giới giao dịch của issue #46](07-luu-tru-core-tuan-14.md).
+
 ### Notification DB
 
 Notification Service quản lý lượt gửi và trạng thái gửi. Các ID người nhận và lịch được truyền qua hàng đợi và dùng làm tham chiếu giữa các dịch vụ.
