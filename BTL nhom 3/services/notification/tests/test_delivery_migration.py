@@ -46,7 +46,7 @@ class DeliveryMigrationTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT * FROM telegram_links").fetchone(), before)
             versions = db.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
             self.assertEqual([row["version"] for row in versions],
-                             ["001_telegram_links", "002_reminder_deliveries"])
+                             ["001_telegram_links", "002_reminder_deliveries", "003_telegram_delivery_attempts"])
 
     def test_event_identity_delivery_uniqueness_and_persistence(self):
         migrate()

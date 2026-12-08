@@ -31,7 +31,9 @@ Mỗi dòng `reminder_deliveries` ứng với một `(reminder_id, version, user
 | `sent` | Đã gửi thành công và có thời điểm thực tế ở `sent_at`. |
 | `skipped` | Bỏ qua người nhận, ví dụ chưa liên kết Telegram. |
 | `cancelled` | Lượt chưa gửi đã bị vô hiệu hóa do lịch đổi hoặc hủy. |
-| `failed` | Lần gửi thất bại. |
+| `failed` | Telegram từ chối lâu dài hoặc đã hết số lần thử. |
+| `sending` | Worker đã ghi nhận một lần thử và đang gửi. |
+| `unknown` | Không xác định được Telegram đã nhận yêu cầu hay chưa. |
 
 Ghi số lần thử ở `attempt_count` và nguyên nhân bỏ qua hoặc lỗi ở `result_detail`. Chỉ ghi mã hoặc mô tả đã lọc thông tin nhạy cảm.
 
@@ -64,7 +66,7 @@ Payload sai được ghi log theo Redis stream ID, tên trường và loại l�
 
 Worker lấy khóa giao dịch theo `reminderId` trước khi đọc phiên bản đã áp dụng. Sự kiện phát lại được nhận diện theo `eventId`. Bản thấp hơn được bỏ qua. Cùng phiên bản hiện tại với ID khác được ghi log `version_conflict` kèm reminder ID và phiên bản.
 
-Khi áp dụng bản mới, worker chuyển các lượt `pending` hoặc `failed` của phiên bản cũ sang `cancelled`, kể cả người vắng trong danh sách nhận mới. Lượt `sent` và `skipped` giữ kết quả lịch sử. Bản đổi tạo lượt theo danh sách người nhận và giờ mới. Bản hủy lưu phiên bản hủy trong bảng sự kiện.
+Khi áp dụng bản mới, worker chuyển các lượt `pending` của phiên bản cũ sang `cancelled`, kể cả người vắng trong danh sách nhận mới. Lượt đã có kết quả giữ trạng thái lịch sử. Bản đổi tạo lượt theo danh sách người nhận và giờ mới. Bản hủy lưu phiên bản hủy trong bảng sự kiện.
 
 | Kịch bản kiểm thử | Kết quả |
 |---|---|
@@ -104,3 +106,19 @@ docker compose exec -T notification-db psql -U smartschedule -d smartschedule_no
 Với lịch mẫu họp lúc 10:00, nhắc trước 15 phút, payload có `09:45:00+07:00` và PostgreSQL trả `02:45:00+00` khi hiển thị ở UTC. Để kiểm tra trước hạn, dùng bản sao fixture với ID mới và `sendAt` trong tương lai. Truy vấn phải trả `pending` và `due = false`. Có thể chạy `docker compose restart notification-worker` rồi kiểm tra lại.
 
 Đã thử bằng Redis 7 và PostgreSQL 17 trong Docker với JSON mẫu. Hai payload lỗi (thiếu trường và `sendAt` là số) có log riêng. Worker vẫn ghi hai lượt cho mỗi lịch hợp lệ. Worker nhận lại một entry do consumer thử nghiệm đã đọc nhưng chưa xác nhận. Sau restart và phát lại, số lượt vẫn giữ nguyên. Ca sự kiện do Core phát qua Redis chờ #51.
+
+
+## Gửi Telegram và đối soát (N05 · #70)
+
+Worker dùng `TELEGRAM_BOT_TOKEN` và `TELEGRAM_BOT_USERNAME` trong `.env` local. Nếu chưa cấu hình token, worker vẫn nhận và lưu sự kiện Redis. Tái sử dụng bot và tài khoản demo đã liên kết từ tuần 13. Cấu hình bot theo [hướng dẫn dự án](../../docs/05-trien-khai-song-song.md#liên-kết-tài-khoản-với-telegram-w13-16).
+
+- `scheduled_at` là giờ gửi dự kiến. Tin hiển thị **giờ nhắc** theo UTC+07:00 cùng mã phòng và mã lịch. Hợp đồng sự kiện hiện chưa có giờ họp hoặc tiêu đề.
+- `sent_at` là thời điểm worker ghi nhận Telegram đã chấp nhận tin. `attempt_count` đếm số lần gửi đã bắt đầu. Người chưa liên kết được ghi `skipped/not_linked` và không phát sinh lần gọi.
+- Khi Telegram trả `429`, thử tối đa ba lần tổng cộng. `next_attempt_at` lấy khoảng chờ lớn hơn giữa backoff (5 giây rồi 10 giây) và `retry_after`. Mỗi lần thử kiểm tra lại phiên bản đã áp dụng trước khi gọi Telegram. Các lỗi 4xx lâu dài như `403` kết thúc ở `failed`.
+- Worker ghi `sending` trước khi gọi Telegram và giữ khóa cùng lịch cho đến khi lưu kết quả. Nếu timeout, phản hồi không đủ để xác nhận, hoặc worker chết sau khi ghi `sending`, kết quả thành `unknown` và cần đối chiếu chat demo trước khi xử lý tiếp. Worker chỉ tự retry khi biết Telegram đã từ chối yêu cầu. Phát lại lượt đã lưu `sent` không gọi bot lần nữa.
+
+### Nghiệm thu
+
+1. Từ `services/notification`, đặt `RUN_NOTIFICATION_DB_TESTS=1` và chạy `python -m unittest discover -s tests -p test_telegram_delivery.py -v` với Notification DB thử nghiệm. Trên PowerShell, đặt biến bằng `$env:RUN_NOTIFICATION_DB_TESTS = '1'` trước khi chạy lệnh Python.
+2. Trên checkout tích hợp có Core outbox (#51), chạy stack bằng Docker Compose với bot tuần 13 đã cấu hình. Tạo phòng demo gồm một người đã liên kết và một người chưa liên kết, rồi tạo lịch từ Core với giờ gửi nhắc sắp đến hạn.
+3. Đối chiếu tin nhắc nhận được với `scheduled_at`, `sent_at`, `attempt_count`, `status` và `result_detail` của từng người trong `reminder_deliveries`. Người đã liên kết có `sent`, người chưa liên kết có `skipped`. Khi bàn giao, thay mã người dùng bằng tên demo và che chat ID, khóa nội bộ và token.

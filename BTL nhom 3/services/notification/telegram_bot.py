@@ -14,9 +14,10 @@ logger = logging.getLogger(__name__)
 
 
 class TelegramError(Exception):
-    def __init__(self, status=None):
+    def __init__(self, status=None, *, retry_after=None):
         super().__init__("Telegram Bot API request failed")
         self.status = status
+        self.retry_after = retry_after
 
 
 class TelegramBot:
@@ -32,12 +33,26 @@ class TelegramBot:
             with urlopen(request, timeout=timeout) as response:
                 data = json.load(response)
         except HTTPError as error:
-            raise TelegramError(error.code) from None
+            retry_after = None
+            with error:
+                if error.code == 429:
+                    try:
+                        retry_after = get_retry_after(json.loads(error.read(16_384)))
+                    except (OSError, ValueError):
+                        pass
+            raise TelegramError(error.code, retry_after=retry_after) from None
         except (OSError, ValueError):
             raise TelegramError() from None
         if not isinstance(data, dict) or data.get("ok") is not True or "result" not in data:
-            raise TelegramError(data.get("error_code") if isinstance(data, dict) else None)
+            error = data if isinstance(data, dict) else {}
+            raise TelegramError(error.get("error_code"), retry_after=get_retry_after(error))
         return data["result"]
+
+
+def get_retry_after(data):
+    parameters = data.get("parameters") if isinstance(data, dict) else None
+    seconds = parameters.get("retry_after") if isinstance(parameters, dict) else None
+    return seconds if type(seconds) is int and 0 < seconds <= 2_147_483_647 else None
 
 
 replies = {
