@@ -1,0 +1,282 @@
+ Image smartschedule-n06-ebceef72-ai Building
+ Image smartschedule-n06-ebceef72-notification-worker Building
+ Image smartschedule-n06-ebceef72-core Building
+ Image smartschedule-n06-ebceef72-core-outbox Building
+#1 [internal] load local bake definitions
+#1 reading from stdin 2.49kB done
+#1 DONE 0.0s
+
+#2 [core-outbox internal] load build definition from Dockerfile
+#2 transferring dockerfile: 250B 0.0s done
+#2 DONE 0.0s
+
+#3 [notification-worker internal] load build definition from Dockerfile
+#3 transferring dockerfile: 451B done
+#3 DONE 0.0s
+
+#4 [ai internal] load build definition from Dockerfile
+#4 transferring dockerfile: 312B done
+#4 DONE 0.1s
+
+#5 [ai internal] load metadata for docker.io/library/python:3.12-slim
+#5 DONE 0.9s
+
+#6 [core internal] load .dockerignore
+#6 transferring context: 2B 0.0s done
+#6 DONE 0.0s
+
+#7 [notification-worker internal] load .dockerignore
+#7 transferring context: 2B 0.0s done
+#7 DONE 0.1s
+
+#8 [ai internal] load .dockerignore
+#8 transferring context: 2B 0.0s done
+#8 DONE 0.1s
+
+#9 [core internal] load build context
+#9 transferring context: 924B 0.0s done
+#9 DONE 0.1s
+
+#10 [core 1/6] FROM docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#10 resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 0.1s done
+#10 DONE 0.1s
+
+#11 [notification-worker internal] load build context
+#11 transferring context: 503B done
+#11 DONE 0.0s
+
+#12 [ai internal] load build context
+#12 transferring context: 126B done
+#12 DONE 0.0s
+
+#13 [notification-worker 5/7] COPY main.py worker.py database.py migrate.py links.py telegram_bot.py ./
+#13 CACHED
+
+#14 [notification-worker 6/7] COPY send_test_message.py telegram_delivery.py ./
+#14 CACHED
+
+#15 [notification-worker 3/7] COPY requirements.txt ./
+#15 CACHED
+
+#16 [notification-worker 4/7] RUN pip install --no-cache-dir -r requirements.txt
+#16 CACHED
+
+#17 [core 5/6] COPY app ./app
+#17 CACHED
+
+#18 [core 3/6] COPY requirements.txt ./
+#18 CACHED
+
+#19 [core 4/6] RUN pip install --no-cache-dir -r requirements.txt
+#19 CACHED
+
+#20 [ai 3/5] COPY requirements.txt ./
+#20 CACHED
+
+#21 [ai 4/5] RUN pip install --no-cache-dir -r requirements.txt
+#21 CACHED
+
+#22 [ai 2/6] WORKDIR /app
+#22 CACHED
+
+#23 [ai 5/5] COPY main.py schemas.py analyzer.py ./
+#23 CACHED
+
+#24 [notification-worker 7/7] COPY migrations ./migrations
+#24 CACHED
+
+#25 [core 6/6] COPY migrations ./migrations
+#25 CACHED
+
+#26 [notification-worker] exporting to image
+#26 exporting layers done
+#26 exporting manifest sha256:50ee0b9f182922bcd949bdea1ec2917436d603f2c315d0917a55492c9eda4ab4 0.0s done
+#26 exporting config sha256:5ebda113667110fd8eebad598c9c66aee6460396fdb5d2a3322ce0163d354c27 0.0s done
+#26 exporting attestation manifest sha256:bdd912a1e7aef65368f1385c6c1fea502e8cf439d3fdd14fa5c390c4f51f4552 0.1s done
+#26 exporting manifest list sha256:6816d1de5f40fc8e09571ad3b150064a7782993b9d0bc38e4af8e66177d4a886
+#26 ...
+
+#27 [ai] exporting to image
+#27 exporting layers done
+#27 exporting manifest sha256:e288bff968a80a3c41ae0819b802b6bf8474e943bf438e817e1e0573fc627e39 0.0s done
+#27 exporting config sha256:9940a246b65f8b25c650d58762f8919032cde1dbd49668a62ae4275926e9296c 0.0s done
+#27 exporting attestation manifest sha256:9709f331c0cc9253dbede6506b3d8bc79eb32b48d8856c8fba7b13215cf3a3c4 0.1s done
+#27 exporting manifest list sha256:bea22af5b8bdedf0ee0b5857fee60e2528e156c06cd08fd2347fcee38ebdc2e9 0.0s done
+#27 naming to docker.io/library/smartschedule-n06-ebceef72-ai:latest done
+#27 unpacking to docker.io/library/smartschedule-n06-ebceef72-ai:latest 0.0s done
+#27 DONE 0.3s
+
+#26 [notification-worker] exporting to image
+#26 exporting manifest list sha256:6816d1de5f40fc8e09571ad3b150064a7782993b9d0bc38e4af8e66177d4a886 0.0s done
+#26 naming to docker.io/library/smartschedule-n06-ebceef72-notification-worker:latest 0.0s done
+#26 unpacking to docker.io/library/smartschedule-n06-ebceef72-notification-worker:latest 0.0s done
+#26 DONE 0.3s
+
+#28 [core] exporting to image
+#28 exporting layers done
+#28 exporting manifest sha256:569de256b507d68f30855f6b8ef4be15dec218d8916dad263c4008abd37e3961 0.0s done
+#28 exporting config sha256:d2ce56878b2c4db94b8ca17c61801dd15775278caee5d24c183076ec22c6eb97 0.0s done
+#28 exporting attestation manifest sha256:23c722cf6e4398cb8f792defcbebc588224d5c101f40734694c2b1c79a504398 0.1s done
+#28 exporting manifest list sha256:ea9af85e7e25e712a5466f811a03cb1869c88de782354eeb0aed6d5e7b7a2983 0.0s done
+#28 naming to docker.io/library/smartschedule-n06-ebceef72-core:latest 0.0s done
+#28 unpacking to docker.io/library/smartschedule-n06-ebceef72-core:latest 0.0s done
+#28 DONE 0.3s
+
+#29 [core-outbox] exporting to image
+#29 exporting layers done
+#29 exporting manifest sha256:b9602ac6d8376520c36b7cca92d7afccd819558ce9d095e30f90dad23e69e3fb 0.0s done
+#29 exporting config sha256:1e67b1afb4d729769cc6b40c3edf595cb2780cfde08addc07c66047303acce6c 0.0s done
+#29 exporting attestation manifest sha256:e219d2416d6aff699abcdb731680aef07c2425c6b249038ecdcab7cfe10ff574 0.1s done
+#29 exporting manifest list sha256:36c5c5aebd3c990d9c5fd1c772d8973c0deddaf133574e4b2dfba844fd95d6db 0.0s done
+#29 naming to docker.io/library/smartschedule-n06-ebceef72-core-outbox:latest 0.0s done
+#29 unpacking to docker.io/library/smartschedule-n06-ebceef72-core-outbox:latest 0.0s done
+#29 DONE 0.3s
+
+#30 [ai] resolving provenance for metadata file
+#30 DONE 0.1s
+
+#31 [core-outbox] resolving provenance for metadata file
+#31 DONE 0.1s
+
+#32 [notification-worker] resolving provenance for metadata file
+#32 DONE 0.1s
+
+#33 [core] resolving provenance for metadata file
+#33 DONE 0.0s
+ Image smartschedule-n06-ebceef72-core Built
+ Image smartschedule-n06-ebceef72-notification-worker Built
+ Image smartschedule-n06-ebceef72-ai Built
+ Image smartschedule-n06-ebceef72-core-outbox Built
+ Network smartschedule-n06-ebceef72_default Creating
+ Network smartschedule-n06-ebceef72_default Created
+ Volume smartschedule-n06-ebceef72_notification-data Creating
+ Volume smartschedule-n06-ebceef72_notification-data Created
+ Volume smartschedule-n06-ebceef72_core-data Creating
+ Volume smartschedule-n06-ebceef72_core-data Created
+ Volume smartschedule-n06-ebceef72_redis-data Creating
+ Volume smartschedule-n06-ebceef72_redis-data Created
+ Container smartschedule-n06-ebceef72-notification-db-1 Creating
+ Container smartschedule-n06-ebceef72-ai-1 Creating
+ Container smartschedule-n06-ebceef72-core-db-1 Creating
+ Container smartschedule-n06-ebceef72-redis-1 Creating
+ Container smartschedule-n06-ebceef72-ai-1 Created
+ Container smartschedule-n06-ebceef72-redis-1 Created
+ Container smartschedule-n06-ebceef72-notification-db-1 Created
+ Container smartschedule-n06-ebceef72-notification-worker-1 Creating
+ Container smartschedule-n06-ebceef72-core-db-1 Created
+ Container smartschedule-n06-ebceef72-core-1 Creating
+ Container smartschedule-n06-ebceef72-core-1 Created
+ Container smartschedule-n06-ebceef72-gateway-1 Creating
+ Container smartschedule-n06-ebceef72-core-outbox-1 Creating
+ Container smartschedule-n06-ebceef72-notification-worker-1 Created
+ Container smartschedule-n06-ebceef72-core-outbox-1 Created
+ Container smartschedule-n06-ebceef72-gateway-1 Created
+ Container smartschedule-n06-ebceef72-notification-db-1 Starting
+ Container smartschedule-n06-ebceef72-ai-1 Starting
+ Container smartschedule-n06-ebceef72-redis-1 Starting
+ Container smartschedule-n06-ebceef72-core-db-1 Starting
+ Container smartschedule-n06-ebceef72-redis-1 Started
+ Container smartschedule-n06-ebceef72-ai-1 Started
+ Container smartschedule-n06-ebceef72-notification-db-1 Started
+ Container smartschedule-n06-ebceef72-redis-1 Waiting
+ Container smartschedule-n06-ebceef72-notification-db-1 Waiting
+ Container smartschedule-n06-ebceef72-core-db-1 Started
+ Container smartschedule-n06-ebceef72-core-db-1 Waiting
+ Container smartschedule-n06-ebceef72-redis-1 Healthy
+ Container smartschedule-n06-ebceef72-notification-db-1 Healthy
+ Container smartschedule-n06-ebceef72-notification-worker-1 Starting
+ Container smartschedule-n06-ebceef72-core-db-1 Healthy
+ Container smartschedule-n06-ebceef72-core-1 Starting
+ Container smartschedule-n06-ebceef72-notification-worker-1 Started
+ Container smartschedule-n06-ebceef72-core-1 Started
+ Container smartschedule-n06-ebceef72-core-1 Waiting
+ Container smartschedule-n06-ebceef72-redis-1 Waiting
+ Container smartschedule-n06-ebceef72-core-1 Waiting
+ Container smartschedule-n06-ebceef72-redis-1 Healthy
+ Container smartschedule-n06-ebceef72-core-1 Healthy
+ Container smartschedule-n06-ebceef72-gateway-1 Starting
+ Container smartschedule-n06-ebceef72-core-1 Healthy
+ Container smartschedule-n06-ebceef72-core-outbox-1 Starting
+ Container smartschedule-n06-ebceef72-core-outbox-1 Started
+ Container smartschedule-n06-ebceef72-gateway-1 Started
+ Container smartschedule-n06-ebceef72-notification-db-1 Waiting
+ Container smartschedule-n06-ebceef72-gateway-1 Waiting
+ Container smartschedule-n06-ebceef72-ai-1 Waiting
+ Container smartschedule-n06-ebceef72-core-1 Waiting
+ Container smartschedule-n06-ebceef72-core-db-1 Waiting
+ Container smartschedule-n06-ebceef72-core-outbox-1 Waiting
+ Container smartschedule-n06-ebceef72-notification-worker-1 Waiting
+ Container smartschedule-n06-ebceef72-redis-1 Waiting
+ Container smartschedule-n06-ebceef72-ai-1 Healthy
+ Container smartschedule-n06-ebceef72-notification-db-1 Healthy
+ Container smartschedule-n06-ebceef72-core-1 Healthy
+ Container smartschedule-n06-ebceef72-notification-worker-1 Healthy
+ Container smartschedule-n06-ebceef72-redis-1 Healthy
+ Container smartschedule-n06-ebceef72-core-db-1 Healthy
+ Container smartschedule-n06-ebceef72-core-outbox-1 Healthy
+ Container smartschedule-n06-ebceef72-gateway-1 Healthy
+member@smartschedule.example.com: 12a9b40c-17dc-4b9b-a0b5-e229bd10b633
+outsider@smartschedule.example.com: 3f892a14-ab72-43b7-9db7-72c9f63c5032
+owner@smartschedule.example.com: 77632f19-1f96-4293-b9b7-ada1ebca41c5
+PASS #14, #16, #17: registration, concurrent refresh 200/401, rotation and logout
+PASS #15: current account 200 and missing or invalid token 401
+PASS #18, #19, #20: invite join, group pagination and isolation, owner-only invite code
+PASS #21: membership pagination, display names, access control and invalid query
+PASS chat regression: add-member contention, send, reply, history pagination and outsider 403
+Core E2E passed: login, persistence, concurrent membership, errors, pagination and live Swagger.
+[1/7] Kiểm tra Gateway /health tại http://127.0.0.1:49684...
+[2/7] Khởi tạo 3 phiên độc lập (owner, member, outsider) qua /api/v1/sessions...
+[3/7] Tạo phòng mới (nhánh scheduled) và cho member tham gia bằng inviteCode...
+[4/7] Gửi hội thoại chốt 10h, gọi @AI (kèm kiểm tra Idempotency-Key), poll Location và đối chiếu lịch v1...
+[5/7] Owner đổi giờ (If-Match: "v1" → "v2"), kiểm tra 412/428/403, rồi hủy lịch và đọc lại từ member...
+[6/7] Chạy nhánh hỏi lại (needs_clarification) trên phòng mới thứ hai...
+[7/7] Kiểm tra outsider bị chặn 403 FORBIDDEN trên tất cả tuyến phòng...
+PASS N06 lượt 1/2 · 548c7529 · f08a11f5-b47b-480c-850c-6f32e77bb45a
+[1/7] Kiểm tra Gateway /health tại http://127.0.0.1:49684...
+[2/7] Khởi tạo 3 phiên độc lập (owner, member, outsider) qua /api/v1/sessions...
+[3/7] Tạo phòng mới (nhánh scheduled) và cho member tham gia bằng inviteCode...
+[4/7] Gửi hội thoại chốt 10h, gọi @AI (kèm kiểm tra Idempotency-Key), poll Location và đối chiếu lịch v1...
+[5/7] Owner đổi giờ (If-Match: "v1" → "v2"), kiểm tra 412/428/403, rồi hủy lịch và đọc lại từ member...
+[6/7] Chạy nhánh hỏi lại (needs_clarification) trên phòng mới thứ hai...
+[7/7] Kiểm tra outsider bị chặn 403 FORBIDDEN trên tất cả tuyến phòng...
+PASS N06 lượt 2/2 · b0579f3a · 6c49e39d-6bd1-41ed-aa3c-dc9a728db847
+ Container smartschedule-n06-ebceef72-notification-worker-1 Stopping
+ Container smartschedule-n06-ebceef72-gateway-1 Stopping
+ Container smartschedule-n06-ebceef72-ai-1 Stopping
+ Container smartschedule-n06-ebceef72-core-outbox-1 Stopping
+ Container smartschedule-n06-ebceef72-gateway-1 Stopped
+ Container smartschedule-n06-ebceef72-gateway-1 Removing
+ Container smartschedule-n06-ebceef72-ai-1 Stopped
+ Container smartschedule-n06-ebceef72-ai-1 Removing
+ Container smartschedule-n06-ebceef72-gateway-1 Removed
+ Container smartschedule-n06-ebceef72-ai-1 Removed
+ Container smartschedule-n06-ebceef72-core-outbox-1 Stopped
+ Container smartschedule-n06-ebceef72-core-outbox-1 Removing
+ Container smartschedule-n06-ebceef72-core-outbox-1 Removed
+ Container smartschedule-n06-ebceef72-core-1 Stopping
+ Container smartschedule-n06-ebceef72-notification-worker-1 Stopped
+ Container smartschedule-n06-ebceef72-notification-worker-1 Removing
+ Container smartschedule-n06-ebceef72-notification-worker-1 Removed
+ Container smartschedule-n06-ebceef72-notification-db-1 Stopping
+ Container smartschedule-n06-ebceef72-redis-1 Stopping
+ Container smartschedule-n06-ebceef72-notification-db-1 Stopped
+ Container smartschedule-n06-ebceef72-notification-db-1 Removing
+ Container smartschedule-n06-ebceef72-redis-1 Stopped
+ Container smartschedule-n06-ebceef72-redis-1 Removing
+ Container smartschedule-n06-ebceef72-notification-db-1 Removed
+ Container smartschedule-n06-ebceef72-redis-1 Removed
+ Container smartschedule-n06-ebceef72-core-1 Stopped
+ Container smartschedule-n06-ebceef72-core-1 Removing
+ Container smartschedule-n06-ebceef72-core-1 Removed
+ Container smartschedule-n06-ebceef72-core-db-1 Stopping
+ Container smartschedule-n06-ebceef72-core-db-1 Stopped
+ Container smartschedule-n06-ebceef72-core-db-1 Removing
+ Container smartschedule-n06-ebceef72-core-db-1 Removed
+ Volume smartschedule-n06-ebceef72_core-data Removing
+ Volume smartschedule-n06-ebceef72_notification-data Removing
+ Volume smartschedule-n06-ebceef72_redis-data Removing
+ Network smartschedule-n06-ebceef72_default Removing
+ Volume smartschedule-n06-ebceef72_notification-data Removed
+ Volume smartschedule-n06-ebceef72_core-data Removed
+ Volume smartschedule-n06-ebceef72_redis-data Removed
+ Network smartschedule-n06-ebceef72_default Removed
