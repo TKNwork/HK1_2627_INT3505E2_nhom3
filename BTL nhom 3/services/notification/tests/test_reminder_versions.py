@@ -2,6 +2,7 @@
 import os
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
 from threading import Barrier
 from unittest.mock import Mock, patch
@@ -9,7 +10,7 @@ from uuid import uuid4
 
 from database import connect
 from migrate import migrate
-from worker import ReminderEvent, apply_reminder_event, process_entry
+from worker import ReminderEvent, apply_reminder_event, deliver_if_current, list_due_deliveries, process_entry
 
 
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
@@ -93,3 +94,72 @@ class ReminderVersionsTests(unittest.TestCase):
         with connect() as db:
             record = db.execute("SELECT version, event_type FROM applied_reminder_events ORDER BY version DESC LIMIT 1").fetchone()
         self.assertEqual(record, {"version": 3, "event_type": "reminder.cancelled"})
+
+    def test_update_rechecks_an_old_candidate_already_selected_by_sender(self):
+        created = event("created")
+        updated = event("updated")
+        created.sendAt = created.sendAt.replace(year=2020)
+        updated.sendAt = updated.sendAt.replace(year=2020)
+        apply_reminder_event(created)
+        old_candidate, = list_due_deliveries()
+        apply_reminder_event(updated)
+        bot = Mock()
+
+        self.assertFalse(deliver_if_current(old_candidate, bot))
+        bot.assert_not_called()
+        candidate, = list_due_deliveries()
+        self.assertEqual(candidate["version"], 2)
+        self.assertEqual(candidate["scheduled_at"], updated.sendAt)
+        self.assertEqual(updated.sendAt - created.sendAt, timedelta(hours=1))
+        self.assertEqual([row["status"] for row in self.deliveries()], ["cancelled", "pending"])
+
+    def test_cancel_before_due_and_replay_never_call_bot(self):
+        created, cancelled = event("created"), event("cancelled")
+        created.recipientUserIds.append(uuid4())
+        with connect() as db:
+            created.sendAt = db.execute(
+                "SELECT now() + interval '3 seconds' AS due",
+            ).fetchone()["due"]
+        apply_reminder_event(created)
+        self.assertEqual(list_due_deliveries(), [])
+        candidate = {"reminder_id": created.reminderId, "version": created.version,
+                     "user_id": created.recipientUserIds[-1]}
+        bot = Mock()
+        self.assertFalse(deliver_if_current(candidate, bot))
+        self.assertEqual(apply_reminder_event(cancelled), "applied")
+        with connect() as db:
+            db.execute("SELECT pg_sleep(GREATEST(0, EXTRACT(EPOCH FROM (%s - clock_timestamp()))))",
+                       (created.sendAt,))
+
+        self.assertEqual(apply_reminder_event(created), "replay")
+        self.assertEqual(list_due_deliveries(), [])
+        self.assertFalse(deliver_if_current(candidate, bot))
+        bot.assert_not_called()
+        self.assertEqual([row["status"] for row in self.deliveries()], ["cancelled", "cancelled"])
+
+    def test_send_holds_version_lock_and_sent_history_survives_cancel(self):
+        created, cancelled = event("created"), event("cancelled")
+        created.sendAt = created.sendAt.replace(year=2020)
+        apply_reminder_event(created)
+        candidate, = list_due_deliveries()
+        bot = Mock()
+
+        def send(connection, delivery):
+            with connect() as contender:
+                acquired = contender.execute(
+                    "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0)) AS acquired",
+                    (str(created.reminderId),),
+                ).fetchone()["acquired"]
+            self.assertFalse(acquired)
+            bot(delivery["user_id"])
+            connection.execute(
+                """UPDATE reminder_deliveries SET status='sent', sent_at=now(), attempt_count=1
+                   WHERE reminder_id=%s AND version=%s AND user_id=%s""",
+                (delivery["reminder_id"], delivery["version"], delivery["user_id"]),
+            )
+
+        self.assertTrue(deliver_if_current(candidate, send))
+        self.assertEqual(apply_reminder_event(cancelled), "applied")
+        self.assertFalse(deliver_if_current(candidate, send))
+        bot.assert_called_once_with(candidate["user_id"])
+        self.assertEqual([row["status"] for row in self.deliveries()], ["sent"])
