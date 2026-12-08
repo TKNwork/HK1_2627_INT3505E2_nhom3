@@ -47,6 +47,13 @@ class FakeDatabase:
         self.groups = {}
         self.memberships = {}
         self.messages = {}
+        self.analysis_runs = {}
+
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
 
     def execute(self, query, params=()):
         sql = " ".join(query.split())
@@ -256,6 +263,67 @@ class FakeDatabase:
                 rows.sort(key=lambda r: (r["joined_at"].timestamp(), str(r["id"])))
                 return FakeResult(rows[:limit])
 
+            if sql == "SELECT id FROM messages WHERE group_id = %s AND id = %s":
+                group_id, msg_id = params
+                msg = self.messages.get(msg_id)
+                return FakeResult([{"id": msg_id}] if msg and msg["group_id"] == group_id else [])
+
+            if sql.startswith("UPDATE groups SET last_message_seq = last_message_seq + 1"):
+                group_id = params[0]
+                self.groups[group_id]["last_message_seq"] += 1
+                return FakeResult([{"last_message_seq": self.groups[group_id]["last_message_seq"]}])
+
+            if sql.startswith("INSERT INTO messages (group_id, sender_id, text, reply_to_id, seq)"):
+                group_id, sender_id, text, reply_to_id, seq = params
+                mid = uuid4()
+                row = {
+                    "id": mid,
+                    "group_id": group_id,
+                    "sender_type": "user",
+                    "sender_id": sender_id,
+                    "text": text,
+                    "reply_to_id": reply_to_id,
+                    "seq": seq,
+                    "sent_at": datetime.now(UTC),
+                }
+                self.messages[mid] = row
+                return FakeResult([row])
+
+            if sql == "SELECT id FROM messages WHERE group_id = %s AND id = ANY(%s)":
+                group_id, wanted = params
+                rows = [{"id": mid} for mid in wanted if (m := self.messages.get(mid)) and m["group_id"] == group_id]
+                return FakeResult(rows)
+
+            if sql.startswith("INSERT INTO analysis_runs"):
+                user_id, group_id, trigger_id, focus_id, idem_key, payload_jsonb = params
+                scope = (user_id, group_id, idem_key)
+                if scope in self.analysis_runs:
+                    return FakeResult([])
+                rid = uuid4()
+                row = {
+                    "id": rid,
+                    "requested_by": user_id,
+                    "group_id": group_id,
+                    "trigger_message_id": trigger_id,
+                    "focus_message_id": focus_id,
+                    "idempotency_key": idem_key,
+                    "request_payload": dict(payload_jsonb.obj),
+                    "status": "queued",
+                }
+                self.analysis_runs[scope] = row
+                return FakeResult([{"id": rid, "status": "queued"}])
+
+            if sql.startswith("SELECT id, status, request_payload = %s AS same_payload FROM analysis_runs"):
+                payload_jsonb, user_id, group_id, idem_key = params
+                row = self.analysis_runs.get((user_id, group_id, idem_key))
+                if row is None:
+                    return FakeResult([])
+                return FakeResult([{
+                    "id": row["id"],
+                    "status": row["status"],
+                    "same_payload": row["request_payload"] == dict(payload_jsonb.obj),
+                }])
+
             raise AssertionError(f"Unhandled SQL in FakeDatabase: {sql}")
 
 
@@ -345,14 +413,14 @@ def test_register_user_validation_errors(client):
 
 
 def test_openapi_exposes_implemented_endpoints(client):
-    from app import auth, rooms
+    from app import analysis_runs, auth, rooms
     import yaml
     from app.main import spec_path
 
     spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
     implemented = {
         (route.path.removeprefix("/api/v1"), method.lower())
-        for router in (auth.router, rooms.router)
+        for router in (auth.router, rooms.router, analysis_runs.router)
         for route in router.routes
         if route.path.startswith("/api/v1/")
         for method in route.methods
@@ -365,6 +433,7 @@ def test_openapi_exposes_implemented_endpoints(client):
     assert ("/me/groups", "get") in implemented
     assert ("/groups/{groupId}", "get") in implemented
     assert ("/groups/{groupId}/memberships", "get") in implemented
+    assert ("/groups/{groupId}/analysis-runs", "post") in implemented
     assert spec["paths"]["/users"]["post"]["operationId"] == "registerUser"
     assert spec["paths"]["/me"]["get"]["operationId"] == "getMe"
     assert spec["paths"]["/sessions/refresh"]["post"]["operationId"] == "refreshSession"
@@ -373,6 +442,7 @@ def test_openapi_exposes_implemented_endpoints(client):
     assert spec["paths"]["/me/groups"]["get"]["operationId"] == "listMyGroups"
     assert spec["paths"]["/groups/{groupId}"]["get"]["operationId"] == "getGroup"
     assert spec["paths"]["/groups/{groupId}/memberships"]["get"]["operationId"] == "listGroupMembers"
+    assert spec["paths"]["/groups/{groupId}/analysis-runs"]["post"]["operationId"] == "createAnalysisRun"
     if all(hasattr(route, "path") for route in app.routes):
         live_spec = client.get("/openapi.json").json()
         assert "/users" in live_spec["paths"]
@@ -383,6 +453,7 @@ def test_openapi_exposes_implemented_endpoints(client):
         assert "/me/groups" in live_spec["paths"]
         assert "/groups/{groupId}" in live_spec["paths"]
         assert "get" in live_spec["paths"]["/groups/{groupId}/memberships"]
+        assert "post" in live_spec["paths"]["/groups/{groupId}/analysis-runs"]
 
 
 def _register_and_login(client, email="user@example.com", display_name="User", password="pw"):
@@ -780,3 +851,103 @@ def test_list_group_members_pagination_permissions_and_deleted_user(client, fake
     # Invalid query params return 400
     assert client.get(f"/api/v1/groups/{gid}/memberships?limit=0", headers={"Authorization": f"Bearer {m1_token}"}).status_code == 400
     assert client.get(f"/api/v1/groups/{gid}/memberships?cursor=bad", headers={"Authorization": f"Bearer {m1_token}"}).status_code == 400
+
+
+def test_create_analysis_run_contract_idempotency_and_errors(client, fake_db):
+    owner_token, _ = _register_and_login(client, "aiowner@example.com", "AI Owner")
+    member_token, member = _register_and_login(client, "aimember@example.com", "AI Member")
+    outsider_token, _ = _register_and_login(client, "aioutsider@example.com", "AI Outsider")
+
+    group = client.post(
+        "/api/v1/groups",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={"name": "AI Room"},
+    ).json()
+    gid = group["id"]
+    client.post(f"/api/v1/groups/{gid}/memberships", headers={"Authorization": f"Bearer {owner_token}"}, json={"userId": member["id"]})
+
+    msg1 = client.post(
+        f"/api/v1/groups/{gid}/messages",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={"text": "Họp nhóm lúc 10h ngày 10/12"},
+    ).json()
+    msg2 = client.post(
+        f"/api/v1/groups/{gid}/messages",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={"text": "@AI tạo lịch nhắc nhé"},
+    ).json()
+
+    other_group = client.post(
+        "/api/v1/groups",
+        headers={"Authorization": f"Bearer {outsider_token}"},
+        json={"name": "Other Room"},
+    ).json()
+    other_msg = client.post(
+        f"/api/v1/groups/{other_group['id']}/messages",
+        headers={"Authorization": f"Bearer {outsider_token}"},
+        json={"text": "Tin phòng khác"},
+    ).json()
+
+    url = f"/api/v1/groups/{gid}/analysis-runs"
+    accepted = client.post(
+        url,
+        headers={"Authorization": f"Bearer {owner_token}", "Idempotency-Key": "idem-01"},
+        json={"triggerMessageId": msg2["id"].upper()},
+    )
+    assert accepted.status_code == 202
+    body = accepted.json()
+    assert set(body) == {"id", "status"} and body["status"] == "queued"
+    UUID(body["id"])
+    assert accepted.headers["location"] == f"/api/v1/groups/{gid}/analysis-runs/{body['id']}"
+
+    # Replay with equivalent normalized UUID returns same run without inserting another
+    replay = client.post(
+        url,
+        headers={"Authorization": f"Bearer {owner_token}", "Idempotency-Key": "idem-01"},
+        json={"triggerMessageId": msg2["id"].replace("-", "")},
+    )
+    assert replay.status_code == 202 and replay.json() == body
+    assert len(fake_db.analysis_runs) == 1
+
+    # Different account with same key creates independent run
+    member_accepted = client.post(
+        url,
+        headers={"Authorization": f"Bearer {member_token}", "Idempotency-Key": "idem-01"},
+        json={"triggerMessageId": msg2["id"]},
+    )
+    assert member_accepted.status_code == 202 and member_accepted.json()["id"] != body["id"]
+
+    # Same key with different payload -> 409 CONFLICT
+    conflict = client.post(
+        url,
+        headers={"Authorization": f"Bearer {owner_token}", "Idempotency-Key": "idem-01"},
+        json={"triggerMessageId": msg2["id"], "focusMessageId": msg1["id"]},
+    )
+    assert conflict.status_code == 409
+    err = conflict.json()
+    assert set(err) == {"code", "message", "requestId"} and err["code"] == "CONFLICT"
+    UUID(err["requestId"])
+
+    # Auth, permission, missing room, and validation errors
+    assert client.post(url, headers={"Idempotency-Key": "k"}, json={"triggerMessageId": msg2["id"]}).status_code == 401
+    assert client.post(
+        url,
+        headers={"Authorization": f"Bearer {outsider_token}", "Idempotency-Key": "k"},
+        json={"triggerMessageId": msg2["id"]},
+    ).status_code == 403
+    assert client.post(
+        f"/api/v1/groups/{uuid4()}/analysis-runs",
+        headers={"Authorization": f"Bearer {owner_token}", "Idempotency-Key": "k"},
+        json={"triggerMessageId": msg2["id"]},
+    ).status_code == 404
+    for headers, bad_payload in [
+        ({"Authorization": f"Bearer {owner_token}"}, {"triggerMessageId": msg2["id"]}),
+        ({"Authorization": f"Bearer {owner_token}", "Idempotency-Key": ""}, {"triggerMessageId": msg2["id"]}),
+        ({"Authorization": f"Bearer {owner_token}", "Idempotency-Key": "x" * 129}, {"triggerMessageId": msg2["id"]}),
+        ({"Authorization": f"Bearer {owner_token}", "Idempotency-Key": "k2"}, {"triggerMessageId": other_msg["id"]}),
+        ({"Authorization": f"Bearer {owner_token}", "Idempotency-Key": "k3"}, {"triggerMessageId": msg2["id"], "focusMessageId": None}),
+        ({"Authorization": f"Bearer {owner_token}", "Idempotency-Key": "k4"}, {"triggerMessageId": msg2["id"], "extra": 1}),
+    ]:
+        bad = client.post(url, headers=headers, json=bad_payload)
+        assert bad.status_code == 422
+        assert bad.json()["code"] == "VALIDATION_ERROR"

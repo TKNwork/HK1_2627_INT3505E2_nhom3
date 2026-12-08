@@ -186,8 +186,10 @@ def smoke(base_url, password):
         "/users", "/sessions", "/sessions/refresh", "/sessions/current", "/me",
         "/groups", "/memberships", "/me/groups", "/groups/{groupId}",
         "/groups/{groupId}/memberships", "/groups/{groupId}/messages",
+        "/groups/{groupId}/analysis-runs",
     }
     assert spec["paths"]["/groups/{groupId}/memberships"]["post"]["operationId"] == "addGroupMember"
+    assert spec["paths"]["/groups/{groupId}/analysis-runs"]["post"]["operationId"] == "createAnalysisRun"
     with urlopen(base_url + "/docs", timeout=10) as response:
         assert response.status == 200 and b"SwaggerUIBundle" in response.read()
     with urlopen(base_url + "/swagger-ui/swagger-ui-bundle.js", timeout=10) as response:
