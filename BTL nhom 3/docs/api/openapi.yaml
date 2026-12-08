@@ -1152,7 +1152,8 @@ paths:
       summary: Gọi AI phân tích hội thoại
       description: Chỉ user thuộc phòng. triggerMessageId tham chiếu tin gọi @AI trong cùng phòng.
         focusMessageId tùy chọn (nếu có phải là UUID hợp lệ thuộc cùng phòng, không truyền null) chỉ chủ
-        đề cần phân tích nếu phòng bàn nhiều việc. Core kiểm tra xác thực (401), phòng (404) và membership
+        đề cần phân tích nếu phòng bàn nhiều việc. Cả trigger và focus phải là tin do người dùng gửi.
+        Core kiểm tra xác thực (401), phòng (404) và membership
         (403) trước khi kiểm tra Idempotency-Key và body (422). Payload được chuẩn hóa về UUID dạng chuẩn
         và so sánh ngữ nghĩa JSONB trong phạm vi (tài khoản, phòng, Idempotency-Key).
       parameters:
@@ -1243,7 +1244,7 @@ paths:
                 message: Cùng Idempotency-Key nhưng payload khác.
                 requestId: req-01HZX9
         '422':
-          description: Thiếu/sai hoặc lặp header Idempotency-Key, body sai cấu trúc/UUID hoặc tin tham chiếu không thuộc phòng.
+          description: Thiếu/sai hoặc lặp header Idempotency-Key, body sai cấu trúc/UUID hoặc tin tham chiếu không phải tin do người dùng gửi trong phòng.
           content:
             application/json:
               schema:
@@ -1268,8 +1269,7 @@ paths:
       tags:
       - Phân tích AI
       summary: Xem kết quả phân tích
-      description: Chỉ user thuộc phòng. Admin không có quyền truy cập kết quả phân tích. Khi còn bất
-        đồng, API trả 200 với outcome needs_clarification.
+      description: Thành viên đọc trạng thái hiện tại. X-Request-ID liên kết kết quả với log worker.
       parameters:
       - name: groupId
         in: path
@@ -1284,6 +1284,10 @@ paths:
       responses:
         '200':
           description: Thành công.
+          headers:
+            X-Request-ID:
+              description: ID tra log của run.
+              schema: {type: string, format: uuid}
           content:
             application/json:
               schema:
@@ -1356,8 +1360,8 @@ paths:
       tags:
       - Lịch nhắc
       summary: Xem lịch nhắc của phòng
-      description: Chỉ user thuộc phòng. Thứ tự cố định theo startsAt rồi id tăng dần. Nếu có cả from
-        và to, from phải nhỏ hơn to.
+      description: Chỉ thành viên của phòng. Sắp theo startsAt rồi id tăng dần. Cursor chỉ dùng lại
+        trong cùng phòng, status và khoảng [from,to). Khi có hai biên, from phải nhỏ hơn to.
       parameters:
       - name: groupId
         in: path

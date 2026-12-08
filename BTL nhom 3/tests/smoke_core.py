@@ -187,6 +187,8 @@ def smoke(base_url, password):
         "/groups", "/memberships", "/me/groups", "/groups/{groupId}",
         "/groups/{groupId}/memberships", "/groups/{groupId}/messages",
         "/groups/{groupId}/analysis-runs",
+        "/groups/{groupId}/analysis-runs/{runId}", "/groups/{groupId}/reminders",
+        "/groups/{groupId}/reminders/{reminderId}",
     }
     assert spec["paths"]["/groups/{groupId}/memberships"]["post"]["operationId"] == "addGroupMember"
     assert spec["paths"]["/groups/{groupId}/analysis-runs"]["post"]["operationId"] == "createAnalysisRun"

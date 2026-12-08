@@ -202,6 +202,24 @@ def test_validation_errors_are_422_and_create_nothing(world, case):
     assert w.runs() == []
 
 
+@pytest.mark.parametrize("field", ["triggerMessageId", "focusMessageId"])
+def test_ai_message_rejected_as_trigger_or_focus(world, field):
+    with world.connect() as connection:
+        seq = connection.execute(
+            """UPDATE groups SET last_message_seq = last_message_seq + 1
+               WHERE id = %s RETURNING last_message_seq""",
+            (world.group,),
+        ).fetchone()["last_message_seq"]
+        ai_message_id = connection.execute(
+            """INSERT INTO messages (group_id, sender_type, text, seq)
+               VALUES (%s, 'ai', 'Câu hỏi làm rõ', %s) RETURNING id""",
+            (world.group, seq),
+        ).fetchone()["id"]
+    payload = {"triggerMessageId": world.trigger, field: str(ai_message_id)}
+    assert_error(world.post(world.owner, body=payload), 422, "VALIDATION_ERROR")
+    assert world.runs() == []
+
+
 def test_idempotency_key_length_boundaries(world):
     assert_accepted(world.post(world.owner, key="k"), world)
     assert_accepted(world.post(world.owner, key="k" * 128), world)

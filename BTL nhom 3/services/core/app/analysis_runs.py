@@ -64,10 +64,12 @@ async def raw_body(request: Request) -> bytes:
 def require_messages_in_group(connection, group_id, body: AnalysisRunInput):
     wanted = {body.triggerMessageId} | ({body.focusMessageId} if body.focusMessageId else set())
     found = {row["id"] for row in connection.execute(
-        "SELECT id FROM messages WHERE group_id = %s AND id = ANY(%s)", (group_id, list(wanted)),
+        """SELECT id FROM messages
+           WHERE group_id = %s AND sender_type = 'user' AND id = ANY(%s)""",
+        (group_id, list(wanted)),
     ).fetchall()}
     if found != wanted:
-        raise invalid_input("Tin tham chiếu phải thuộc phòng đang phân tích.")
+        raise invalid_input("Tin tham chiếu phải là tin do người dùng gửi trong phòng đang phân tích.")
 
 
 def insert_or_get_run(connection, user_id, group_id, key, body, payload):
@@ -114,7 +116,7 @@ def create_analysis_run(
         run, created = insert_or_get_run(connection, user_id, group_id, key, body, normalized_payload(body))
     except psycopg.errors.ForeignKeyViolation:
         connection.rollback()
-        raise invalid_input("Tin tham chiếu phải thuộc phòng đang phân tích.") from None
+        raise invalid_input("Tin tham chiếu phải là tin do người dùng gửi trong phòng đang phân tích.") from None
     # Commit before responding and before any worker/AI touches the run; no lock is kept.
     connection.commit()
     if created:
