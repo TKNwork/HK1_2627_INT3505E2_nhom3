@@ -51,8 +51,9 @@ buộc lịch cùng phòng với run. Không cascade xóa dữ liệu lịch s�
 DB khóa chặt tính duy nhất và quan hệ phòng; service chịu trách nhiệm chuyển trạng thái
 đúng thứ tự và luôn commit lịch cùng kết quả. DB không có trigger buộc run `scheduled`
 phải có lịch. Mẫu giao dịch thực thi nằm trong [smoke lưu trữ](../tests/smoke_core_storage.py).
-Phát sự kiện Notification/outbox và cơ chế worker phục hồi là phần tích hợp tiếp theo,
-chưa được C01 triển khai hoặc nghiệm thu.
+Phát sự kiện Notification/outbox là phần tích hợp tiếp theo. Cơ chế tiếp nhận `POST /groups/{groupId}/analysis-runs`,
+chống tạo run trùng và nhận việc nguyên tử bằng lease (`003_analysis_run_claims.sql`) được triển khai và nghiệm thu ở
+[issue #47 (T14-C02)](08-tiep-nhan-phan-tich-core-tuan-14.md).
 
 ## Tái hiện trên môi trường riêng
 
