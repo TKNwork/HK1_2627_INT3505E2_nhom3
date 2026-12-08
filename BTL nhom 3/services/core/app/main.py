@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.staticfiles import StaticFiles
 
-from . import analysis_processor, analysis_queue, analysis_runs, auth, rooms
+from . import analysis_processor, analysis_queue, analysis_runs, auth, reminders, rooms
 from .database import connect
 from .errors import register_error_handlers
 
@@ -31,6 +31,7 @@ register_error_handlers(app)
 app.include_router(auth.router)
 app.include_router(rooms.router)
 app.include_router(analysis_runs.router)
+app.include_router(reminders.router)
 app.mount("/swagger-ui", StaticFiles(directory=spec_path.parent / "swagger-ui"), name="swagger-ui")
 
 
