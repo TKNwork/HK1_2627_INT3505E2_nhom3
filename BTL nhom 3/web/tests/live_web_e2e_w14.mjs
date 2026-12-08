@@ -106,6 +106,13 @@ async function request(
   };
 }
 
+function assertSameInstant(actual, expected, label) {
+  assert.ok(typeof actual === 'string' && /(?:Z|[+-][0-9]{2}:[0-9]{2})$/i.test(actual),
+    `${label} phải có offset, nhận ${actual}`);
+  assert.equal(Date.parse(actual), Date.parse(expected),
+    `${label} phải là cùng thời điểm ${expected}, nhận ${actual}`);
+}
+
 async function pollAnalysisRun(token, locationPath) {
   const normalizedPath = locationPath.startsWith('/api/v1/')
     ? locationPath
@@ -272,7 +279,7 @@ async function main() {
   assert.equal(reminderV1.status, 'active');
   assert.equal(reminderV1.version, 1);
   assert.equal(reminderV1.leadMinutes, 15);
-  assert.ok(reminderV1.startsAt.startsWith('2026-12-02T10:00:00'), `startsAt v1 phải là 10:00, nhận ${reminderV1.startsAt}`);
+  assertSameInstant(reminderV1.startsAt, '2026-12-02T10:00:00+07:00', 'Giờ lịch v1');
 
   const remindersV1Member = await request('GET', `/api/v1/groups/${scheduledGroupId}/reminders`, 200, {
     token: memberToken,
@@ -295,7 +302,7 @@ async function main() {
   assert.equal(patchedV2.data.version, 2);
   assert.equal(patchedV2.data.status, 'active');
   assert.equal(patchedV2.data.leadMinutes, 15);
-  assert.equal(patchedV2.data.startsAt, '2026-12-02T11:00:00+07:00');
+  assertSameInstant(patchedV2.data.startsAt, '2026-12-02T11:00:00+07:00', 'Giờ sau PATCH v2');
 
   // Refresh/đọc lại từ tài khoản member sau khi owner đổi giờ
   const memberReloadV2 = await request('GET', `/api/v1/groups/${scheduledGroupId}/reminders`, 200, {
@@ -303,7 +310,7 @@ async function main() {
   });
   const memberItemV2 = memberReloadV2.data.items.find((r) => r.id === reminderV1.id);
   assert.equal(memberItemV2.version, 2);
-  assert.equal(memberItemV2.startsAt, '2026-12-02T11:00:00+07:00');
+  assertSameInstant(memberItemV2.startsAt, '2026-12-02T11:00:00+07:00', 'Giờ v2 khi member đọc lại');
 
   // Ca từ chối 412: gửi If-Match cũ "v1" khi lịch đã là v2
   const err412 = await request(
@@ -356,7 +363,7 @@ async function main() {
   });
   const stillV2 = afterRejections.data.items.find((r) => r.id === reminderV1.id);
   assert.equal(stillV2.version, 2);
-  assert.equal(stillV2.startsAt, '2026-12-02T11:00:00+07:00');
+  assertSameInstant(stillV2.startsAt, '2026-12-02T11:00:00+07:00', 'Giờ v2 sau các PATCH bị từ chối');
   assert.equal(stillV2.status, 'active');
 
   // Owner hủy lịch (If-Match: "v2" -> ETag: "v3", status: "cancelled") -> member đọc lại thấy cancelled

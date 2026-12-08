@@ -8,7 +8,7 @@
     "build": "vite build",
     "test": "vitest run",
     "test:unit": "vitest run src/__tests__/api-client.test.js src/__tests__/reminder-components.test.jsx",
-    "test:ui": "vitest run src/__tests__/web-issues.test.jsx src/__tests__/web-extended-flows.test.jsx src/__tests__/ai-trigger-w01.test.jsx src/__tests__/ai-status-w02.test.jsx src/__tests__/schedule-display-w03.test.jsx src/__tests__/schedule-edit-cancel-w04.test.jsx src/__tests__/web-journey-w05.test.jsx",
+    "test:ui": "vitest run src/__tests__/web-issues.test.jsx src/__tests__/web-extended-flows.test.jsx src/__tests__/ai-trigger-w01.test.jsx src/__tests__/ai-status-w02.test.jsx src/__tests__/schedule-display-w03.test.jsx src/__tests__/schedule-edit-cancel-w04.test.jsx src/__tests__/reminder-version-races.test.jsx src/__tests__/web-journey-w05.test.jsx",
     "test:journey": "vitest run src/__tests__/web-journey-w05.test.jsx",
     "test:watch": "vitest",
     "test:live": "node tests/live_web_e2e.mjs",
