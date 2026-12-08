@@ -3,7 +3,6 @@ import { coreApi, isAbortError } from '../api/client.js';
 import {
   computeReminderSchedule,
   mergeUniqueReminders,
-  sortReminders,
 } from '../utils/reminderFormat.js';
 
 const DEFAULT_REMINDERS_PAGE_LIMIT = 20;
@@ -14,6 +13,10 @@ function omitKey(obj, key) {
   const next = { ...obj };
   delete next[key];
   return next;
+}
+
+function matchesStatus(reminder, filterStatus) {
+  return filterStatus === 'all' || reminder.status === filterStatus;
 }
 
 /**
@@ -70,6 +73,7 @@ export function useRoomReminders({
   const requestSeqRef = useRef(0);
   const activeControllerRef = useRef(null);
   const mutatingIdsRef = useRef(new Set());
+  const latestRemindersRef = useRef(new Map());
   const skipNextFilterFetchRef = useRef(false);
   const prevFetchedGroupIdRef = useRef(null);
 
@@ -81,7 +85,8 @@ export function useRoomReminders({
   }, []);
 
   const clearRoomMutationStates = useCallback(() => {
-    mutatingIdsRef.current.clear();
+    mutatingIdsRef.current = new Set();
+    latestRemindersRef.current.clear();
     setMutatingById({});
     setMutationNoticeById({});
     setMutationErrorById({});
@@ -117,6 +122,13 @@ export function useRoomReminders({
     setStatusFilter('all');
     clearRoomMutationStates();
   }, [groupId, clearRoomMutationStates]);
+
+  const rememberVersions = useCallback((items) => items.map((item) => {
+    const latest = latestRemindersRef.current.get(item.id);
+    if (latest && latest.version > item.version) return latest;
+    latestRemindersRef.current.set(item.id, item);
+    return item;
+  }), []);
 
   const fetchReminders = useCallback(
     async ({
@@ -167,14 +179,13 @@ export function useRoomReminders({
 
         if (isStale()) return null;
 
-        let collectedItems = firstPage.items || [];
+        const collectedItems = [...(firstPage.items || [])];
         let latestCursor = firstPage.nextCursor ?? null;
 
         // Nếu đang ghép một reminderId (từ outcome=scheduled hoặc tải lại sau 412) mà chưa thấy ở trang 1,
         // tiếp tục đọc qua nextCursor (có giới hạn an toàn) để lấy đúng bản ghi thật từ Core.
         if (
           targetReminderId &&
-          !append &&
           !collectedItems.some((item) => item.id === targetReminderId) &&
           latestCursor
         ) {
@@ -196,7 +207,7 @@ export function useRoomReminders({
             );
             if (isStale()) return null;
 
-            collectedItems = mergeUniqueReminders(collectedItems, nextPage.items || []);
+            collectedItems.push(...(nextPage.items || []));
             const returnedCursor = nextPage.nextCursor ?? null;
             if (!returnedCursor || returnedCursor === latestCursor) {
               latestCursor = null;
@@ -209,8 +220,13 @@ export function useRoomReminders({
 
         if (isStale()) return null;
 
-        const sortedItems = sortReminders(collectedItems);
-        setReminders((prev) => (append ? mergeUniqueReminders(prev, sortedItems) : sortedItems));
+        const sortedItems = mergeUniqueReminders([], rememberVersions(collectedItems))
+          .filter((reminder) => matchesStatus(reminder, filterStatus));
+        setReminders((prev) => {
+          if (!append) return sortedItems;
+          return mergeUniqueReminders(prev, sortedItems).filter((reminder) =>
+            matchesStatus(latestRemindersRef.current.get(reminder.id) || reminder, filterStatus));
+        });
         setNextCursor(latestCursor);
 
         if (targetReminderId) {
@@ -272,7 +288,7 @@ export function useRoomReminders({
         }
       }
     },
-    [abortActiveRequest],
+    [abortActiveRequest, rememberVersions],
   );
 
   // Luôn tải lại lịch thật từ server mỗi khi vào phòng, quay lại phòng, hoặc đổi bộ lọc
@@ -392,22 +408,25 @@ export function useRoomReminders({
   );
 
   const refreshLatestForConflict = useCallback(
-    async (targetGroupId, reminderId) => {
+    async (targetGroupId, reminderId, previousVersion, cursor = null) => {
+      const scope = mutatingIdsRef.current;
       if (statusFilterRef.current !== 'all') {
         skipNextFilterFetchRef.current = true;
         setStatusFilter('all');
+        cursor = null;
       }
 
       const reloadResult = await fetchReminders({
         targetGroupId,
         filterStatus: 'all',
-        append: false,
+        cursor,
+        append: Boolean(cursor),
         targetReminderId: reminderId,
         preserveOnError: true,
         suppressGlobalError: true,
       });
 
-      if (!isMountedRef.current || activeGroupIdRef.current !== targetGroupId) {
+      if (!isMountedRef.current || activeGroupIdRef.current !== targetGroupId || mutatingIdsRef.current !== scope) {
         return null;
       }
 
@@ -441,7 +460,7 @@ export function useRoomReminders({
       }
 
       const latestReminder =
-        (reloadResult.items || []).find((item) => item.id === reminderId) || null;
+        reloadResult.items.find((item) => item.id === reminderId && item.version > previousVersion) || null;
       setConflictById((prev) => {
         if (!prev[reminderId]) return prev;
         return {
@@ -451,7 +470,7 @@ export function useRoomReminders({
             reloading: false,
             reloadError: null,
             latestReminder,
-            missingAfterReload: !latestReminder,
+            continuationCursor: latestReminder ? null : reloadResult.nextCursor,
           },
         };
       });
@@ -470,11 +489,14 @@ export function useRoomReminders({
         return { ok: false, skipped: true };
       }
 
-      if (mutatingIdsRef.current.has(reminderId)) {
+      const mutatingIds = mutatingIdsRef.current;
+      const isCurrent = () => isMountedRef.current && activeGroupIdRef.current === targetGroupId
+        && mutatingIdsRef.current === mutatingIds;
+      if (mutatingIds.has(reminderId)) {
         return { ok: false, skipped: true };
       }
 
-      mutatingIdsRef.current.add(reminderId);
+      mutatingIds.add(reminderId);
       setMutatingById((prev) => ({ ...prev, [reminderId]: action }));
       setMutationErrorById((prev) => omitKey(prev, reminderId));
       setMutationNoticeById((prev) => omitKey(prev, reminderId));
@@ -493,12 +515,17 @@ export function useRoomReminders({
           payload,
         );
 
-        if (!isMountedRef.current || activeGroupIdRef.current !== targetGroupId) {
+        if (!isCurrent()) {
           return { ok: true, stale: true, ...result };
         }
 
-        const updatedReminder = result.reminder;
-        setReminders((prev) => mergeUniqueReminders(prev, [updatedReminder]));
+        const [updatedReminder] = rememberVersions([result.reminder]);
+        setReminders((prev) => {
+          if (!matchesStatus(updatedReminder, statusFilterRef.current)) {
+            return prev.filter((item) => item.id !== reminderId);
+          }
+          return mergeUniqueReminders(prev, [updatedReminder]);
+        });
 
         const updatedSchedule = computeReminderSchedule(updatedReminder);
         const noticeMessage =
@@ -520,7 +547,7 @@ export function useRoomReminders({
 
         return { ok: true, ...result };
       } catch (err) {
-        if (isAbortError(err) || !isMountedRef.current || activeGroupIdRef.current !== targetGroupId) {
+        if (isAbortError(err) || !isCurrent()) {
           return { ok: false, aborted: true };
         }
 
@@ -532,6 +559,7 @@ export function useRoomReminders({
         if (err.status === 412) {
           const conflictInfo = {
             action,
+            previousReminder: reminder,
             previousVersion: reminder.version,
             attemptedStartsAt: action === 'reschedule' ? startsAt : null,
             status: 412,
@@ -539,7 +567,7 @@ export function useRoomReminders({
             message: err.message || 'Phiên bản lịch đã thay đổi do một cập nhật khác.',
             requestId: err.requestId || null,
             latestReminder: null,
-            missingAfterReload: false,
+            continuationCursor: null,
             reloading: true,
             reloadError: null,
           };
@@ -549,7 +577,7 @@ export function useRoomReminders({
             [reminderId]: conflictInfo,
           }));
 
-          const refreshed = await refreshLatestForConflict(targetGroupId, reminderId);
+          const refreshed = await refreshLatestForConflict(targetGroupId, reminderId, reminder.version);
           return {
             ok: false,
             status: 412,
@@ -578,13 +606,13 @@ export function useRoomReminders({
 
         return { ok: false, status: normalizedError.status, error: err };
       } finally {
-        mutatingIdsRef.current.delete(reminderId);
-        if (isMountedRef.current && activeGroupIdRef.current === targetGroupId) {
+        mutatingIds.delete(reminderId);
+        if (isCurrent()) {
           setMutatingById((prev) => omitKey(prev, reminderId));
         }
       }
     },
-    [roomError, refreshLatestForConflict],
+    [roomError, refreshLatestForConflict, rememberVersions],
   );
 
   const rescheduleReminder = useCallback(
@@ -600,7 +628,8 @@ export function useRoomReminders({
   const retryConflictReload = useCallback(
     (reminderId) => {
       const targetGroupId = activeGroupIdRef.current;
-      if (!targetGroupId || !reminderId || roomError) return Promise.resolve(null);
+      const conflict = conflictById[reminderId];
+      if (!targetGroupId || !conflict || conflict.reloading || roomError) return Promise.resolve(null);
       setConflictById((prev) => {
         if (!prev[reminderId]) return prev;
         return {
@@ -612,9 +641,11 @@ export function useRoomReminders({
           },
         };
       });
-      return refreshLatestForConflict(targetGroupId, reminderId);
+      return refreshLatestForConflict(
+        targetGroupId, reminderId, conflict.previousVersion, conflict.continuationCursor,
+      );
     },
-    [refreshLatestForConflict, roomError],
+    [conflictById, refreshLatestForConflict, roomError],
   );
 
   const dismissReminderConflict = useCallback((reminderId) => {

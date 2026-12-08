@@ -123,6 +123,202 @@ export default function RemindersPanel({
     [closeEditForm, onCancelReminder],
   );
 
+  function renderMutationNotice(reminderId, notice) {
+    return (
+      <div
+        className="banner banner-success reminder-feedback-banner"
+        role="status"
+        aria-live="polite"
+        data-testid={`reminder-mutation-success-${reminderId}`}
+        data-synced-version={String(notice.version)}
+      >
+        <div>{notice.message}</div>
+        {notice.etag && (
+          <div className="banner-meta">ETag mới: {notice.etag}</div>
+        )}
+        <div className="ai-run-actions">
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => onDismissNotice?.(reminderId)}
+          >
+            Đóng thông báo
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  function renderConflict(reminder, conflict, inList) {
+    const conflictLatestSchedule = conflict?.latestReminder
+      ? computeReminderSchedule(conflict.latestReminder)
+      : null;
+    const conflictAttemptSchedule =
+      conflict?.attemptedStartsAt
+        ? computeReminderSchedule({
+            ...reminder,
+            startsAt: conflict.attemptedStartsAt,
+          })
+        : null;
+
+    return (
+      <div
+        className="banner banner-warning reminder-conflict-banner"
+        role="alert"
+        data-testid={`reminder-conflict-${reminder.id}`}
+        data-error-status="412"
+        data-error-code={conflict.code || 'VERSION_MISMATCH'}
+        data-previous-version={String(conflict.previousVersion)}
+        data-latest-version={
+          conflict.latestReminder ? String(conflict.latestReminder.version) : ''
+        }
+      >
+        <div className="banner-title">
+          Xung đột phiên bản (412 · {conflict.code || 'VERSION_MISMATCH'})
+        </div>
+        <div>{conflict.message}</div>
+        {conflict.requestId && (
+          <div className="banner-meta">Mã yêu cầu: {conflict.requestId}</div>
+        )}
+
+        {conflict.reloading ? (
+          <div
+            className="reminder-conflict-detail"
+            data-testid={`reminder-conflict-reloading-${reminder.id}`}
+          >
+            Đang tải bản lịch mới nhất từ máy chủ để bạn xem và quyết định lại...
+          </div>
+        ) : conflict.reloadError ? (
+          <div
+            className="reminder-conflict-detail"
+            data-testid={`reminder-conflict-reload-error-${reminder.id}`}
+          >
+            <div>
+              Không thể tự động tải bản mới nhất (
+              {conflict.reloadError.status || 'Mạng'} · {conflict.reloadError.code}):{' '}
+              {conflict.reloadError.message}
+            </div>
+            <div className="ai-run-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-xs"
+                onClick={() => onRetryConflictReload?.(reminder.id)}
+                data-testid={`reminder-conflict-retry-reload-${reminder.id}`}
+              >
+                Tải lại bản mới nhất
+              </button>
+            </div>
+          </div>
+        ) : conflict.latestReminder && conflictLatestSchedule ? (
+          <div
+            className="reminder-conflict-detail"
+            data-testid={`reminder-conflict-latest-${reminder.id}`}
+          >
+            <div>
+              <strong>
+                Bản mới nhất từ máy chủ (v{conflict.latestReminder.version}):
+              </strong>{' '}
+              {conflict.latestReminder.status === 'cancelled'
+                ? `Đã hủy · Giờ họp ${conflictLatestSchedule.meetingDateTime}`
+                : `${conflictLatestSchedule.meetingDateTime} (nhắc ${
+                    conflictLatestSchedule.remindDateTime ||
+                    conflictLatestSchedule.leadLabel
+                  }) · Đang hoạt động`}
+            </div>
+            <div>
+              <strong>
+                Yêu cầu trước từ bản cũ (v{conflict.previousVersion}):
+              </strong>{' '}
+              {conflict.action === 'cancel'
+                ? 'Hủy lịch'
+                : `Đổi sang ${
+                    conflictAttemptSchedule?.meetingDateTime ||
+                    conflict.attemptedStartsAt
+                  }`}
+            </div>
+
+            <div className="ai-run-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-xs"
+                onClick={() => onDismissConflict?.(reminder.id)}
+                data-testid={`reminder-conflict-keep-${reminder.id}`}
+              >
+                Giữ bản mới (v{conflict.latestReminder.version})
+              </button>
+
+              {isOwner && inList &&
+                conflict.latestReminder.status === 'active' &&
+                conflict.action === 'reschedule' && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-xs"
+                    onClick={() => {
+                      const attemptedWall = conflict.attemptedStartsAt
+                        ? extractReminderWallClock(
+                            conflict.attemptedStartsAt,
+                            conflict.latestReminder.timezone,
+                          )
+                        : { valid: false, date: '', time: '' };
+                      const latestVersion = conflict.latestReminder.version;
+                      const serverSummary = `Bản mới nhất trên máy chủ (v${latestVersion}) đang là ${conflictLatestSchedule.meetingDateTime}. Hãy xem lại trước khi lưu thay đổi.`;
+                      onDismissConflict?.(reminder.id);
+                      openEditForm(conflict.latestReminder, {
+                        initialDate: attemptedWall.valid ? attemptedWall.date : '',
+                        initialTime: attemptedWall.valid ? attemptedWall.time : '',
+                        conflictHint: serverSummary,
+                      });
+                    }}
+                    data-testid={`reminder-conflict-retry-edit-${reminder.id}`}
+                  >
+                    Sửa lại từ bản v{conflict.latestReminder.version}
+                  </button>
+                )}
+
+              {isOwner && inList &&
+                conflict.latestReminder.status === 'active' &&
+                conflict.action === 'cancel' && (
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-xs"
+                    onClick={() => {
+                      const latest = conflict.latestReminder;
+                      onDismissConflict?.(reminder.id);
+                      setCancelTarget(latest);
+                    }}
+                    data-testid={`reminder-conflict-retry-cancel-${reminder.id}`}
+                  >
+                    Vẫn hủy bản v{conflict.latestReminder.version}
+                  </button>
+                )}
+            </div>
+          </div>
+        ) : (
+          <div className="reminder-conflict-detail">
+            <div>Chưa tìm thấy bản lịch mới nhất trong các trang đã tải.</div>
+            <div className="ai-run-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-xs"
+                onClick={() => onRetryConflictReload?.(reminder.id)}
+                data-testid={`reminder-conflict-retry-reload-${reminder.id}`}
+              >
+                {conflict.continuationCursor ? 'Tìm tiếp' : 'Tải lại bản mới nhất'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-xs"
+                onClick={() => onDismissConflict?.(reminder.id)}
+              >
+                Đóng thông báo
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   if (!groupId) {
     return null;
   }
@@ -220,6 +416,20 @@ export default function RemindersPanel({
         </div>
       )}
 
+      {Object.entries(mutationNoticeById)
+        .filter(([id]) => !reminders.some((reminder) => reminder.id === id))
+        .map(([id, notice]) => (
+          <React.Fragment key={id}>{renderMutationNotice(id, notice)}</React.Fragment>
+        ))}
+
+      {Object.entries(conflictById)
+        .filter(([id]) => !reminders.some((reminder) => reminder.id === id))
+        .map(([id, conflict]) => (
+          <React.Fragment key={id}>
+            {renderConflict(conflict.previousReminder, conflict, false)}
+          </React.Fragment>
+        ))}
+
       {loading && reminders.length === 0 ? (
         <p className="empty-hint" data-testid="reminders-loading">
           Đang tải danh sách lịch chung...
@@ -247,17 +457,6 @@ export default function RemindersPanel({
             const mutationNotice = mutationNoticeById[reminder.id] || null;
             const mutationError = mutationErrorById[reminder.id] || null;
             const conflict = conflictById[reminder.id] || null;
-
-            const conflictLatestSchedule = conflict?.latestReminder
-              ? computeReminderSchedule(conflict.latestReminder)
-              : null;
-            const conflictAttemptSchedule =
-              conflict?.attemptedStartsAt
-                ? computeReminderSchedule({
-                    ...reminder,
-                    startsAt: conflict.attemptedStartsAt,
-                  })
-                : null;
 
             return (
               <li key={reminder.id}>
@@ -426,29 +625,7 @@ export default function RemindersPanel({
                     />
                   )}
 
-                  {mutationNotice && (
-                    <div
-                      className="banner banner-success reminder-feedback-banner"
-                      role="status"
-                      aria-live="polite"
-                      data-testid={`reminder-mutation-success-${reminder.id}`}
-                      data-synced-version={String(mutationNotice.version)}
-                    >
-                      <div>{mutationNotice.message}</div>
-                      {mutationNotice.etag && (
-                        <div className="banner-meta">ETag mới: {mutationNotice.etag}</div>
-                      )}
-                      <div className="ai-run-actions">
-                        <button
-                          type="button"
-                          className="link-btn"
-                          onClick={() => onDismissNotice?.(reminder.id)}
-                        >
-                          Đóng thông báo
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                  {mutationNotice && renderMutationNotice(reminder.id, mutationNotice)}
 
                   {mutationError && (
                     <div
@@ -480,157 +657,7 @@ export default function RemindersPanel({
                     </div>
                   )}
 
-                  {conflict && (
-                    <div
-                      className="banner banner-warning reminder-conflict-banner"
-                      role="alert"
-                      data-testid={`reminder-conflict-${reminder.id}`}
-                      data-error-status="412"
-                      data-error-code={conflict.code || 'VERSION_MISMATCH'}
-                      data-previous-version={String(conflict.previousVersion)}
-                      data-latest-version={
-                        conflict.latestReminder ? String(conflict.latestReminder.version) : ''
-                      }
-                    >
-                      <div className="banner-title">
-                        Xung đột phiên bản (412 · {conflict.code || 'VERSION_MISMATCH'})
-                      </div>
-                      <div>{conflict.message}</div>
-                      {conflict.requestId && (
-                        <div className="banner-meta">Mã yêu cầu: {conflict.requestId}</div>
-                      )}
-
-                      {conflict.reloading ? (
-                        <div
-                          className="reminder-conflict-detail"
-                          data-testid={`reminder-conflict-reloading-${reminder.id}`}
-                        >
-                          Đang tải bản lịch mới nhất từ máy chủ để bạn xem và quyết định lại...
-                        </div>
-                      ) : conflict.reloadError ? (
-                        <div
-                          className="reminder-conflict-detail"
-                          data-testid={`reminder-conflict-reload-error-${reminder.id}`}
-                        >
-                          <div>
-                            Không thể tự động tải bản mới nhất (
-                            {conflict.reloadError.status || 'Mạng'} · {conflict.reloadError.code}):{' '}
-                            {conflict.reloadError.message}
-                          </div>
-                          <div className="ai-run-actions">
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-xs"
-                              onClick={() => onRetryConflictReload?.(reminder.id)}
-                              data-testid={`reminder-conflict-retry-reload-${reminder.id}`}
-                            >
-                              Tải lại bản mới nhất
-                            </button>
-                          </div>
-                        </div>
-                      ) : conflict.latestReminder && conflictLatestSchedule ? (
-                        <div
-                          className="reminder-conflict-detail"
-                          data-testid={`reminder-conflict-latest-${reminder.id}`}
-                        >
-                          <div>
-                            <strong>
-                              Bản mới nhất từ máy chủ (v{conflict.latestReminder.version}):
-                            </strong>{' '}
-                            {conflict.latestReminder.status === 'cancelled'
-                              ? `Đã hủy · Giờ họp ${conflictLatestSchedule.meetingDateTime}`
-                              : `${conflictLatestSchedule.meetingDateTime} (nhắc ${
-                                  conflictLatestSchedule.remindDateTime ||
-                                  conflictLatestSchedule.leadLabel
-                                }) · Đang hoạt động`}
-                          </div>
-                          <div>
-                            <strong>
-                              Yêu cầu trước từ bản cũ (v{conflict.previousVersion}):
-                            </strong>{' '}
-                            {conflict.action === 'cancel'
-                              ? 'Hủy lịch'
-                              : `Đổi sang ${
-                                  conflictAttemptSchedule?.meetingDateTime ||
-                                  conflict.attemptedStartsAt
-                                }`}
-                          </div>
-
-                          <div className="ai-run-actions">
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-xs"
-                              onClick={() => onDismissConflict?.(reminder.id)}
-                              data-testid={`reminder-conflict-keep-${reminder.id}`}
-                            >
-                              Giữ bản mới (v{conflict.latestReminder.version})
-                            </button>
-
-                            {isOwner &&
-                              conflict.latestReminder.status === 'active' &&
-                              conflict.action === 'reschedule' && (
-                                <button
-                                  type="button"
-                                  className="btn btn-primary btn-xs"
-                                  onClick={() => {
-                                    const attemptedWall = conflict.attemptedStartsAt
-                                      ? extractReminderWallClock(
-                                          conflict.attemptedStartsAt,
-                                          conflict.latestReminder.timezone,
-                                        )
-                                      : { valid: false, date: '', time: '' };
-                                    const latestVersion = conflict.latestReminder.version;
-                                    const serverSummary = `Bản mới nhất trên máy chủ (v${latestVersion}) đang là ${conflictLatestSchedule.meetingDateTime}. Hãy xem lại trước khi lưu thay đổi.`;
-                                    onDismissConflict?.(reminder.id);
-                                    openEditForm(conflict.latestReminder, {
-                                      initialDate: attemptedWall.valid ? attemptedWall.date : '',
-                                      initialTime: attemptedWall.valid ? attemptedWall.time : '',
-                                      conflictHint: serverSummary,
-                                    });
-                                  }}
-                                  data-testid={`reminder-conflict-retry-edit-${reminder.id}`}
-                                >
-                                  Sửa lại từ bản v{conflict.latestReminder.version}
-                                </button>
-                              )}
-
-                            {isOwner &&
-                              conflict.latestReminder.status === 'active' &&
-                              conflict.action === 'cancel' && (
-                                <button
-                                  type="button"
-                                  className="btn btn-danger btn-xs"
-                                  onClick={() => {
-                                    const latest = conflict.latestReminder;
-                                    onDismissConflict?.(reminder.id);
-                                    setCancelTarget(latest);
-                                  }}
-                                  data-testid={`reminder-conflict-retry-cancel-${reminder.id}`}
-                                >
-                                  Vẫn hủy bản v{conflict.latestReminder.version}
-                                </button>
-                              )}
-                          </div>
-                        </div>
-                      ) : conflict.missingAfterReload ? (
-                        <div className="reminder-conflict-detail">
-                          <div>
-                            Bản lịch này không còn nằm trong danh sách hiện tại của phòng sau khi
-                            tải lại.
-                          </div>
-                          <div className="ai-run-actions">
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-xs"
-                              onClick={() => onDismissConflict?.(reminder.id)}
-                            >
-                              Đóng thông báo
-                            </button>
-                          </div>
-                        </div>
-                      ) : null}
-                    </div>
-                  )}
+                  {conflict && renderConflict(reminder, conflict, true)}
 
                   {evidenceIds.length > 0 && (
                     <EvidenceReferences
