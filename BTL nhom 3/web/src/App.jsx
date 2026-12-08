@@ -125,12 +125,22 @@ export default function App({
     loading: loadingReminders,
     loadingMore: loadingMoreReminders,
     error: remindersError,
+    mutatingById: reminderMutatingById,
+    mutationNoticeById: reminderMutationNoticeById,
+    mutationErrorById: reminderMutationErrorById,
+    conflictById: reminderConflictById,
     matchedReminderId,
     missingMatchedReminderId,
     reminderEvidenceById,
     reloadReminders,
     loadMoreReminders,
     syncScheduledReminder,
+    rescheduleReminder,
+    cancelReminder,
+    retryConflictReload,
+    dismissReminderConflict,
+    dismissReminderNotice,
+    dismissReminderError,
   } = useRoomReminders({
     token: verifyingSession ? null : session?.accessToken || null,
     groupId: selectedGroupId,
@@ -585,12 +595,17 @@ export default function App({
           <aside className="room-side-column" aria-label="Lịch chung và thành viên phòng">
             <RemindersPanel
               groupId={selectedGroupId}
+              myRole={groupDetail?.myRole || null}
               reminders={reminders}
               nextCursor={remindersNextCursor}
               statusFilter={reminderStatusFilter}
               loading={loadingReminders}
               loadingMore={loadingMoreReminders}
               error={remindersError}
+              mutatingById={reminderMutatingById}
+              mutationNoticeById={reminderMutationNoticeById}
+              mutationErrorById={reminderMutationErrorById}
+              conflictById={reminderConflictById}
               matchedReminderId={matchedReminderId}
               missingMatchedReminderId={missingMatchedReminderId}
               highlightedReminderId={highlightedReminderId}
@@ -604,6 +619,12 @@ export default function App({
               onReloadReminders={reloadReminders}
               onLoadMoreReminders={loadMoreReminders}
               onInspectEvidenceMessage={handleInspectEvidenceFromReminders}
+              onRescheduleReminder={rescheduleReminder}
+              onCancelReminder={cancelReminder}
+              onRetryConflictReload={retryConflictReload}
+              onDismissConflict={dismissReminderConflict}
+              onDismissNotice={dismissReminderNotice}
+              onDismissError={dismissReminderError}
             />
 
             <MembersPanel

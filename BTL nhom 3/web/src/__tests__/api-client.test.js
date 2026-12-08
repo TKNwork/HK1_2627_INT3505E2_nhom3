@@ -4,19 +4,27 @@ import {
   coreApi,
   createAnalysisRunOperation,
   createIdempotencyKey,
+  formatReminderETag,
   hasAiMention,
+  hasExplicitDateTimeOffset,
   isAbortError,
   isAnalysisRunPending,
   isAnalysisRunTerminal,
   loadStoredSession,
   normalizeAnalysisRun,
   normalizeReminder,
+  parseReminderETag,
   resolveAnalysisRunLocation,
   saveStoredSession,
 } from '../api/client.js';
 import { parseGroupIdFromPath } from '../App.jsx';
 import { findMatchingClarificationMessage } from '../components/ChatPanel.jsx';
-import { computeReminderSchedule, sortReminders } from '../utils/reminderFormat.js';
+import {
+  buildReminderStartsAtWithOffset,
+  computeReminderSchedule,
+  extractReminderWallClock,
+  sortReminders,
+} from '../utils/reminderFormat.js';
 
 describe('API Client & Helpers Contract Tests', () => {
   afterEach(() => {
@@ -672,5 +680,260 @@ describe('API Client & Helpers Contract Tests', () => {
         { status: 'completed', outcome: 'needs_clarification', question, triggerMessageId: triggerId },
       ),
     ).toBeNull();
+  });
+
+  it('formatReminderETag, parseReminderETag và hasExplicitDateTimeOffset kiểm tra chặt hợp đồng C05/W04', () => {
+    expect(formatReminderETag(1)).toBe('"v1"');
+    expect(formatReminderETag(2)).toBe('"v2"');
+    expect(formatReminderETag(15)).toBe('"v15"');
+    expect(() => formatReminderETag(0)).toThrowError(ApiRequestError);
+    expect(() => formatReminderETag(-1)).toThrowError(ApiRequestError);
+    expect(() => formatReminderETag(1.5)).toThrowError(ApiRequestError);
+    expect(() => formatReminderETag('v1')).toThrowError(ApiRequestError);
+
+    expect(parseReminderETag('"v1"')).toBe(1);
+    expect(parseReminderETag(' "v42" ')).toBe(42);
+    expect(parseReminderETag('W/"v2"')).toBeNull();
+    expect(parseReminderETag('v2')).toBeNull();
+    expect(parseReminderETag('"v0"')).toBeNull();
+    expect(parseReminderETag(null)).toBeNull();
+
+    expect(hasExplicitDateTimeOffset('2026-12-02T11:00:00+07:00')).toBe(true);
+    expect(hasExplicitDateTimeOffset('2026-12-02T04:00:00Z')).toBe(true);
+    expect(hasExplicitDateTimeOffset('2026-12-02T11:00:00-05:00')).toBe(true);
+    expect(hasExplicitDateTimeOffset('2026-12-02T11:00:00')).toBe(false);
+    expect(hasExplicitDateTimeOffset('2026-12-02')).toBe(false);
+    expect(hasExplicitDateTimeOffset('')).toBe(false);
+  });
+
+  it('coreApi.updateReminder gửi PATCH kèm If-Match mạnh, đúng payload oneOf và đọc ETag/Reminder mới', async () => {
+    const groupId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const reminderId = '33333333-3333-4333-8333-333333333333';
+
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: reminderId,
+            groupId,
+            title: 'Họp nhóm',
+            startsAt: '2026-12-02T11:00:00+07:00',
+            timezone: 'Asia/Ho_Chi_Minh',
+            location: null,
+            leadMinutes: 15,
+            status: 'active',
+            version: 2,
+          }),
+          {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json',
+              ETag: '"v2"',
+            },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: reminderId,
+            groupId,
+            title: 'Họp nhóm',
+            startsAt: '2026-12-02T11:00:00+07:00',
+            timezone: 'Asia/Ho_Chi_Minh',
+            location: null,
+            leadMinutes: 15,
+            status: 'cancelled',
+            version: 3,
+          }),
+          {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json',
+              ETag: '"v3"',
+            },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: 'VERSION_MISMATCH',
+            message: 'Phiên bản lịch đã thay đổi.',
+            requestId: 'req-412-patch',
+          }),
+          { status: 412, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const rescheduled = await coreApi.updateReminder('tok-owner', groupId, reminderId, {
+      version: 1,
+      startsAt: '2026-12-02T11:00:00+07:00',
+    });
+
+    expect(fetchSpy.mock.calls[0][0]).toBe(`/api/v1/groups/${groupId}/reminders/${reminderId}`);
+    expect(fetchSpy.mock.calls[0][1].method).toBe('PATCH');
+    expect(fetchSpy.mock.calls[0][1].headers).toMatchObject({
+      Authorization: 'Bearer tok-owner',
+      'If-Match': '"v1"',
+      'Content-Type': 'application/json',
+    });
+    expect(JSON.parse(fetchSpy.mock.calls[0][1].body)).toEqual({
+      startsAt: '2026-12-02T11:00:00+07:00',
+    });
+    expect(rescheduled).toMatchObject({
+      httpStatus: 200,
+      etag: '"v2"',
+      etagVersion: 2,
+      ifMatch: '"v1"',
+      reminder: {
+        id: reminderId,
+        startsAt: '2026-12-02T11:00:00+07:00',
+        status: 'active',
+        version: 2,
+      },
+    });
+
+    const cancelled = await coreApi.updateReminder('tok-owner', groupId, reminderId, {
+      version: 2,
+      status: 'cancelled',
+    });
+    expect(fetchSpy.mock.calls[1][1].headers).toMatchObject({
+      'If-Match': '"v2"',
+    });
+    expect(JSON.parse(fetchSpy.mock.calls[1][1].body)).toEqual({
+      status: 'cancelled',
+    });
+    expect(cancelled).toMatchObject({
+      etag: '"v3"',
+      etagVersion: 3,
+      reminder: { status: 'cancelled', version: 3 },
+    });
+
+    await expect(
+      coreApi.updateReminder('tok-owner', groupId, reminderId, {
+        version: 1,
+        startsAt: '2026-12-02T14:00:00+07:00',
+      }),
+    ).rejects.toMatchObject({
+      name: 'ApiRequestError',
+      status: 412,
+      code: 'VERSION_MISMATCH',
+      requestId: 'req-412-patch',
+    });
+
+    // Kiểm tra chặn payload/header sai hợp đồng ngay tại client trước khi gọi fetch
+    const callsBeforeValidation = fetchSpy.mock.calls.length;
+    await expect(
+      coreApi.updateReminder('tok-owner', groupId, reminderId, {
+        version: 1,
+        startsAt: '2026-12-02T11:00:00', // thiếu offset
+      }),
+    ).rejects.toMatchObject({ status: 422, code: 'VALIDATION_ERROR' });
+    await expect(
+      coreApi.updateReminder('tok-owner', groupId, reminderId, {
+        version: 1,
+        startsAt: '2026-12-02T11:00:00+07:00',
+        status: 'cancelled', // gửi cả 2 trường vi phạm oneOf
+      }),
+    ).rejects.toMatchObject({ status: 422, code: 'VALIDATION_ERROR' });
+    await expect(
+      coreApi.updateReminder('tok-owner', groupId, reminderId, {
+        version: 1,
+        status: 'active', // chỉ cho phép cancelled
+      }),
+    ).rejects.toMatchObject({ status: 422, code: 'VALIDATION_ERROR' });
+    await expect(
+      coreApi.updateReminder('tok-owner', groupId, reminderId, {
+        version: 0,
+        status: 'cancelled',
+      }),
+    ).rejects.toMatchObject({ status: 422, code: 'VALIDATION_ERROR' });
+    expect(fetchSpy).toHaveBeenCalledTimes(callsBeforeValidation);
+  });
+
+  it('extractReminderWallClock và buildReminderStartsAtWithOffset giữ đúng offset theo múi giờ lịch (cả Temporal lẫn dự phòng Intl)', () => {
+    expect(extractReminderWallClock('2026-12-02T10:00:00+07:00', 'Asia/Ho_Chi_Minh')).toEqual({
+      valid: true,
+      date: '2026-12-02',
+      time: '10:00',
+      timeZone: 'Asia/Ho_Chi_Minh',
+    });
+    expect(extractReminderWallClock('2026-12-02T03:00:00Z', 'Asia/Ho_Chi_Minh')).toEqual({
+      valid: true,
+      date: '2026-12-02',
+      time: '10:00',
+      timeZone: 'Asia/Ho_Chi_Minh',
+    });
+
+    const vn11 = buildReminderStartsAtWithOffset({
+      date: '2026-12-02',
+      time: '11:00',
+      timeZone: 'Asia/Ho_Chi_Minh',
+    });
+    expect(vn11).toMatchObject({
+      valid: true,
+      startsAt: '2026-12-02T11:00:00+07:00',
+      offset: '+07:00',
+      dstConflict: false,
+    });
+
+    // Kiểm tra phát hiện DST gap ở America/New_York (02:30 ngày 09/03/2025 bị nhảy giờ)
+    const dstGap = buildReminderStartsAtWithOffset({
+      date: '2025-03-09',
+      time: '02:30',
+      timeZone: 'America/New_York',
+    });
+    expect(dstGap.valid).toBe(true);
+    expect(dstGap.dstConflict).toBe(true);
+    expect(hasExplicitDateTimeOffset(dstGap.startsAt)).toBe(true);
+
+    // Từ chối ngày không tồn tại trên lịch
+    expect(
+      buildReminderStartsAtWithOffset({
+        date: '2026-02-30',
+        time: '10:00',
+        timeZone: 'Asia/Ho_Chi_Minh',
+      }).valid,
+    ).toBe(false);
+
+    // Kiểm tra nhánh dự phòng Intl khi Temporal không tồn tại
+    const originalTemporal = globalThis.Temporal;
+    vi.stubGlobal('Temporal', undefined);
+    try {
+      expect(extractReminderWallClock('2026-12-02T03:00:00Z', 'Asia/Ho_Chi_Minh')).toEqual({
+        valid: true,
+        date: '2026-12-02',
+        time: '10:00',
+        timeZone: 'Asia/Ho_Chi_Minh',
+      });
+      expect(
+        buildReminderStartsAtWithOffset({
+          date: '2026-12-02',
+          time: '11:00',
+          timeZone: 'Asia/Ho_Chi_Minh',
+        }),
+      ).toMatchObject({
+        valid: true,
+        startsAt: '2026-12-02T11:00:00+07:00',
+        offset: '+07:00',
+        dstConflict: false,
+      });
+      expect(
+        buildReminderStartsAtWithOffset({
+          date: '2025-07-10',
+          time: '09:00',
+          timeZone: 'America/New_York',
+        }),
+      ).toMatchObject({
+        valid: true,
+        startsAt: '2025-07-10T09:00:00-04:00',
+        offset: '-04:00',
+      });
+    } finally {
+      vi.stubGlobal('Temporal', originalTemporal);
+    }
   });
 });

@@ -7,6 +7,58 @@
  */
 
 const DISPLAY_LOCALE = 'vi-VN';
+const WALL_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const WALL_TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
+
+function pad4(value) {
+  return String(value).padStart(4, '0');
+}
+
+function formatOffsetMinutes(totalMinutes) {
+  const sign = totalMinutes < 0 ? '-' : '+';
+  const abs = Math.abs(Math.round(totalMinutes));
+  const hours = Math.floor(abs / 60);
+  const minutes = abs % 60;
+  return `${sign}${pad2(hours)}:${pad2(minutes)}`;
+}
+
+function getZonedDatePartsIntl(date, timeZone) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+
+  const byType = {};
+  parts.forEach((part) => {
+    byType[part.type] = part.value;
+  });
+
+  const hourRaw = byType.hour === '24' ? '00' : byType.hour || '00';
+  return {
+    year: Number(byType.year),
+    month: Number(byType.month),
+    day: Number(byType.day),
+    hour: Number(hourRaw),
+    minute: Number(byType.minute),
+    second: Number(byType.second || '0'),
+  };
+}
+
+function getTimeZoneOffsetMinutesIntl(utcMs, timeZone) {
+  const p = getZonedDatePartsIntl(new Date(utcMs), timeZone);
+  const asUtcMs = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return Math.round((asUtcMs - utcMs) / 60_000);
+}
 
 export function isValidIanaTimeZone(timeZone) {
   if (typeof timeZone !== 'string' || !timeZone.trim()) return false;
@@ -83,6 +135,169 @@ export function formatLeadMinutesLabel(leadMinutes) {
     return 'Đúng giờ họp (trước 0 phút)';
   }
   return `Trước ${minutes} phút`;
+}
+
+/**
+ * Tách chuỗi startsAt sang ngày/giờ wall-clock (YYYY-MM-DD, HH:MM) theo đúng múi giờ IANA của lịch
+ * để đổ vào form đổi giờ mà không bị lệch theo múi giờ cục bộ của trình duyệt.
+ */
+export function extractReminderWallClock(startsAt, timeZone) {
+  const rawStartsAt = typeof startsAt === 'string' ? startsAt.trim() : '';
+  const rawTimezone = typeof timeZone === 'string' ? timeZone.trim() : '';
+  const effectiveTimeZone = isValidIanaTimeZone(rawTimezone) ? rawTimezone : 'UTC';
+
+  if (!rawStartsAt) {
+    return { valid: false, date: '', time: '', timeZone: effectiveTimeZone };
+  }
+
+  if (typeof globalThis.Temporal?.Instant?.from === 'function') {
+    try {
+      const instant = globalThis.Temporal.Instant.from(rawStartsAt);
+      const zdt = instant.toZonedDateTimeISO(effectiveTimeZone);
+      return {
+        valid: true,
+        date: `${pad4(zdt.year)}-${pad2(zdt.month)}-${pad2(zdt.day)}`,
+        time: `${pad2(zdt.hour)}:${pad2(zdt.minute)}`,
+        timeZone: effectiveTimeZone,
+      };
+    } catch {
+      // Dự phòng sang Intl.DateTimeFormat
+    }
+  }
+
+  const parsed = new Date(rawStartsAt);
+  if (Number.isNaN(parsed.getTime())) {
+    return { valid: false, date: '', time: '', timeZone: effectiveTimeZone };
+  }
+
+  const parts = getZonedDatePartsIntl(parsed, effectiveTimeZone);
+  return {
+    valid: true,
+    date: `${pad4(parts.year)}-${pad2(parts.month)}-${pad2(parts.day)}`,
+    time: `${pad2(parts.hour)}:${pad2(parts.minute)}`,
+    timeZone: effectiveTimeZone,
+  };
+}
+
+/**
+ * Ghép ngày (YYYY-MM-DD) và giờ (HH:MM) theo múi giờ IANA của lịch thành chuỗi RFC 3339 có offset
+ * (ví dụ 2026-12-02T11:00:00+07:00) cho PATCH /reminders/{reminderId}.
+ *
+ * Ưu tiên Temporal.ZonedDateTime.from() với kiểm tra disambiguation='reject' để phát hiện giờ
+ * rơi vào chuyển đổi DST, rồi chuẩn hóa an toàn bằng disambiguation='compatible'; tự dự phòng bằng
+ * Intl.DateTimeFormat hai lượt trên trình duyệt chưa có Temporal.
+ */
+export function buildReminderStartsAtWithOffset({ date, time, timeZone }) {
+  const normalizedDate = typeof date === 'string' ? date.trim() : '';
+  const normalizedTime = typeof time === 'string' ? time.trim() : '';
+  const rawTimezone = typeof timeZone === 'string' ? timeZone.trim() : '';
+  const effectiveTimeZone = isValidIanaTimeZone(rawTimezone) ? rawTimezone : 'UTC';
+
+  const dateMatch = WALL_DATE_PATTERN.exec(normalizedDate);
+  if (!dateMatch) {
+    return {
+      valid: false,
+      startsAt: '',
+      offset: '',
+      timeZone: effectiveTimeZone,
+      dstConflict: false,
+      error: 'Vui lòng chọn ngày họp hợp lệ (YYYY-MM-DD).',
+    };
+  }
+
+  const timeMatch = WALL_TIME_PATTERN.exec(normalizedTime);
+  if (!timeMatch) {
+    return {
+      valid: false,
+      startsAt: '',
+      offset: '',
+      timeZone: effectiveTimeZone,
+      dstConflict: false,
+      error: 'Vui lòng chọn giờ họp hợp lệ (HH:MM).',
+    };
+  }
+
+  const yearNum = Number(dateMatch[1]);
+  const monthNum = Number(dateMatch[2]);
+  const dayNum = Number(dateMatch[3]);
+  const hourNum = Number(timeMatch[1]);
+  const minuteNum = Number(timeMatch[2]);
+
+  const calendarCheck = new Date(Date.UTC(yearNum, monthNum - 1, dayNum));
+  if (
+    calendarCheck.getUTCFullYear() !== yearNum ||
+    calendarCheck.getUTCMonth() !== monthNum - 1 ||
+    calendarCheck.getUTCDate() !== dayNum
+  ) {
+    return {
+      valid: false,
+      startsAt: '',
+      offset: '',
+      timeZone: effectiveTimeZone,
+      dstConflict: false,
+      error: 'Ngày họp không tồn tại trên lịch.',
+    };
+  }
+
+  if (typeof globalThis.Temporal?.ZonedDateTime?.from === 'function') {
+    const inputStr = `${normalizedDate}T${normalizedTime}:00[${effectiveTimeZone}]`;
+    let dstConflict = false;
+    try {
+      globalThis.Temporal.ZonedDateTime.from(inputStr, { disambiguation: 'reject' });
+    } catch (err) {
+      if (err instanceof RangeError) {
+        dstConflict = true;
+      }
+    }
+
+    try {
+      const resolvedZdt = globalThis.Temporal.ZonedDateTime.from(inputStr, {
+        disambiguation: 'compatible',
+      });
+      const startsAt = resolvedZdt.toString({
+        timeZoneName: 'never',
+        smallestUnit: 'second',
+      });
+      return {
+        valid: true,
+        startsAt,
+        offset: resolvedZdt.offset,
+        timeZone: effectiveTimeZone,
+        dstConflict,
+        error: null,
+      };
+    } catch {
+      // Dự phòng sang Intl.DateTimeFormat
+    }
+  }
+
+  const targetWallUtcMs = Date.UTC(yearNum, monthNum - 1, dayNum, hourNum, minuteNum, 0);
+  const offset1 = getTimeZoneOffsetMinutesIntl(targetWallUtcMs, effectiveTimeZone);
+  let candidateUtcMs = targetWallUtcMs - offset1 * 60_000;
+  const offset2 = getTimeZoneOffsetMinutesIntl(candidateUtcMs, effectiveTimeZone);
+  if (offset2 !== offset1) {
+    candidateUtcMs = targetWallUtcMs - offset2 * 60_000;
+  }
+
+  const finalOffsetMinutes = getTimeZoneOffsetMinutesIntl(candidateUtcMs, effectiveTimeZone);
+  const resolvedParts = getZonedDatePartsIntl(new Date(candidateUtcMs), effectiveTimeZone);
+  const formattedOffset = formatOffsetMinutes(finalOffsetMinutes);
+  const dstConflict =
+    offset1 !== offset2 ||
+    resolvedParts.year !== yearNum ||
+    resolvedParts.month !== monthNum ||
+    resolvedParts.day !== dayNum ||
+    resolvedParts.hour !== hourNum ||
+    resolvedParts.minute !== minuteNum;
+
+  return {
+    valid: true,
+    startsAt: `${pad4(resolvedParts.year)}-${pad2(resolvedParts.month)}-${pad2(resolvedParts.day)}T${pad2(resolvedParts.hour)}:${pad2(resolvedParts.minute)}:00${formattedOffset}`,
+    offset: formattedOffset,
+    timeZone: effectiveTimeZone,
+    dstConflict,
+    error: null,
+  };
 }
 
 /**

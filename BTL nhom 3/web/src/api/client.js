@@ -7,6 +7,9 @@ const API_BASE = '/api/v1';
 const SESSION_STORAGE_KEY = 'smartschedule.session.v1';
 const AI_MENTION_PATTERN = /(?:^|[\s([{"'“‘])@ai(?=$|[\s,:;!?)\]}"'”’\u2026]|\.(?=$|\s))/iu;
 const ANALYSIS_RUN_PATH_PATTERN = /^\/api\/v1\/groups\/([^/]+)\/analysis-runs\/([^/]+)\/?$/;
+const REMINDER_ETAG_PATTERN = /^"v([1-9][0-9]*)"$/;
+const ISO_DATETIME_WITH_OFFSET_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 
 export const ANALYSIS_RUN_PENDING_STATUSES = Object.freeze(['queued', 'processing']);
 export const ANALYSIS_RUN_TERMINAL_STATUSES = Object.freeze(['completed', 'failed']);
@@ -16,6 +19,33 @@ export const ANALYSIS_RUN_OUTCOMES = Object.freeze([
   'no_action',
 ]);
 export const REMINDER_STATUSES = Object.freeze(['active', 'cancelled']);
+
+export function formatReminderETag(version) {
+  const numericVersion = Number(version);
+  if (!Number.isInteger(numericVersion) || numericVersion < 1) {
+    throw new ApiRequestError({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+      message: 'Phiên bản lịch (Reminder.version) không hợp lệ để tạo header If-Match.',
+    });
+  }
+  return `"v${numericVersion}"`;
+}
+
+export function parseReminderETag(etag) {
+  if (typeof etag !== 'string') return null;
+  const match = REMINDER_ETAG_PATTERN.exec(etag.trim());
+  if (!match) return null;
+  const parsed = Number.parseInt(match[1], 10);
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : null;
+}
+
+export function hasExplicitDateTimeOffset(value) {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!ISO_DATETIME_WITH_OFFSET_PATTERN.test(trimmed)) return false;
+  return !Number.isNaN(Date.parse(trimmed));
+}
 
 export function isAnalysisRunPending(status) {
   return status === 'queued' || status === 'processing';
@@ -349,8 +379,12 @@ function fallbackErrorMessage(status) {
       return 'Không tìm thấy tài nguyên yêu cầu.';
     case 409:
       return 'Dữ liệu bị trùng hoặc xung đột trạng thái.';
+    case 412:
+      return 'Phiên bản lịch đã thay đổi do một cập nhật khác.';
     case 422:
       return 'Dữ liệu đầu vào không hợp lệ.';
+    case 428:
+      return 'Yêu cầu cần header If-Match hợp lệ để cập nhật lịch.';
     default:
       return 'Không thể hoàn tất yêu cầu tới máy chủ.';
   }
@@ -684,6 +718,85 @@ export const coreApi = {
         typeof data?.nextCursor === 'string' && data.nextCursor.trim().length > 0
           ? data.nextCursor.trim()
           : null,
+    };
+  },
+
+  // Đổi giờ hoặc hủy lịch với If-Match ETag mạnh (T14-C05 · #50 / T14-W04 · #57)
+  async updateReminder(
+    token,
+    groupId,
+    reminderId,
+    { version, startsAt = undefined, status = undefined } = {},
+    { signal = undefined } = {},
+  ) {
+    const normalizedGroupId = typeof groupId === 'string' ? groupId.trim() : '';
+    const normalizedReminderId = typeof reminderId === 'string' ? reminderId.trim() : '';
+    if (!normalizedGroupId || !normalizedReminderId) {
+      throw new ApiRequestError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Thiếu groupId hoặc reminderId để cập nhật lịch nhắc.',
+      });
+    }
+
+    const ifMatch = formatReminderETag(version);
+    const hasStartsAt = startsAt !== undefined && startsAt !== null;
+    const hasStatus = status !== undefined && status !== null;
+
+    if (hasStartsAt === hasStatus) {
+      throw new ApiRequestError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Yêu cầu PATCH lịch phải gửi đúng một trong hai trường: startsAt hoặc status="cancelled".',
+      });
+    }
+
+    let body;
+    if (hasStartsAt) {
+      const normalizedStartsAt = typeof startsAt === 'string' ? startsAt.trim() : '';
+      if (!hasExplicitDateTimeOffset(normalizedStartsAt)) {
+        throw new ApiRequestError({
+          status: 422,
+          code: 'VALIDATION_ERROR',
+          message: 'Giờ họp mới (startsAt) phải đúng định dạng date-time có offset múi giờ.',
+        });
+      }
+      body = { startsAt: normalizedStartsAt };
+    } else {
+      const normalizedStatus = typeof status === 'string' ? status.trim() : '';
+      if (normalizedStatus !== 'cancelled') {
+        throw new ApiRequestError({
+          status: 422,
+          code: 'VALIDATION_ERROR',
+          message: 'Cập nhật trạng thái lịch chỉ hỗ trợ status="cancelled".',
+        });
+      }
+      body = { status: 'cancelled' };
+    }
+
+    const { status: httpStatus, headers, data } = await apiRequestWithResponse(
+      `/groups/${encodeURIComponent(normalizedGroupId)}/reminders/${encodeURIComponent(normalizedReminderId)}`,
+      {
+        method: 'PATCH',
+        token,
+        body,
+        headers: {
+          'If-Match': ifMatch,
+        },
+        signal,
+      },
+    );
+
+    const reminder = normalizeReminder(data);
+    const etag = headers.get('etag')?.trim() || null;
+    const etagVersion = parseReminderETag(etag);
+
+    return {
+      reminder,
+      etag,
+      etagVersion,
+      ifMatch,
+      httpStatus,
     };
   },
 };
