@@ -169,13 +169,12 @@ export function useAnalysisRunTracker({
 
   // Đồng bộ run bàn giao từ prop bên ngoài (ví dụ từ App hoặc test đứng riêng của W02)
   useEffect(() => {
-    if (!groupId || !externalLatestRun) return;
-    if (externalLatestRun.groupId !== groupId || !externalLatestRun.location) return;
+    if (!externalLatestRun?.groupId || !externalLatestRun.location) return;
 
     const extRunId = externalLatestRun.runId || externalLatestRun.id;
     if (!extRunId || dismissedRunIdsRef.current.has(extRunId)) return;
 
-    const existing = runsByGroupRef.current[groupId];
+    const existing = runsByGroupRef.current[externalLatestRun.groupId];
     if (existing && existing.runId === extRunId) return;
 
     startTrackingRun(externalLatestRun);

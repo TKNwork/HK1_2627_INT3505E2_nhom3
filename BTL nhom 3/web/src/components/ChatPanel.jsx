@@ -93,17 +93,28 @@ export function findMatchingClarificationMessage(messages, run) {
   );
   if (aiMessages.length === 0) return null;
 
-  if (run.triggerMessageId) {
-    const byReply = aiMessages.findLast((msg) => msg.replyToId === run.triggerMessageId);
-    if (byReply) return byReply;
-  }
+  if (!run.triggerMessageId) return null;
+  return aiMessages.findLast(msg => msg.replyToId === run.triggerMessageId) || null;
+}
 
-  if (Number.isInteger(run.triggerSeq)) {
-    const afterTrigger = aiMessages.find((msg) => msg.seq > run.triggerSeq);
-    if (afterTrigger) return afterTrigger;
-  }
-
-  return aiMessages.at(-1) || null;
+function TrackedAnalysisRun({ handoff, options, messages, reminders, bannerProps }) {
+  const { groupId } = options;
+  const { activeRun, retryTrackingRun, pauseTrackingRun, dismissTrackedRun } =
+    useAnalysisRunTracker({ ...options, externalLatestRun: handoff });
+  if (!activeRun) return null;
+  return (
+    <AnalysisRunStatusBanner
+      {...bannerProps}
+      run={activeRun}
+      matchedReminder={activeRun.outcome === 'scheduled'
+        ? reminders.find(reminder => reminder.id === activeRun.reminderId) || null
+        : null}
+      matchedClarificationMessage={findMatchingClarificationMessage(messages, activeRun)}
+      onRetryCheck={() => retryTrackingRun(groupId)}
+      onPauseTracking={() => pauseTrackingRun(groupId)}
+      onDismiss={() => dismissTrackedRun(groupId)}
+    />
+  );
 }
 
 export default function ChatPanel({
@@ -115,7 +126,7 @@ export default function ChatPanel({
   roomError,
   latestAnalysisRun = null,
   completedAnalysisRun = null,
-  matchedReminder = null,
+  reminders = [],
   reminderEvidenceIds = [],
   evidenceJumpRequest = null,
   onAnalysisRunCreated,
@@ -150,6 +161,16 @@ export default function ChatPanel({
   const [sendingByGroup, setSendingByGroup] = useState({});
   const [sendErrorByGroup, setSendErrorByGroup] = useState({});
   const [aiStateByGroup, setAiStateByGroup] = useState({});
+
+  const [handoffs, setHandoffs] = useState([]);
+  const [completedRuns, setCompletedRuns] = useState({});
+  const rememberRun = useCallback((run) => {
+    const id = run?.runId || run?.id;
+    if (!id || !run.groupId || !run.location) return;
+    setHandoffs(previous => previous.some(entry =>
+      entry.groupId === run.groupId && (entry.runId || entry.id) === id
+    ) ? previous : [...previous, run]);
+  }, []);
 
   const activeGroupIdRef = useRef(groupId);
   activeGroupIdRef.current = groupId;
@@ -215,6 +236,8 @@ export default function ChatPanel({
     setSendErrorByGroup({});
     aiStateByGroupRef.current = {};
     setAiStateByGroup({});
+    setHandoffs([]);
+    setCompletedRuns({});
     setResolvedEvidenceByGroup({});
     setResolvingEvidenceIdsByGroup({});
     setUnavailableEvidenceIdsByGroup({});
@@ -290,6 +313,7 @@ export default function ChatPanel({
 
   const handleTrackedRunCompleted = useCallback(
     (completedRun) => {
+      setCompletedRuns(previous => ({ ...previous, [completedRun.runId]: completedRun }));
       onAnalysisRunCompletedRef.current?.(completedRun);
       if (
         completedRun?.outcome === 'needs_clarification' &&
@@ -302,23 +326,9 @@ export default function ChatPanel({
     [syncLatestMessagesForClarification],
   );
 
-  const {
-    activeRun: activeTrackedRun,
-    startTrackingRun,
-    retryTrackingRun,
-    pauseTrackingRun,
-    dismissTrackedRun,
-  } = useAnalysisRunTracker({
-    token,
-    groupId,
-    currentUserId: currentUser?.id,
-    externalLatestRun: latestAnalysisRun,
-    pollIntervalMs: analysisPollIntervalMs,
-    requestTimeoutMs: analysisRequestTimeoutMs,
-    onAnalysisRunUpdated,
-    onAnalysisRunCompleted: handleTrackedRunCompleted,
-    onSessionExpired,
-  });
+  useEffect(() => {
+    rememberRun(latestAnalysisRun);
+  }, [latestAnalysisRun, rememberRun]);
 
   function updateAiOperation(group, triggerId, state) {
     const operations = { ...aiStateByGroupRef.current[group] };
@@ -375,30 +385,20 @@ export default function ChatPanel({
   const resolvingEvidenceIds = (groupId && resolvingEvidenceIdsByGroup[groupId]) || EMPTY_SET;
   const unavailableEvidenceIds = (groupId && unavailableEvidenceIdsByGroup[groupId]) || EMPTY_SET;
 
-  const activeClarificationRun = useMemo(() => {
-    if (
-      activeTrackedRun &&
-      activeTrackedRun.groupId === groupId &&
-      activeTrackedRun.status === 'completed' &&
-      activeTrackedRun.outcome === 'needs_clarification'
-    ) {
-      return activeTrackedRun;
-    }
-    if (
-      completedAnalysisRun &&
-      completedAnalysisRun.groupId === groupId &&
-      completedAnalysisRun.status === 'completed' &&
-      completedAnalysisRun.outcome === 'needs_clarification'
-    ) {
-      return completedAnalysisRun;
-    }
-    return null;
-  }, [activeTrackedRun, completedAnalysisRun, groupId]);
+  const roomCompletedRuns = useMemo(() => (
+    [...Object.values(completedRuns), completedAnalysisRun].filter(
+      run => run?.groupId === groupId && run.status === 'completed',
+    )
+  ), [completedRuns, completedAnalysisRun, groupId]);
 
-  const matchedClarificationMessage = useMemo(
-    () => findMatchingClarificationMessage(messages, activeClarificationRun),
-    [messages, activeClarificationRun],
-  );
+  const clarificationRunsByMessage = useMemo(() => {
+    const runs = new Map();
+    for (const run of roomCompletedRuns) {
+      const message = findMatchingClarificationMessage(messages, run);
+      if (message) runs.set(message.id, run);
+    }
+    return runs;
+  }, [messages, roomCompletedRuns]);
 
   const activeEvidenceIds = useMemo(() => {
     const seen = new Set();
@@ -414,24 +414,11 @@ export default function ChatPanel({
       });
     };
 
-    if (
-      activeTrackedRun &&
-      activeTrackedRun.groupId === groupId &&
-      activeTrackedRun.status === 'completed'
-    ) {
-      addIds(activeTrackedRun.evidenceMessageIds);
-    }
-    if (
-      completedAnalysisRun &&
-      completedAnalysisRun.groupId === groupId &&
-      completedAnalysisRun.status === 'completed'
-    ) {
-      addIds(completedAnalysisRun.evidenceMessageIds);
-    }
+    roomCompletedRuns.forEach(run => addIds(run.evidenceMessageIds));
     addIds(reminderEvidenceIds);
 
     return list;
-  }, [activeTrackedRun, completedAnalysisRun, reminderEvidenceIds, groupId]);
+  }, [roomCompletedRuns, reminderEvidenceIds]);
 
   const activeEvidenceIdSet = useMemo(() => new Set(activeEvidenceIds), [activeEvidenceIds]);
 
@@ -936,7 +923,6 @@ export default function ChatPanel({
     const originGroupId = operation.groupId;
     const triggerId = operation.payload.triggerMessageId;
     const activeToken = tokenToUse || latestTokenRef.current || token;
-    pauseTrackingRun(originGroupId);
 
     const pending = {
       phase: isRetry ? 'retrying' : 'creating',
@@ -979,7 +965,7 @@ export default function ChatPanel({
 
       updateAiOperation(originGroupId, triggerId, null);
 
-      startTrackingRun(handoff);
+      rememberRun(handoff);
       onAnalysisRunCreated?.(handoff);
       return handoff;
     } catch (err) {
@@ -1337,35 +1323,29 @@ export default function ChatPanel({
         ),
       )}
 
-      {activeTrackedRun && (
-        <AnalysisRunStatusBanner
-          run={activeTrackedRun}
-          matchedReminder={
-            activeTrackedRun.outcome === 'scheduled' &&
-            matchedReminder?.id === activeTrackedRun.reminderId
-              ? matchedReminder
-              : null
-          }
-          matchedClarificationMessage={
-            activeTrackedRun.outcome === 'needs_clarification'
-              ? matchedClarificationMessage
-              : null
-          }
-          syncingClarification={syncingClarification}
-          messagesById={messagesById}
-          resolvedEvidenceById={resolvedEvidenceById}
-          resolvingEvidenceIds={resolvingEvidenceIds}
-          unavailableEvidenceIds={unavailableEvidenceIds}
-          resolveSenderLabel={resolveSenderLabel}
-          onInspectEvidenceMessage={inspectEvidenceMessage}
-          onJumpToReminder={onJumpToReminder}
-          onJumpToMessage={focusOriginalMessage}
-          onReloadMessagesForClarification={() => syncLatestMessagesForClarification(groupId)}
-          onRetryCheck={() => retryTrackingRun(groupId)}
-          onPauseTracking={() => pauseTrackingRun(groupId)}
-          onDismiss={() => dismissTrackedRun(groupId)}
+      {handoffs.map(run => (
+        <TrackedAnalysisRun
+          key={run.groupId + '/' + (run.runId || run.id)}
+          handoff={run}
+          messages={messages}
+          reminders={reminders}
+          options={{
+            groupId, token, currentUserId: currentUser?.id,
+            pollIntervalMs: analysisPollIntervalMs,
+            requestTimeoutMs: analysisRequestTimeoutMs,
+            onAnalysisRunUpdated,
+            onAnalysisRunCompleted: handleTrackedRunCompleted,
+            onSessionExpired,
+          }}
+          bannerProps={{
+            syncingClarification, messagesById, resolvedEvidenceById,
+            resolvingEvidenceIds, unavailableEvidenceIds, resolveSenderLabel, onJumpToReminder,
+            onInspectEvidenceMessage: inspectEvidenceMessage,
+            onJumpToMessage: focusOriginalMessage,
+            onReloadMessagesForClarification: () => syncLatestMessagesForClarification(groupId),
+          }}
         />
-      )}
+      ))}
 
       <div className="messages-viewport" data-testid="messages-list">
         {loadingInitial ? (
@@ -1382,11 +1362,9 @@ export default function ChatPanel({
             const isHighlighted = highlightedMsgId === msg.id;
             const isFocusTarget = focusTarget?.id === msg.id;
             const isEvidenceReferenced = activeEvidenceIdSet.has(msg.id);
-            const isMatchedClarification = matchedClarificationMessage?.id === msg.id;
-            const clarificationEvidenceIds =
-              isMatchedClarification && Array.isArray(activeClarificationRun?.evidenceMessageIds)
-                ? activeClarificationRun.evidenceMessageIds
-                : [];
+            const clarificationRun = clarificationRunsByMessage.get(msg.id);
+            const isMatchedClarification = Boolean(clarificationRun);
+            const clarificationEvidenceIds = clarificationRun?.evidenceMessageIds || [];
 
             return (
               <article

@@ -783,6 +783,7 @@ describe('[T14-W01] Issue #54 · Gọi @AI từ tin nhắn thật trong phòng',
     expect(runPosts[2].idempotencyKey).toBe(firstKey);
     expect(runPosts[2].body).toEqual(runPosts[0].body);
     expect(server.createdRuns).toHaveLength(2);
-    expect(screen.getByTestId('ai-run-accepted')).toHaveAttribute('data-run-id', server.createdRuns[0].runId);
+    expect(screen.getAllByTestId('ai-run-accepted').map(banner => banner.dataset.runId))
+      .toContain(server.createdRuns[0].runId);
   });
 });

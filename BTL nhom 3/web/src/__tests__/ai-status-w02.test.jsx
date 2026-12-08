@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App.jsx';
@@ -321,6 +321,29 @@ describe('[T14-W02] Issue #55 · Theo dõi trạng thái lần phân tích qua L
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('Thử lại run đầu sau hai lỗi GET trong cùng phòng', async () => {
+    const server = createMockStatusServer({
+      runStepsFactory: () => [{ httpError: { status: 500, code: 'INTERNAL_ERROR', message: 'GET failed' } }],
+    });
+    vi.stubGlobal('fetch', vi.fn(server.fetchHandler));
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByTestId(`room-item-${GROUP_A}`));
+    for (const text of ['@AI lịch A', '@AI lịch B']) {
+      await user.type(await screen.findByLabelText(/Nội dung tin nhắn/i), text);
+      await user.click(screen.getByTestId('send-message-submit'));
+      await waitFor(() => expect(screen.getAllByTestId('ai-run-poll-error'))
+        .toHaveLength(text.endsWith('A') ? 1 : 2));
+    }
+    const [a, b] = server.createdRuns;
+    const firstBanner = screen.getAllByTestId('ai-run-accepted')
+      .find(banner => banner.dataset.runId === a.runId);
+    await user.click(within(firstBanner).getByRole('button', { name: /Kiểm tra lại kết quả/i }));
+    await waitFor(() => expect(server.getPollRequests(a.runId)).toHaveLength(2));
+    expect(server.getPollRequests(b.runId)).toHaveLength(1);
+    expect(server.createdRuns).toHaveLength(2);
   });
 
   it('Mô phỏng queued → processing → completed (scheduled): đọc theo Location có xác thực, chuyển dữ liệu sang W03, UI hết chờ và ngừng GET', async () => {
@@ -863,7 +886,7 @@ describe('[T14-W02] Issue #55 · Theo dõi trạng thái lần phân tích qua L
         groupDetail={{ id: GROUP_A, name: 'Phòng Đồ Án A', myRole: 'owner' }}
         members={[]}
         roomError={null}
-        analysisPollIntervalMs={80}
+        analysisPollIntervalMs={300}
         onSessionExpired={sessionExpiredSpy}
         latestAnalysisRun={{
           id: runId,
@@ -881,9 +904,9 @@ describe('[T14-W02] Issue #55 · Theo dõi trạng thái lần phân tích qua L
     });
 
     // 1. Dừng theo dõi thủ công -> không chạy tiếp poll theo timer
-    await user.click(screen.getByTestId('pause-poll-run-btn'));
+    fireEvent.click(screen.getByTestId('pause-poll-run-btn'));
     expect(await screen.findByTestId('ai-run-paused-notice')).toBeInTheDocument();
-    await sleep(120);
+    await sleep(350);
     expect(server.getPollRequests(runId)).toHaveLength(1);
 
     // 2. Kiểm tra lại -> gặp 401 -> kích hoạt onSessionExpired và dừng polling
