@@ -103,7 +103,7 @@ Mọi bước dự phòng dưới đây đều **chạy 100% local không cần 
 
 - **Ngày chạy thử bản dự phòng:** `08/12/2026` · **Commit nền:** `9b453d3` · **Nhánh:** `feat/t14-w06-demo-slides-backup`.
 - **Những gì đã chạy thử và xác minh thành công:**
-  1. Dựng và kiểm tra round-trip 9 slide PowerPoint ([`SmartSchedule-Tuan-14-Demo.pptx`](demo-tuan-14/SmartSchedule-Tuan-14-Demo.pptx), 84 phần tử, nhúng `architecture.png`, 0 cảnh báo).
+  1. Dựng và kiểm tra round-trip 9 slide PowerPoint ([`SmartSchedule-Tuan-14-Demo.pptx`](demo-tuan-14/SmartSchedule-Tuan-14-Demo.pptx), 102 phần tử, nhúng `architecture.png`, 0 cảnh báo).
   2. Kiểm chứng tự động gói demo & đường dẫn tài liệu/script bằng `npm run test:demo:check` (đối chiếu đủ 17 thao tác MVP khớp `openapi.yaml`).
   3. Diễn tập thành công bản dự phòng khi giả định **mất mạng / Telegram gián đoạn**:
      - `python "BTL nhom 3/services/ai/evaluate_dataset.py" --format json`: đạt **17/17 (`100%`)**, lưu tại `backup/ai-eval-report.json`.
