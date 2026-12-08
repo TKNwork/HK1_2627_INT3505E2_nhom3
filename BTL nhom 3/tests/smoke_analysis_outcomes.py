@@ -45,6 +45,9 @@ def main(base):
         assert [q["text"] for q in questions] == ([run["question"]] if run["question"] else [])
         assert bool(reminders) == (outcome == "scheduled")
         assert bool(questions) == (outcome == "needs_clarification")
+        status, _, page = call(base, "GET", path + "/reminders", token=token)
+        assert status == 200 and page["nextCursor"] is None
+        assert [r["id"] for r in page["items"]] == [str(r["id"]) for r in reminders]
         print(headers["Location"], json.dumps(run, ensure_ascii=False))
 
 
