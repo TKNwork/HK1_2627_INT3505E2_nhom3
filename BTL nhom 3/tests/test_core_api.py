@@ -263,10 +263,16 @@ class FakeDatabase:
                 rows.sort(key=lambda r: (r["joined_at"].timestamp(), str(r["id"])))
                 return FakeResult(rows[:limit])
 
-            if sql == "SELECT id FROM messages WHERE group_id = %s AND id = %s":
-                group_id, msg_id = params
-                msg = self.messages.get(msg_id)
-                return FakeResult([{"id": msg_id}] if msg and msg["group_id"] == group_id else [])
+            if sql == "SELECT id FROM messages WHERE group_id = %s AND sender_type = 'user' AND id = ANY(%s)":
+                group_id, wanted = params
+                rows = [
+                    {"id": mid}
+                    for mid in wanted
+                    if (message := self.messages.get(mid))
+                    and message["group_id"] == group_id
+                    and message["sender_type"] == "user"
+                ]
+                return FakeResult(rows)
 
             if sql.startswith("UPDATE groups SET last_message_seq = last_message_seq + 1"):
                 group_id = params[0]
