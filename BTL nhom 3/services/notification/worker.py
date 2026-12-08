@@ -56,13 +56,17 @@ class ReminderEvent(BaseModel):
         return self
 
 
+def lock_reminder(connection, reminder_id):
+    connection.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+        (str(reminder_id),),
+    )
+
+
 def apply_reminder_event(event: ReminderEvent) -> str:
     """Serialize version changes per reminder and commit them with the delivery changes."""
     with connect() as connection:
-        connection.execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-            (str(event.reminderId),),
-        )
+        lock_reminder(connection, event.reminderId)
         if connection.execute(
             "SELECT 1 FROM applied_reminder_events WHERE event_id = %s", (event.eventId,),
         ).fetchone():
@@ -103,7 +107,7 @@ def apply_reminder_event(event: ReminderEvent) -> str:
 
 
 def list_due_deliveries(limit=100):
-    """List eligible pending deliveries for the sender, using the PostgreSQL clock."""
+    """List candidates using the PostgreSQL clock. Recheck each candidate before sending."""
     with connect() as connection:
         return connection.execute(
             """SELECT reminder_id, version, user_id, scheduled_at
@@ -112,6 +116,34 @@ def list_due_deliveries(limit=100):
                ORDER BY scheduled_at, reminder_id, version, user_id LIMIT %s""",
             (limit,),
         ).fetchall()
+
+
+def deliver_if_current(candidate, deliver) -> bool:
+    """Call the sender only for a due, pending delivery of the current version.
+
+    The sender receives the connection and locked delivery row. It performs one
+    attempt and persists its result on that connection without committing it.
+    Keep the reminder lock until the attempt and its database update are complete.
+    """
+    reminder_id = candidate["reminder_id"]
+    with connect() as connection:
+        lock_reminder(connection, reminder_id)
+        delivery = connection.execute(
+            """SELECT d.* FROM reminder_deliveries d
+               WHERE d.reminder_id = %s AND d.version = %s AND d.user_id = %s
+                 AND d.status = 'pending' AND d.scheduled_at <= statement_timestamp()
+                 AND d.version = (
+                     SELECT CASE WHEN event_type <> 'reminder.cancelled' THEN version END
+                     FROM applied_reminder_events WHERE reminder_id = d.reminder_id
+                     ORDER BY version DESC LIMIT 1
+                 )
+               FOR UPDATE OF d""",
+            (reminder_id, candidate["version"], candidate["user_id"]),
+        ).fetchone()
+        if delivery is None:
+            return False
+        deliver(connection, delivery)
+    return True
 
 
 def ensure_group(queue):

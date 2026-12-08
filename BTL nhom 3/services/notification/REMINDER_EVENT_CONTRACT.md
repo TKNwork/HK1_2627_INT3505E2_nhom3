@@ -75,6 +75,20 @@ Khi áp dụng bản mới, worker chuyển các lượt `pending` hoặc `faile
 
 Để chạy lại các ca PostgreSQL, đặt `RUN_NOTIFICATION_DB_TESTS=1` và chạy `python -m unittest discover -s tests -p test_reminder_versions.py -v` trong thư mục Notification. Ca Redis dùng ba JSON mẫu. Nghiệm thu sự kiện do Core phát chờ #51.
 
+### Kiểm tra ngay trước khi gửi · #69
+
+`list_due_deliveries()` trả ứng viên để worker chọn. N05 gọi `deliver_if_current(candidate, deliver)` ngay trước mỗi lần gửi hoặc thử lại. Hàm dùng cùng khóa giao dịch theo `reminderId` với consumer, đọc lại lượt và chỉ gọi `deliver(connection, row)` khi lượt còn `pending`, đã đến hạn và thuộc phiên bản đang có hiệu lực.
+
+Callback ghi kết quả lần gửi trên connection được truyền vào. Worker giữ khóa qua lần gọi bot và commit kết quả, vì vậy sự kiện đổi hoặc hủy đã áp dụng sẽ chặn lần gửi từ ứng viên cũ. Nếu lần gửi lấy khóa trước, sự kiện hủy đợi giao dịch đó, rồi giữ lịch sử `sent`. Ranh giới này dựa vào thời điểm Notification **áp dụng** sự kiện, nên ca hủy qua API cần đối chiếu thêm độ trễ phát sự kiện từ Core. Nếu Telegram nhận tin nhưng PostgreSQL chưa commit kết quả, việc đối soát thuộc N05.
+
+| Timeline fixture | Kết quả |
+|---|---|
+| `33000000-0000-4000-8000-000000000001` · v1 · `09:45 +07:00` → `33000000-0000-4000-8000-000000000002` · v2 · `10:45 +07:00` | Sender đã chọn v1 vẫn bị chặn sau khi v2 áp dụng. Chỉ v2 còn đủ điều kiện. |
+| `33000000-0000-4000-8000-000000000003` · v3 · `sendAt=null` trước giờ gửi, sau đó phát lại v1 | Hết hạn vẫn có 0 lần gọi bot mô phỏng, kể cả người vắng trong danh sách hủy. |
+| Gửi thành công rồi áp dụng v3 | Bot mô phỏng được gọi đúng một lần và bản ghi `sent` được giữ lại. |
+
+Các ca gọi bot ở trên chạy bằng `test_reminder_versions.py` với PostgreSQL thật. Để kiểm tra timeline Redis, phát ba file mẫu `created → updated → cancelled` rồi phát lại `created` theo lệnh ở trên. Log ghi `applied` cho v1–v3 và `replay` cho v1 phát lại. Ca cập nhật qua API chờ #50 và #51.
+
 ### Chạy thử bằng Redis và PostgreSQL
 
 Chạy từ thư mục dự án trong PowerShell với cấu hình Compose demo.
