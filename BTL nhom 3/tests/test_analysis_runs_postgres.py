@@ -29,12 +29,13 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import analysis_queue, analysis_runs, database as database_module, migrate as migrator  # noqa: E402
 from app.main import app  # noqa: E402
+from test_core_storage_postgres import storage  # noqa: E402
 
 PASSWORD = "issue47-pass"
 
 
 @pytest.fixture
-def pg(monkeypatch, request):
+def pg(monkeypatch):
     dsn = os.environ.get("CORE_TEST_DSN")
     if not dsn:
         pytest.skip("Set CORE_TEST_DSN to run real PostgreSQL integration tests")
@@ -50,8 +51,7 @@ def pg(monkeypatch, request):
     monkeypatch.setattr(analysis_queue, "_dispatcher", None)
     app.dependency_overrides.clear()
     try:
-        if getattr(request, "param", "current") != "empty":
-            migrator.migrate()
+        migrator.migrate()
         yield connect
     finally:
         with psycopg.connect(dsn, connect_timeout=5) as connection:
@@ -200,6 +200,24 @@ def test_validation_errors_are_422_and_create_nothing(world, case):
         response = w.post(w.owner, **kwargs)
     assert_error(response, 422, "VALIDATION_ERROR")
     assert w.runs() == []
+
+
+@pytest.mark.parametrize("field", ["triggerMessageId", "focusMessageId"])
+def test_ai_message_rejected_as_trigger_or_focus(world, field):
+    with world.connect() as connection:
+        seq = connection.execute(
+            """UPDATE groups SET last_message_seq = last_message_seq + 1
+               WHERE id = %s RETURNING last_message_seq""",
+            (world.group,),
+        ).fetchone()["last_message_seq"]
+        ai_message_id = connection.execute(
+            """INSERT INTO messages (group_id, sender_type, text, seq)
+               VALUES (%s, 'ai', 'Câu hỏi làm rõ', %s) RETURNING id""",
+            (world.group, seq),
+        ).fetchone()["id"]
+    payload = {"triggerMessageId": world.trigger, field: str(ai_message_id)}
+    assert_error(world.post(world.owner, body=payload), 422, "VALIDATION_ERROR")
+    assert world.runs() == []
 
 
 def test_idempotency_key_length_boundaries(world):
@@ -494,10 +512,9 @@ def test_dispatcher_picks_up_committed_runs_via_wake_and_polling(world, monkeypa
     assert reminder_count(w, queued_before_start["id"]) == 1 and reminder_count(w, after_start["id"]) == 1
 
 
-@pytest.mark.parametrize("pg", ["empty"], indirect=True)
-def test_migration_003_recovers_legacy_processing_rows(pg):
-    connect = pg
-    # Start with an empty isolated schema and install exactly the legacy C01 migrations.
+def test_migration_003_recovers_legacy_processing_rows(storage):
+    connect = storage
+    # Start with only the C01 migrations before exercising the full upgrade.
     with connect() as connection:
         for name in ("001_core", "002_analysis_reminders"):
             connection.execute((CORE / f"migrations/{name}.sql").read_text(encoding="utf-8"))

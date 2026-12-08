@@ -1,6 +1,7 @@
 from datetime import timezone
 import hmac
 import json
+import re
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -15,13 +16,19 @@ from .rooms import RequestBody, decode_cursor, encode_cursor, group_id_from_path
 router = APIRouter(prefix="/api/v1", tags=["Lịch nhắc"])
 
 
-def timestamp_string(value):
-    if not isinstance(value, str) or "T" not in value.upper():
-        raise ValueError("Cần chuỗi date-time có múi giờ.")
+RFC3339 = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt](?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]"
+    r"(?:\.[0-9]+)?(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])",
+)
+
+
+def require_rfc3339(value: str) -> str:
+    if not isinstance(value, str) or RFC3339.fullmatch(value) is None:
+        raise ValueError("Thời điểm phải có định dạng RFC 3339 và kèm múi giờ.")
     return value
 
 
-Timestamp = Annotated[AwareDatetime, BeforeValidator(timestamp_string)]
+ReminderBound = Annotated[AwareDatetime, BeforeValidator(require_rfc3339)]
 
 
 def reminder_response(row):
@@ -38,8 +45,8 @@ def signature(group, status, start, end, position):
 
 @router.get("/groups/{groupId}/reminders", operation_id="listReminders")
 def list_reminders(groupId: str, status: Literal["active", "cancelled"] | None = None,
-                   start: Timestamp | None = Query(None, alias="from"),
-                   end: Timestamp | None = Query(None, alias="to"), cursor: str | None = None,
+                   start: ReminderBound | None = Query(None, alias="from"),
+                   end: ReminderBound | None = Query(None, alias="to"), cursor: str | None = None,
                    limit: int = Query(20, ge=1, le=100), user_id=Depends(room_user), connection=Depends(database)):
     group = group_id_from_path(groupId)
     require_membership(connection, group, user_id)
@@ -67,7 +74,7 @@ def list_reminders(groupId: str, status: Literal["active", "cancelled"] | None =
 
 
 class Reschedule(RequestBody):
-    startsAt: Timestamp
+    startsAt: ReminderBound
 
 
 class Cancel(RequestBody):
