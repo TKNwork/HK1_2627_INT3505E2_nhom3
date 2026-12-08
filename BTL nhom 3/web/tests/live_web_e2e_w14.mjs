@@ -18,9 +18,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const args = {
     webUrl: (process.env.WEB_BASE_URL || 'http://127.0.0.1:5173').replace(/\/$/, ''),
     demoPassword: process.env.DEMO_PASSWORD || 'SmartSchedule-demo-13',
@@ -44,9 +45,8 @@ function parseArgs(argv) {
   return args;
 }
 
-const config = parseArgs(process.argv.slice(2));
-
-async function request(
+async function apiRequest(
+  config,
   method,
   path,
   expectedStatus,
@@ -68,6 +68,7 @@ async function request(
     method,
     headers,
     body: payloadBody,
+    signal: AbortSignal.timeout(10000),
   });
 
   const text = await res.text();
@@ -113,7 +114,7 @@ function assertSameInstant(actual, expected, label) {
     `${label} phải là cùng thời điểm ${expected}, nhận ${actual}`);
 }
 
-async function pollAnalysisRun(token, locationPath) {
+async function waitForRun(config, token, locationPath) {
   const normalizedPath = locationPath.startsWith('/api/v1/')
     ? locationPath
     : locationPath.startsWith('/groups/')
@@ -124,7 +125,7 @@ async function pollAnalysisRun(token, locationPath) {
   const statusesSeen = [];
 
   while (Date.now() < deadline) {
-    const res = await request('GET', normalizedPath, 200, { token });
+    const res = await apiRequest(config, 'GET', normalizedPath, 200, { token });
     statusesSeen.push(res.data.status);
     if (res.data.status === 'completed' || res.data.status === 'failed') {
       return { run: res.data, statusesSeen };
@@ -137,7 +138,20 @@ async function pollAnalysisRun(token, locationPath) {
   );
 }
 
-async function main() {
+export async function runLiveJourney(config, {
+  checkWebPage = true,
+  scheduledDate,
+  updatedStartsAt = '2026-12-02T11:00:00+07:00',
+  onScheduled,
+  extraApiChecks,
+} = {}) {
+  const request = (...args) => apiRequest(config, ...args);
+  const pollAnalysisRun = (...args) => waitForRun(config, ...args);
+  const fixtureDate = scheduledDate ?? '2026-12-02';
+  const [year, month, day] = fixtureDate.split('-');
+  const dateLabel = `${day}/${month}`;
+  const closingDate = scheduledDate ? `${dateLabel}/${year}` : dateLabel;
+  const originalStartsAt = `${fixtureDate}T10:00:00+07:00`;
   const runTag = randomUUID().slice(0, 8);
   const trace = {
     runTag,
@@ -148,13 +162,15 @@ async function main() {
     rejections: {},
   };
 
-  console.log(`[1/7] Kiểm tra trang Web React và /health tại ${config.webUrl}...`);
+  console.log(`[1/7] Kiểm tra ${checkWebPage ? 'trang Web React và /health' : 'Gateway /health'} tại ${config.webUrl}...`);
   const healthRes = await fetch(`${config.webUrl}/health`);
   assert.equal(healthRes.status, 200, 'GET /health phải trả 200');
-  const indexRes = await fetch(`${config.webUrl}/`);
-  assert.equal(indexRes.status, 200, 'GET / phải trả 200');
-  const html = await indexRes.text();
-  assert.ok(html.includes('<div id="root"></div>'), 'Trang chủ Web phải chứa <div id="root"></div>');
+  if (checkWebPage) {
+    const indexRes = await fetch(`${config.webUrl}/`);
+    assert.equal(indexRes.status, 200, 'GET / phải trả 200');
+    const html = await indexRes.text();
+    assert.ok(html.includes('<div id="root"></div>'), 'Trang chủ Web phải chứa <div id="root"></div>');
+  }
 
   console.log('[2/7] Khởi tạo 3 phiên độc lập (owner, member, outsider) qua /api/v1/sessions...');
   const unauthMe = await request('GET', '/api/v1/me', 401, { expectedCode: 'UNAUTHENTICATED' });
@@ -210,7 +226,7 @@ async function main() {
   console.log('[4/7] Gửi hội thoại chốt 10h, gọi @AI (kèm kiểm tra Idempotency-Key), poll Location và đối chiếu lịch v1...');
   const m1 = await request('POST', `/api/v1/groups/${scheduledGroupId}/messages`, 201, {
     token: ownerToken,
-    body: { text: 'Họp ngày 02/12/2026 lúc 8h30 nhé?' },
+    body: { text: `Họp ngày ${dateLabel}/${year} lúc 8h30 nhé?` },
   });
   const m2 = await request('POST', `/api/v1/groups/${scheduledGroupId}/messages`, 201, {
     token: memberToken,
@@ -218,7 +234,7 @@ async function main() {
   });
   const m3 = await request('POST', `/api/v1/groups/${scheduledGroupId}/messages`, 201, {
     token: ownerToken,
-    body: { text: 'Chốt 10h ngày 02/12, nhắc trước 15 phút.' },
+    body: { text: `Chốt 10h ngày ${closingDate}, nhắc trước 15 phút.` },
   });
   const triggerMsg = await request('POST', `/api/v1/groups/${scheduledGroupId}/messages`, 201, {
     token: ownerToken,
@@ -279,7 +295,7 @@ async function main() {
   assert.equal(reminderV1.status, 'active');
   assert.equal(reminderV1.version, 1);
   assert.equal(reminderV1.leadMinutes, 15);
-  assertSameInstant(reminderV1.startsAt, '2026-12-02T10:00:00+07:00', 'Giờ lịch v1');
+  assertSameInstant(reminderV1.startsAt, originalStartsAt, 'Giờ lịch v1');
 
   const remindersV1Member = await request('GET', `/api/v1/groups/${scheduledGroupId}/reminders`, 200, {
     token: memberToken,
@@ -287,7 +303,12 @@ async function main() {
   const memberSawV1 = remindersV1Member.data.items.find((r) => r.id === scheduledRun.reminderId);
   assert.deepEqual(memberSawV1, reminderV1, 'Owner và member phải thấy cùng bản ghi lịch v1');
 
-  console.log('[5/7] Owner đổi 10h→11h (If-Match: "v1" → "v2"), kiểm tra 412/428/403, rồi hủy lịch và đọc lại từ member...');
+  if (onScheduled) {
+    await onScheduled({ groupId: scheduledGroupId, reminder: reminderV1, ownerId: ownerMe.data.id,
+      memberId: memberMe.data.id, remindersCount: remindersV1Owner.data.items.length });
+  }
+
+  console.log('[5/7] Owner đổi giờ (If-Match: "v1" → "v2"), kiểm tra 412/428/403, rồi hủy lịch và đọc lại từ member...');
   const patchedV2 = await request(
     'PATCH',
     `/api/v1/groups/${scheduledGroupId}/reminders/${reminderV1.id}`,
@@ -295,14 +316,14 @@ async function main() {
     {
       token: ownerToken,
       extraHeaders: { 'If-Match': '"v1"' },
-      body: { startsAt: '2026-12-02T11:00:00+07:00' },
+      body: { startsAt: updatedStartsAt },
     },
   );
   assert.equal(patchedV2.etag, '"v2"', 'PATCH thành công phải trả header ETag: "v2"');
   assert.equal(patchedV2.data.version, 2);
   assert.equal(patchedV2.data.status, 'active');
   assert.equal(patchedV2.data.leadMinutes, 15);
-  assertSameInstant(patchedV2.data.startsAt, '2026-12-02T11:00:00+07:00', 'Giờ sau PATCH v2');
+  assertSameInstant(patchedV2.data.startsAt, updatedStartsAt, 'Giờ sau PATCH v2');
 
   // Refresh/đọc lại từ tài khoản member sau khi owner đổi giờ
   const memberReloadV2 = await request('GET', `/api/v1/groups/${scheduledGroupId}/reminders`, 200, {
@@ -310,7 +331,7 @@ async function main() {
   });
   const memberItemV2 = memberReloadV2.data.items.find((r) => r.id === reminderV1.id);
   assert.equal(memberItemV2.version, 2);
-  assertSameInstant(memberItemV2.startsAt, '2026-12-02T11:00:00+07:00', 'Giờ v2 khi member đọc lại');
+  assertSameInstant(memberItemV2.startsAt, updatedStartsAt, 'Giờ v2 khi member đọc lại');
 
   // Ca từ chối 412: gửi If-Match cũ "v1" khi lịch đã là v2
   const err412 = await request(
@@ -363,7 +384,7 @@ async function main() {
   });
   const stillV2 = afterRejections.data.items.find((r) => r.id === reminderV1.id);
   assert.equal(stillV2.version, 2);
-  assertSameInstant(stillV2.startsAt, '2026-12-02T11:00:00+07:00', 'Giờ v2 sau các PATCH bị từ chối');
+  assertSameInstant(stillV2.startsAt, updatedStartsAt, 'Giờ v2 sau các PATCH bị từ chối');
   assert.equal(stillV2.status, 'active');
 
   // Owner hủy lịch (If-Match: "v2" -> ETag: "v3", status: "cancelled") -> member đọc lại thấy cancelled
@@ -505,7 +526,16 @@ async function main() {
     listRemindersRequestId: outReminders.data.requestId,
     patchReminderRequestId: outPatch.data.requestId,
   };
+  if (extraApiChecks) {
+    await extraApiChecks({ trace, request, pollAnalysisRun, ownerToken });
+  }
   trace.finishedAt = new Date().toISOString();
+  return trace;
+}
+
+async function main() {
+  const config = parseArgs(process.argv.slice(2));
+  const trace = await runLiveJourney(config);
 
   if (config.reportPath) {
     writeFileSync(config.reportPath, `${JSON.stringify(trace, null, 2)}\n`, 'utf8');
@@ -515,11 +545,13 @@ async function main() {
   console.log('=== TỔNG HỢP ID ĐỐI CHIẾU W05/N06 ===');
   console.log(JSON.stringify(trace, null, 2));
   console.log(
-    `PASS W14 Web Live E2E (runTag=${runTag}): owner/member/outsider, scheduled (v1->v2->v3), clarification (1 AI msg, 0 reminders), và các ca từ chối 401/403/409/412/428 đều khớp hợp đồng.`,
+    `PASS W14 Web Live E2E (runTag=${trace.runTag}): owner/member/outsider, scheduled (v1->v2->v3), clarification (1 AI msg, 0 reminders), và các ca từ chối 401/403/409/412/428 đều khớp hợp đồng.`,
   );
 }
 
-main().catch((err) => {
-  console.error('FAIL W14 Web Live E2E:', err?.message || err);
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error('FAIL W14 Web Live E2E:', err?.message || err);
+    process.exitCode = 1;
+  });
+}

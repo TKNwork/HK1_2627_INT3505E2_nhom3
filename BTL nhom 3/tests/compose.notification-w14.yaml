@@ -1,0 +1,31 @@
+services:
+  core:
+    ports: !reset []
+  ai:
+    ports: !reset []
+  gateway:
+    ports: !override ["127.0.0.1::8080"]
+  notification-worker:
+    command:
+      - sh
+      - -ec
+      - |
+        python -m migrate
+        exec python - <<'PY'
+        import os
+        from uuid import uuid4
+
+        from redis import Redis
+        from worker import consume
+
+
+        class DemoBot:
+            def call(self, method, parameters):
+                if method != "sendMessage" or parameters.get("chat_id") != 123 or not parameters.get("text"):
+                    raise AssertionError("Unexpected call to the N06 dummy bot")
+                return {"message_id": 1}
+
+
+        with Redis.from_url(os.environ["REDIS_URL"], socket_timeout=5, socket_connect_timeout=3) as queue:
+            consume(queue, f"n06-{uuid4()}", bot=DemoBot())
+        PY
