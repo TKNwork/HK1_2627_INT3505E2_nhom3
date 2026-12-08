@@ -15,12 +15,14 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from pydantic import ValidationError
+
 BASE_DIR = Path(__file__).resolve().parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from analyzer import analyze_conversation  # noqa: E402
-from schemas import AnalyzeRequest, AnalyzeResult, validate_pair  # noqa: E402
+from schemas import AnalyzeRequest, AnalyzeResult, InvalidEvidenceError, validate_pair  # noqa: E402
 
 DEFAULT_DATASET = BASE_DIR / "samples" / "vn_dataset.json"
 OUTCOME_ORDER = ("scheduled", "needs_clarification", "no_action")
@@ -77,17 +79,19 @@ def compare_case(
     case_id: str,
     case_name: str,
     expected: AnalyzeResult,
-    actual: AnalyzeResult,
+    actual: AnalyzeResult | None,
     contract_error: Optional[str] = None,
+    analyzer_error: Optional[str] = None,
 ) -> dict[str, Any]:
     exp_fields = extract_fields(expected)
-    act_fields = extract_fields(actual)
+    act_fields = extract_fields(actual) if actual is not None else None
 
-    classification_error = actual.outcome != expected.outcome
+    valid_output = actual is not None and contract_error is None
+    classification_error = valid_output and actual.outcome != expected.outcome
     field_errors: list[str] = []
 
     # Chỉ tính lỗi trích xuất trường khi outcome đã đúng, để tách bạch 2 nhóm lỗi.
-    if not classification_error:
+    if valid_output and not classification_error:
         if not _starts_at_matches(expected, actual):
             field_errors.append("startsAt")
         if exp_fields["location"] != act_fields["location"]:
@@ -100,7 +104,7 @@ def compare_case(
             field_errors.append("evidenceMessageIds")
 
     exact_match = (
-        contract_error is None
+        valid_output
         and not classification_error
         and len(field_errors) == 0
     )
@@ -112,6 +116,7 @@ def compare_case(
         "actual": act_fields,
         "exact_match": exact_match,
         "contract_error": contract_error,
+        "analyzer_error": analyzer_error,
         "classification_error": classification_error,
         "field_errors": field_errors,
     }
@@ -133,12 +138,14 @@ def evaluate_dataset(
             "classification_errors": 0,
             "field_error_cases": 0,
             "contract_errors": 0,
+            "analyzer_errors": 0,
         }
         for outcome in OUTCOME_ORDER
     }
 
     classification_error_cases: list[str] = []
     contract_error_cases: list[str] = []
+    analyzer_error_cases: list[str] = []
     field_error_cases: list[str] = []
     field_extraction_errors: dict[str, dict[str, Any]] = {
         field: {"count": 0, "cases": []} for field in EXTRACTION_FIELDS
@@ -148,13 +155,16 @@ def evaluate_dataset(
     for case in cases:
         req = AnalyzeRequest(**case["request"])
         expected = AnalyzeResult(**case["expected"])
-        actual = analyzer_fn(req)
-
-        contract_error: Optional[str] = None
+        actual = None
+        contract_error = None
+        analyzer_error = None
         try:
+            actual = AnalyzeResult.model_validate(analyzer_fn(req))
             validate_pair(req, actual)
-        except Exception as exc:  # noqa: BLE001
+        except (InvalidEvidenceError, ValidationError) as exc:
             contract_error = str(exc)
+        except Exception as exc:  # noqa: BLE001
+            analyzer_error = f"{type(exc).__name__}: {exc}"
 
         row = compare_case(
             case_id=case["id"],
@@ -162,6 +172,7 @@ def evaluate_dataset(
             expected=expected,
             actual=actual,
             contract_error=contract_error,
+            analyzer_error=analyzer_error,
         )
         evaluated_cases.append(row)
 
@@ -177,6 +188,10 @@ def evaluate_dataset(
         if contract_error is not None:
             bucket["contract_errors"] += 1
             contract_error_cases.append(case["id"])
+
+        if analyzer_error is not None:
+            bucket["analyzer_errors"] += 1
+            analyzer_error_cases.append(case["id"])
 
         if row["classification_error"]:
             bucket["classification_errors"] += 1
@@ -194,7 +209,7 @@ def evaluate_dataset(
 
     return {
         "metadata": {
-            "commit": get_git_commit(dataset_path.parent),
+            "commit": get_git_commit(),
             "dataset_path": str(dataset_path.name),
             "dataset_version": raw.get("version", "unknown"),
             "dataset_sha256": dataset_sha256,
@@ -221,6 +236,10 @@ def evaluate_dataset(
                     "count": len(contract_error_cases),
                     "cases": contract_error_cases,
                 },
+                "analyzer_errors": {
+                    "count": len(analyzer_error_cases),
+                    "cases": analyzer_error_cases,
+                },
             },
         },
     }
@@ -237,6 +256,9 @@ def _fmt_val(value: Any) -> str:
     return f"`{text}`" if isinstance(value, (int, float)) else text
 
 
+_MISSING_OUTPUT = object()
+
+
 def _fmt_pair(exp_val: Any, act_val: Any, is_code: bool = False) -> str:
     def _render(v: Any) -> str:
         if v is None:
@@ -248,6 +270,8 @@ def _fmt_pair(exp_val: Any, act_val: Any, is_code: bool = False) -> str:
         raw_str = str(v).replace("|", "\\|")
         return f"`{raw_str}`" if is_code else raw_str
 
+    if act_val is _MISSING_OUTPUT:
+        return f"E: {_render(exp_val)} / A: —"
     if exp_val == act_val:
         return f"E=A: {_render(exp_val)}"
     return f"E: {_render(exp_val)} / A: {_render(act_val)}"
@@ -320,6 +344,11 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"{', '.join(errors['contract_errors']['cases']) or '—'} |"
     )
 
+    lines.append(
+        f"| Lỗi chạy bộ phân tích | {errors['analyzer_errors']['count']} | "
+        f"{', '.join(errors['analyzer_errors']['cases']) or '—'} |"
+    )
+
     lines.extend(
         [
             "",
@@ -333,12 +362,16 @@ def render_markdown(report: dict[str, Any]) -> str:
     for case in report["cases"]:
         exp = case["expected"]
         act = case["actual"]
+        if act is None:
+            act = dict.fromkeys(exp, _MISSING_OUTPUT)
         if case["exact_match"]:
             status = "Đúng"
         else:
             reasons: list[str] = []
             if case["contract_error"]:
                 reasons.append("contract")
+            if case["analyzer_error"]:
+                reasons.append("analyzer")
             if case["classification_error"]:
                 reasons.append("outcome")
             reasons.extend(case["field_errors"])

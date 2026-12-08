@@ -1,11 +1,34 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { coreApi } from '../api/client.js';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  coreApi,
+  createAnalysisRunOperation,
+  hasAiMention,
+  isAbortError,
+} from '../api/client.js';
+import {
+  DEFAULT_ANALYSIS_POLL_INTERVAL_MS,
+  useAnalysisRunTracker,
+} from '../hooks/useAnalysisRunTracker.js';
+import { scrollToTargetElement } from '../utils/reminderFormat.js';
+import AnalysisRunStatusBanner from './AnalysisRunStatusBanner.jsx';
+import EvidenceReferences from './EvidenceReferences.jsx';
+
+const MAX_CLARIFICATION_SYNC_PAGES = 10;
+const MAX_EVIDENCE_SCAN_PAGES = 10;
+const MAX_EVIDENCE_LOAD_PAGES = 15;
+const EVIDENCE_SCAN_LIMIT = 100;
+const EMPTY_MAP = new Map();
+const EMPTY_SET = new Set();
 
 function mergeMessagesBySeq(existing, incoming) {
   const byId = new Map();
-  existing.forEach((msg) => byId.set(msg.id, msg));
-  incoming.forEach((msg) => byId.set(msg.id, msg));
-  return Array.from(byId.values()).sort((a, b) => a.seq - b.seq);
+  (existing || []).forEach((msg) => {
+    if (msg?.id) byId.set(msg.id, msg);
+  });
+  (incoming || []).forEach((msg) => {
+    if (msg?.id) byId.set(msg.id, msg);
+  });
+  return Array.from(byId.values()).toSorted((a, b) => a.seq - b.seq);
 }
 
 function formatTime(isoString) {
@@ -20,6 +43,80 @@ function formatTime(isoString) {
   });
 }
 
+function isRetryableAnalysisError(err) {
+  const status = Number(err?.status || 0);
+  return (
+    status === 0 ||
+    err?.code === 'NETWORK_ERROR' ||
+    status === 401 ||
+    status === 408 ||
+    status === 429 ||
+    status >= 500
+  );
+}
+
+export function resolveMessageSenderLabel(msg, { currentUser = null, membersByUserId = null } = {}) {
+  if (!msg) return 'Người dùng ứng dụng';
+  if (msg.senderType === 'ai') return msg.senderDisplayName || 'Trợ lý AI';
+  if (msg.senderDisplayName) return msg.senderDisplayName;
+  if (msg.senderId && msg.senderId === currentUser?.id) {
+    return `${currentUser.displayName} (Bạn)`;
+  }
+  const member = msg.senderId && membersByUserId ? membersByUserId.get(msg.senderId) : null;
+  if (member?.displayName) return member.displayName;
+  if (msg.senderId) return `Thành viên (${msg.senderId.slice(0, 8)})`;
+  return 'Người dùng ứng dụng';
+}
+
+/**
+ * Tìm đúng tin nhắn câu hỏi làm rõ do Core đăng (senderType='ai') tương ứng với AnalysisRun
+ * để hiển thị duy nhất một câu hỏi trong luồng chat, không thêm trùng khi đọc GET run và tải lịch sử.
+ */
+export function findMatchingClarificationMessage(messages, run) {
+  if (
+    !Array.isArray(messages) ||
+    !run ||
+    run.status !== 'completed' ||
+    run.outcome !== 'needs_clarification' ||
+    typeof run.question !== 'string' ||
+    !run.question.trim()
+  ) {
+    return null;
+  }
+
+  const targetText = run.question.trim();
+  const aiMessages = messages.filter(
+    (msg) =>
+      msg?.senderType === 'ai' &&
+      typeof msg.text === 'string' &&
+      msg.text.trim() === targetText,
+  );
+  if (aiMessages.length === 0) return null;
+
+  if (!run.triggerMessageId) return null;
+  return aiMessages.findLast(msg => msg.replyToId === run.triggerMessageId) || null;
+}
+
+function TrackedAnalysisRun({ handoff, options, messages, reminders, bannerProps }) {
+  const { groupId } = options;
+  const { activeRun, retryTrackingRun, pauseTrackingRun, dismissTrackedRun } =
+    useAnalysisRunTracker({ ...options, externalLatestRun: handoff });
+  if (!activeRun) return null;
+  return (
+    <AnalysisRunStatusBanner
+      {...bannerProps}
+      run={activeRun}
+      matchedReminder={activeRun.outcome === 'scheduled'
+        ? reminders.find(reminder => reminder.id === activeRun.reminderId) || null
+        : null}
+      matchedClarificationMessage={findMatchingClarificationMessage(messages, activeRun)}
+      onRetryCheck={() => retryTrackingRun(groupId)}
+      onPauseTracking={() => pauseTrackingRun(groupId)}
+      onDismiss={() => dismissTrackedRun(groupId)}
+    />
+  );
+}
+
 export default function ChatPanel({
   token,
   currentUser,
@@ -27,6 +124,18 @@ export default function ChatPanel({
   groupDetail,
   members,
   roomError,
+  latestAnalysisRun = null,
+  completedAnalysisRun = null,
+  reminders = [],
+  reminderEvidenceIds = [],
+  evidenceJumpRequest = null,
+  onAnalysisRunCreated,
+  onAnalysisRunUpdated,
+  onAnalysisRunCompleted,
+  onEvidenceContextChange,
+  onJumpToReminder,
+  analysisPollIntervalMs = DEFAULT_ANALYSIS_POLL_INTERVAL_MS,
+  analysisRequestTimeoutMs = 0,
   onSessionExpired,
 }) {
   const [messages, setMessages] = useState([]);
@@ -35,11 +144,221 @@ export default function ChatPanel({
   const [loadingInitial, setLoadingInitial] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [chatError, setChatError] = useState(null);
-  const [sendError, setSendError] = useState(null);
-  const [draftText, setDraftText] = useState('');
-  const [replyTarget, setReplyTarget] = useState(null);
-  const [sending, setSending] = useState(false);
   const [highlightedMsgId, setHighlightedMsgId] = useState(null);
+  const [pendingFocusMessageId, setPendingFocusMessageId] = useState(null);
+  const [syncingClarification, setSyncingClarification] = useState(false);
+
+  // Bộ nhớ tin làm căn cứ tra cứu ngoài trang lịch sử đang hiển thị (tách riêng theo groupId)
+  const [resolvedEvidenceByGroup, setResolvedEvidenceByGroup] = useState({});
+  const [resolvingEvidenceIdsByGroup, setResolvingEvidenceIdsByGroup] = useState({});
+  const [unavailableEvidenceIdsByGroup, setUnavailableEvidenceIdsByGroup] = useState({});
+
+  // Trạng thái soạn tin, gửi tin và gọi @AI được tách riêng theo từng groupId
+  // để người dùng đổi phòng giữa chừng không làm lệch request hay trộn giao diện.
+  const [draftByGroup, setDraftByGroup] = useState({});
+  const [replyTargetByGroup, setReplyTargetByGroup] = useState({});
+  const [focusTargetByGroup, setFocusTargetByGroup] = useState({});
+  const [sendingByGroup, setSendingByGroup] = useState({});
+  const [sendErrorByGroup, setSendErrorByGroup] = useState({});
+  const [aiStateByGroup, setAiStateByGroup] = useState({});
+
+  const [handoffs, setHandoffs] = useState([]);
+  const [completedRuns, setCompletedRuns] = useState({});
+  const rememberRun = useCallback((run) => {
+    const id = run?.runId || run?.id;
+    if (!id || !run.groupId || !run.location) return;
+    setHandoffs(previous => previous.some(entry =>
+      entry.groupId === run.groupId && (entry.runId || entry.id) === id
+    ) ? previous : [...previous, run]);
+  }, []);
+
+  const activeGroupIdRef = useRef(groupId);
+  activeGroupIdRef.current = groupId;
+
+  const latestTokenRef = useRef(token);
+  latestTokenRef.current = token;
+
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+
+  const nextCursorRef = useRef(nextCursor);
+  nextCursorRef.current = nextCursor;
+
+  const pageLimitRef = useRef(pageLimit);
+  pageLimitRef.current = pageLimit;
+
+  const isMountedRef = useRef(true);
+  const loadRequestSeqRef = useRef(0);
+  const aiStateByGroupRef = useRef({});
+  const sendingByGroupRef = useRef({});
+  const highlightScrollSeqRef = useRef(0);
+  const highlightTimerRef = useRef(null);
+  const clarificationSyncControllerRef = useRef(null);
+  const evidenceLoadControllerRef = useRef(null);
+
+  const onAnalysisRunCompletedRef = useRef(onAnalysisRunCompleted);
+  onAnalysisRunCompletedRef.current = onAnalysisRunCompleted;
+
+  const onSessionExpiredRef = useRef(onSessionExpired);
+  onSessionExpiredRef.current = onSessionExpired;
+
+  const abortBackgroundSyncs = useCallback(() => {
+    if (clarificationSyncControllerRef.current) {
+      clarificationSyncControllerRef.current.abort();
+      clarificationSyncControllerRef.current = null;
+    }
+    if (evidenceLoadControllerRef.current) {
+      evidenceLoadControllerRef.current.abort();
+      evidenceLoadControllerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      abortBackgroundSyncs();
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
+      }
+    };
+  }, [abortBackgroundSyncs]);
+
+  // Xóa trạng thái cục bộ theo phòng khi đổi tài khoản đang đăng nhập
+  useEffect(() => {
+    abortBackgroundSyncs();
+    setDraftByGroup({});
+    setReplyTargetByGroup({});
+    setFocusTargetByGroup({});
+    setSendingByGroup({});
+    sendingByGroupRef.current = {};
+    setSendErrorByGroup({});
+    aiStateByGroupRef.current = {};
+    setAiStateByGroup({});
+    setHandoffs([]);
+    setCompletedRuns({});
+    setResolvedEvidenceByGroup({});
+    setResolvingEvidenceIdsByGroup({});
+    setUnavailableEvidenceIdsByGroup({});
+    setHighlightedMsgId(null);
+    setPendingFocusMessageId(null);
+    setSyncingClarification(false);
+  }, [currentUser?.id, abortBackgroundSyncs]);
+
+  /**
+   * Đồng bộ các tin nhắn mới nhất từ Core khi run kết thúc với outcome=needs_clarification
+   * để hiển thị đúng tin câu hỏi do Core đăng (không tự chèn tin giả gây trùng).
+   */
+  const syncLatestMessagesForClarification = useCallback(async (originGroupId) => {
+    if (!originGroupId || activeGroupIdRef.current !== originGroupId) return;
+    const activeToken = latestTokenRef.current;
+    if (!activeToken) return;
+
+    if (clarificationSyncControllerRef.current) {
+      clarificationSyncControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    clarificationSyncControllerRef.current = controller;
+    setSyncingClarification(true);
+
+    try {
+      const currentMessages = messagesRef.current;
+      let cursor =
+        nextCursorRef.current ||
+        (currentMessages.length > 0
+          ? String(currentMessages[currentMessages.length - 1].seq)
+          : undefined);
+      const limit = pageLimitRef.current || 20;
+
+      for (let pageIdx = 0; pageIdx < MAX_CLARIFICATION_SYNC_PAGES; pageIdx += 1) {
+        if (!isMountedRef.current || activeGroupIdRef.current !== originGroupId) return;
+
+        const page = await coreApi.listMessages(
+          latestTokenRef.current || activeToken,
+          originGroupId,
+          { after: cursor, limit },
+          { signal: controller.signal },
+        );
+
+        if (!isMountedRef.current || activeGroupIdRef.current !== originGroupId) return;
+
+        const items = page?.items || [];
+        if (items.length > 0) {
+          setMessages((prev) => mergeMessagesBySeq(prev, items));
+        }
+
+        const returnedCursor = page?.nextCursor ?? null;
+        setNextCursor(returnedCursor);
+
+        if (!returnedCursor || returnedCursor === cursor) {
+          break;
+        }
+        cursor = returnedCursor;
+      }
+    } catch (err) {
+      if (isAbortError(err)) return;
+      if (err?.status === 401) {
+        onSessionExpiredRef.current?.(err.message);
+      }
+    } finally {
+      if (clarificationSyncControllerRef.current === controller) {
+        clarificationSyncControllerRef.current = null;
+      }
+      if (isMountedRef.current && activeGroupIdRef.current === originGroupId) {
+        setSyncingClarification(false);
+      }
+    }
+  }, []);
+
+  const handleTrackedRunCompleted = useCallback(
+    (completedRun) => {
+      setCompletedRuns(previous => ({ ...previous, [completedRun.runId]: completedRun }));
+      onAnalysisRunCompletedRef.current?.(completedRun);
+      if (
+        completedRun?.outcome === 'needs_clarification' &&
+        completedRun.groupId &&
+        activeGroupIdRef.current === completedRun.groupId
+      ) {
+        void syncLatestMessagesForClarification(completedRun.groupId);
+      }
+    },
+    [syncLatestMessagesForClarification],
+  );
+
+  useEffect(() => {
+    rememberRun(latestAnalysisRun);
+  }, [latestAnalysisRun, rememberRun]);
+
+  function updateAiOperation(group, triggerId, state) {
+    const operations = { ...aiStateByGroupRef.current[group] };
+    if (state) operations[triggerId] = state;
+    else delete operations[triggerId];
+    const next = { ...aiStateByGroupRef.current, [group]: operations };
+    aiStateByGroupRef.current = next;
+    setAiStateByGroup(next);
+  }
+
+  function setGroupEntry(setter, targetGroupId, value) {
+    setter((prev) => {
+      const next = { ...prev };
+      if (value === null || value === undefined || value === '' || value === false) {
+        delete next[targetGroupId];
+      } else {
+        next[targetGroupId] = value;
+      }
+      return next;
+    });
+  }
+
+  const draftText = groupId ? draftByGroup[groupId] || '' : '';
+  const replyTarget = groupId ? replyTargetByGroup[groupId] || null : null;
+  const focusTarget = groupId ? focusTargetByGroup[groupId] || null : null;
+  const sending = Boolean(groupId && sendingByGroup[groupId]);
+  const sendError = groupId ? sendErrorByGroup[groupId] || null : null;
+  const aiOperations = Object.values(aiStateByGroup[groupId] || {});
+
+  const draftHasAiMention = useMemo(() => hasAiMention(draftText), [draftText]);
 
   const membersByUserId = useMemo(() => {
     const map = new Map();
@@ -57,29 +376,239 @@ export default function ChatPanel({
     return map;
   }, [messages]);
 
-  function resolveSenderLabel(msg) {
-    if (msg.senderType === 'ai') return 'Trợ lý AI';
-    if (msg.senderDisplayName) return msg.senderDisplayName;
-    if (msg.senderId && msg.senderId === currentUser?.id) {
-      return `${currentUser.displayName} (Bạn)`;
+  const resolveSenderLabel = useCallback(
+    (msg) => resolveMessageSenderLabel(msg, { currentUser, membersByUserId }),
+    [currentUser, membersByUserId],
+  );
+
+  const resolvedEvidenceById = (groupId && resolvedEvidenceByGroup[groupId]) || EMPTY_MAP;
+  const resolvingEvidenceIds = (groupId && resolvingEvidenceIdsByGroup[groupId]) || EMPTY_SET;
+  const unavailableEvidenceIds = (groupId && unavailableEvidenceIdsByGroup[groupId]) || EMPTY_SET;
+
+  const roomCompletedRuns = useMemo(() => (
+    [...Object.values(completedRuns), completedAnalysisRun].filter(
+      run => run?.groupId === groupId && run.status === 'completed',
+    )
+  ), [completedRuns, completedAnalysisRun, groupId]);
+
+  const clarificationRunsByMessage = useMemo(() => {
+    const runs = new Map();
+    for (const run of roomCompletedRuns) {
+      const message = findMatchingClarificationMessage(messages, run);
+      if (message) runs.set(message.id, run);
     }
-    const member = msg.senderId ? membersByUserId.get(msg.senderId) : null;
-    if (member?.displayName) return member.displayName;
-    if (msg.senderId) return `Thành viên (${msg.senderId.slice(0, 8)})`;
-    return 'Người dùng ứng dụng';
-  }
+    return runs;
+  }, [messages, roomCompletedRuns]);
+
+  const activeEvidenceIds = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    const addIds = (ids) => {
+      if (!Array.isArray(ids)) return;
+      ids.forEach((rawId) => {
+        const id = typeof rawId === 'string' ? rawId.trim() : '';
+        if (id && !seen.has(id)) {
+          seen.add(id);
+          list.push(id);
+        }
+      });
+    };
+
+    roomCompletedRuns.forEach(run => addIds(run.evidenceMessageIds));
+    addIds(reminderEvidenceIds);
+
+    return list;
+  }, [roomCompletedRuns, reminderEvidenceIds]);
+
+  const activeEvidenceIdSet = useMemo(() => new Set(activeEvidenceIds), [activeEvidenceIds]);
+
+  const missingEvidenceIds = useMemo(() => {
+    if (!groupId || loadingInitial || roomError || chatError) return [];
+    return activeEvidenceIds.filter(
+      (id) =>
+        !messagesById.has(id) &&
+        !resolvedEvidenceById.has(id) &&
+        !unavailableEvidenceIds.has(id),
+    );
+  }, [
+    groupId,
+    loadingInitial,
+    roomError,
+    chatError,
+    activeEvidenceIds,
+    messagesById,
+    resolvedEvidenceById,
+    unavailableEvidenceIds,
+  ]);
+
+  const missingEvidenceKey = missingEvidenceIds.join(',');
+
+  // Tự động tra cứu nội dung tin làm căn cứ ngoài trang lịch sử đang hiển thị
+  // mà không làm gián đoạn phân trang hiện tại của người dùng.
+  useEffect(() => {
+    if (!groupId || !missingEvidenceKey) return undefined;
+
+    const originGroupId = groupId;
+    const targetIds = missingEvidenceKey.split(',').filter(Boolean);
+    const activeToken = latestTokenRef.current;
+    if (!activeToken || targetIds.length === 0) return undefined;
+
+    const controller = new AbortController();
+    let cancelled = false;
+
+    setResolvingEvidenceIdsByGroup((prev) => {
+      const nextSet = new Set(prev[originGroupId] || []);
+      targetIds.forEach((id) => nextSet.add(id));
+      return { ...prev, [originGroupId]: nextSet };
+    });
+
+    async function scanForEvidence() {
+      const remaining = new Set(targetIds);
+      const foundMessages = new Map();
+
+      async function scanFromCursor(startCursor) {
+        let cursor = startCursor;
+        for (let pageIdx = 0; pageIdx < MAX_EVIDENCE_SCAN_PAGES; pageIdx += 1) {
+          if (cancelled || !isMountedRef.current || activeGroupIdRef.current !== originGroupId) {
+            return;
+          }
+          const page = await coreApi.listMessages(
+            latestTokenRef.current || activeToken,
+            originGroupId,
+            { after: cursor, limit: EVIDENCE_SCAN_LIMIT },
+            { signal: controller.signal },
+          );
+          if (cancelled || !isMountedRef.current || activeGroupIdRef.current !== originGroupId) {
+            return;
+          }
+
+          const items = page?.items || [];
+          items.forEach((msg) => {
+            if (msg?.id && remaining.has(msg.id)) {
+              foundMessages.set(msg.id, msg);
+              remaining.delete(msg.id);
+            }
+          });
+
+          const returnedCursor = page?.nextCursor ?? null;
+          if (remaining.size === 0 || !returnedCursor || returnedCursor === cursor) {
+            break;
+          }
+          cursor = returnedCursor;
+        }
+      }
+
+      try {
+        const currentMessages = messagesRef.current;
+        const startCursor =
+          nextCursorRef.current ||
+          (currentMessages.length > 0
+            ? String(currentMessages[currentMessages.length - 1].seq)
+            : undefined);
+
+        await scanFromCursor(startCursor);
+
+        // Nếu vẫn còn tin căn cứ chưa thấy và trang hiện tại không bắt đầu từ seq 1, quét thêm từ đầu lịch sử
+        const firstSeq = currentMessages.length > 0 ? currentMessages[0].seq : null;
+        if (remaining.size > 0 && startCursor && firstSeq !== 1) {
+          await scanFromCursor(undefined);
+        }
+
+        if (cancelled || !isMountedRef.current || activeGroupIdRef.current !== originGroupId) {
+          return;
+        }
+
+        if (foundMessages.size > 0) {
+          setResolvedEvidenceByGroup((prev) => {
+            const nextMap = new Map(prev[originGroupId] || []);
+            foundMessages.forEach((msg, id) => nextMap.set(id, msg));
+            return { ...prev, [originGroupId]: nextMap };
+          });
+        }
+
+        if (remaining.size > 0) {
+          setUnavailableEvidenceIdsByGroup((prev) => {
+            const nextSet = new Set(prev[originGroupId] || []);
+            remaining.forEach((id) => nextSet.add(id));
+            return { ...prev, [originGroupId]: nextSet };
+          });
+        }
+      } catch (err) {
+        if (isAbortError(err) || cancelled || !isMountedRef.current) return;
+        if (err?.status === 401) {
+          onSessionExpiredRef.current?.(err.message);
+          return;
+        }
+        setUnavailableEvidenceIdsByGroup((prev) => {
+          const nextSet = new Set(prev[originGroupId] || []);
+          targetIds.forEach((id) => nextSet.add(id));
+          return { ...prev, [originGroupId]: nextSet };
+        });
+      } finally {
+        if (!cancelled && isMountedRef.current) {
+          setResolvingEvidenceIdsByGroup((prev) => {
+            const existingSet = prev[originGroupId];
+            if (!existingSet) return prev;
+            const nextSet = new Set(existingSet);
+            targetIds.forEach((id) => nextSet.delete(id));
+            return { ...prev, [originGroupId]: nextSet };
+          });
+        }
+      }
+    }
+
+    void scanForEvidence();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [groupId, missingEvidenceKey]);
+
+  // Chia sẻ bản đồ tin căn cứ của phòng hiện tại lên App để RemindersPanel dùng đồng nhất
+  useEffect(() => {
+    onEvidenceContextChange?.({
+      groupId,
+      messagesById,
+      resolvedEvidenceById,
+      resolvingEvidenceIds,
+      unavailableEvidenceIds,
+    });
+  }, [
+    groupId,
+    messagesById,
+    resolvedEvidenceById,
+    resolvingEvidenceIds,
+    unavailableEvidenceIds,
+    onEvidenceContextChange,
+  ]);
 
   async function fetchInitialMessages(activeGroupId, limitValue) {
     if (!activeGroupId) return;
+    const reqSeq = ++loadRequestSeqRef.current;
     setLoadingInitial(true);
     setChatError(null);
-    setSendError(null);
-    setReplyTarget(null);
     try {
-      const page = await coreApi.listMessages(token, activeGroupId, { limit: limitValue });
+      const page = await coreApi.listMessages(latestTokenRef.current || token, activeGroupId, {
+        limit: limitValue,
+      });
+      if (
+        !isMountedRef.current ||
+        loadRequestSeqRef.current !== reqSeq ||
+        activeGroupIdRef.current !== activeGroupId
+      ) {
+        return;
+      }
       setMessages(mergeMessagesBySeq([], page?.items || []));
       setNextCursor(page?.nextCursor ?? null);
     } catch (err) {
+      if (
+        !isMountedRef.current ||
+        loadRequestSeqRef.current !== reqSeq ||
+        activeGroupIdRef.current !== activeGroupId
+      ) {
+        return;
+      }
       if (err.status === 401) {
         onSessionExpired?.(err.message);
         return;
@@ -93,35 +622,224 @@ export default function ChatPanel({
         requestId: err.requestId || null,
       });
     } finally {
-      setLoadingInitial(false);
+      if (
+        isMountedRef.current &&
+        loadRequestSeqRef.current === reqSeq &&
+        activeGroupIdRef.current === activeGroupId
+      ) {
+        setLoadingInitial(false);
+      }
     }
   }
 
   useEffect(() => {
+    abortBackgroundSyncs();
+    setHighlightedMsgId(null);
+    setPendingFocusMessageId(null);
+    setSyncingClarification(false);
+
     if (!groupId) {
+      loadRequestSeqRef.current += 1;
       setMessages([]);
       setNextCursor(null);
       setChatError(null);
-      setSendError(null);
-      setReplyTarget(null);
+      setLoadingInitial(false);
+      setLoadingMore(false);
       return;
     }
+    setMessages([]);
+    setNextCursor(null);
     fetchInitialMessages(groupId, pageLimit);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupId, token, pageLimit]);
 
+  const focusOriginalMessage = useCallback(async (targetId) => {
+    if (!targetId) return;
+    const scrollSeq = ++highlightScrollSeqRef.current;
+    const element = document.getElementById(`msg-${targetId}`);
+
+    if (element) {
+      const completed = await scrollToTargetElement(element, {
+        isCancelled: () => !isMountedRef.current || highlightScrollSeqRef.current !== scrollSeq,
+      });
+      if (!completed) return;
+    } else if (!isMountedRef.current || highlightScrollSeqRef.current !== scrollSeq) {
+      return;
+    }
+
+    setHighlightedMsgId(targetId);
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      highlightTimerRef.current = null;
+      if (isMountedRef.current) {
+        setHighlightedMsgId((curr) => (curr === targetId ? null : curr));
+      }
+    }, 2500);
+  }, []);
+
+  // Tự động cuộn và làm nổi bật tin căn cứ ngay sau khi trang chứa tin đó được nạp vào danh sách
+  useEffect(() => {
+    if (!pendingFocusMessageId) return;
+    if (!messagesById.has(pendingFocusMessageId)) return;
+    const targetId = pendingFocusMessageId;
+    setPendingFocusMessageId(null);
+    void focusOriginalMessage(targetId);
+  }, [pendingFocusMessageId, messagesById, focusOriginalMessage]);
+
+  const inspectEvidenceMessage = useCallback(
+    async (evidenceId) => {
+      const originGroupId = activeGroupIdRef.current;
+      if (!originGroupId || !evidenceId) return;
+
+      if (messagesRef.current.some((msg) => msg.id === evidenceId)) {
+        await focusOriginalMessage(evidenceId);
+        return;
+      }
+
+      const activeToken = latestTokenRef.current;
+      if (!activeToken) return;
+
+      if (evidenceLoadControllerRef.current) {
+        evidenceLoadControllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      evidenceLoadControllerRef.current = controller;
+
+      // Xóa khỏi danh sách unavailable nếu người dùng chủ động thử tải lại
+      setUnavailableEvidenceIdsByGroup((prev) => {
+        const existingSet = prev[originGroupId];
+        if (!existingSet || !existingSet.has(evidenceId)) return prev;
+        const nextSet = new Set(existingSet);
+        nextSet.delete(evidenceId);
+        return { ...prev, [originGroupId]: nextSet };
+      });
+
+      setLoadingMore(true);
+      setChatError(null);
+
+      try {
+        const currentMessages = messagesRef.current;
+        let cursor =
+          nextCursorRef.current ||
+          (currentMessages.length > 0
+            ? String(currentMessages[currentMessages.length - 1].seq)
+            : undefined);
+        let foundInLoaded = false;
+
+        for (let pageIdx = 0; pageIdx < MAX_EVIDENCE_LOAD_PAGES; pageIdx += 1) {
+          if (!isMountedRef.current || activeGroupIdRef.current !== originGroupId) return;
+
+          const page = await coreApi.listMessages(
+            latestTokenRef.current || activeToken,
+            originGroupId,
+            { after: cursor, limit: pageLimitRef.current || 20 },
+            { signal: controller.signal },
+          );
+
+          if (!isMountedRef.current || activeGroupIdRef.current !== originGroupId) return;
+
+          const items = page?.items || [];
+          const returnedCursor = page?.nextCursor ?? null;
+
+          if (items.length > 0) {
+            setMessages((prev) => mergeMessagesBySeq(prev, items));
+            const matched = items.find((msg) => msg.id === evidenceId);
+            if (matched) {
+              foundInLoaded = true;
+              setResolvedEvidenceByGroup((prev) => {
+                const nextMap = new Map(prev[originGroupId] || []);
+                nextMap.set(matched.id, matched);
+                return { ...prev, [originGroupId]: nextMap };
+              });
+            }
+          }
+
+          setNextCursor(returnedCursor);
+
+          if (foundInLoaded || !returnedCursor || returnedCursor === cursor) {
+            break;
+          }
+          cursor = returnedCursor;
+        }
+
+        if (!isMountedRef.current || activeGroupIdRef.current !== originGroupId) return;
+
+        if (foundInLoaded) {
+          setPendingFocusMessageId(evidenceId);
+        } else {
+          setUnavailableEvidenceIdsByGroup((prev) => {
+            const nextSet = new Set(prev[originGroupId] || []);
+            nextSet.add(evidenceId);
+            return { ...prev, [originGroupId]: nextSet };
+          });
+        }
+      } catch (err) {
+        if (isAbortError(err)) return;
+        if (!isMountedRef.current || activeGroupIdRef.current !== originGroupId) return;
+        if (err?.status === 401) {
+          onSessionExpiredRef.current?.(err.message);
+          return;
+        }
+        setChatError({
+          status: err.status || 0,
+          code: err.code || 'ERROR',
+          message: err.message || 'Không thể tải trang chứa tin nhắn làm căn cứ.',
+          requestId: err.requestId || null,
+        });
+      } finally {
+        if (evidenceLoadControllerRef.current === controller) {
+          evidenceLoadControllerRef.current = null;
+        }
+        if (isMountedRef.current && activeGroupIdRef.current === originGroupId) {
+          setLoadingMore(false);
+        }
+      }
+    },
+    [focusOriginalMessage],
+  );
+
+  // Nhận yêu cầu đối chiếu tin căn cứ từ thẻ lịch ở RemindersPanel
+  useEffect(() => {
+    if (
+      !evidenceJumpRequest ||
+      !evidenceJumpRequest.messageId ||
+      evidenceJumpRequest.groupId !== groupId
+    ) {
+      return;
+    }
+    void inspectEvidenceMessage(evidenceJumpRequest.messageId);
+  }, [evidenceJumpRequest, groupId, inspectEvidenceMessage]);
+
   async function handleLoadMoreByCursor() {
     if (!groupId || !nextCursor || loadingMore) return;
+    const originGroupId = groupId;
+    const reqSeq = ++loadRequestSeqRef.current;
     setLoadingMore(true);
     setChatError(null);
     try {
-      const page = await coreApi.listMessages(token, groupId, {
+      const page = await coreApi.listMessages(latestTokenRef.current || token, originGroupId, {
         after: nextCursor,
         limit: pageLimit,
       });
+      if (
+        !isMountedRef.current ||
+        loadRequestSeqRef.current !== reqSeq ||
+        activeGroupIdRef.current !== originGroupId
+      ) {
+        return;
+      }
       setMessages((prev) => mergeMessagesBySeq(prev, page?.items || []));
       setNextCursor(page?.nextCursor ?? null);
     } catch (err) {
+      if (
+        !isMountedRef.current ||
+        loadRequestSeqRef.current !== reqSeq ||
+        activeGroupIdRef.current !== originGroupId
+      ) {
+        return;
+      }
       if (err.status === 401) {
         onSessionExpired?.(err.message);
         return;
@@ -133,28 +851,49 @@ export default function ChatPanel({
         requestId: err.requestId || null,
       });
     } finally {
-      setLoadingMore(false);
+      if (
+        isMountedRef.current &&
+        loadRequestSeqRef.current === reqSeq &&
+        activeGroupIdRef.current === originGroupId
+      ) {
+        setLoadingMore(false);
+      }
     }
   }
 
   async function handleRefreshNewMessages() {
     if (!groupId || loadingMore || loadingInitial) return;
-    // Nếu còn trang giữa chưa tải (nextCursor != null) hoặc danh sách đang rỗng, nạp lại hoặc tải tiếp theo cursor
+    const originGroupId = groupId;
     if (messages.length === 0) {
-      await fetchInitialMessages(groupId, pageLimit);
+      await fetchInitialMessages(originGroupId, pageLimit);
       return;
     }
     const cursorToUse = nextCursor || String(messages[messages.length - 1].seq);
+    const reqSeq = ++loadRequestSeqRef.current;
     setLoadingMore(true);
     setChatError(null);
     try {
-      const page = await coreApi.listMessages(token, groupId, {
+      const page = await coreApi.listMessages(latestTokenRef.current || token, originGroupId, {
         after: cursorToUse,
         limit: pageLimit,
       });
+      if (
+        !isMountedRef.current ||
+        loadRequestSeqRef.current !== reqSeq ||
+        activeGroupIdRef.current !== originGroupId
+      ) {
+        return;
+      }
       setMessages((prev) => mergeMessagesBySeq(prev, page?.items || []));
       setNextCursor(page?.nextCursor ?? null);
     } catch (err) {
+      if (
+        !isMountedRef.current ||
+        loadRequestSeqRef.current !== reqSeq ||
+        activeGroupIdRef.current !== originGroupId
+      ) {
+        return;
+      }
       if (err.status === 401) {
         onSessionExpired?.(err.message);
         return;
@@ -166,66 +905,257 @@ export default function ChatPanel({
         requestId: err.requestId || null,
       });
     } finally {
-      setLoadingMore(false);
+      if (
+        isMountedRef.current &&
+        loadRequestSeqRef.current === reqSeq &&
+        activeGroupIdRef.current === originGroupId
+      ) {
+        setLoadingMore(false);
+      }
+    }
+  }
+
+  async function submitAnalysisOperation(
+    operation,
+    { triggerSeq = null, triggerText = '', focusSeq = null } = {},
+    { attemptCount = 1, isRetry = false, tokenToUse = null } = {},
+  ) {
+    const originGroupId = operation.groupId;
+    const triggerId = operation.payload.triggerMessageId;
+    const activeToken = tokenToUse || latestTokenRef.current || token;
+
+    const pending = {
+      phase: isRetry ? 'retrying' : 'creating',
+      operation,
+      triggerSeq,
+      triggerText,
+      focusSeq,
+      attemptCount,
+      error: null,
+      retryable: false,
+    };
+    updateAiOperation(originGroupId, triggerId, pending);
+
+    try {
+      const accepted = await coreApi.createAnalysisRun(activeToken, originGroupId, {
+        triggerMessageId: operation.payload.triggerMessageId,
+        focusMessageId: operation.payload.focusMessageId ?? null,
+        idempotencyKey: operation.idempotencyKey,
+      });
+
+      if (!isMountedRef.current || aiStateByGroupRef.current[originGroupId]?.[triggerId] !== pending) {
+        return null;
+      }
+
+      const handoff = {
+        id: accepted.id,
+        runId: accepted.runId,
+        groupId: originGroupId,
+        status: accepted.status,
+        location: accepted.location,
+        hasLocationHeader: accepted.hasLocationHeader,
+        triggerMessageId: accepted.triggerMessageId,
+        focusMessageId: accepted.focusMessageId,
+        idempotencyKey: accepted.idempotencyKey,
+        triggerSeq,
+        triggerText,
+        focusSeq,
+        acceptedAt: new Date().toISOString(),
+      };
+
+      updateAiOperation(originGroupId, triggerId, null);
+
+      rememberRun(handoff);
+      onAnalysisRunCreated?.(handoff);
+      return handoff;
+    } catch (err) {
+      if (!isMountedRef.current || aiStateByGroupRef.current[originGroupId]?.[triggerId] !== pending) {
+        return null;
+      }
+
+      if (err.status === 401) {
+        onSessionExpired?.(err.message);
+      }
+
+      updateAiOperation(originGroupId, triggerId, {
+        ...pending,
+        phase: 'error',
+        error: {
+          status: err.status || 0,
+          code: err.code || 'ERROR',
+          message: err.message || 'Không thể tạo lần phân tích AI.',
+          requestId: err.requestId || null,
+        },
+        retryable: isRetryableAnalysisError(err),
+      });
+      return null;
+    }
+  }
+
+  async function handleRetryAnalysisRun(targetGroupId, triggerId) {
+    const current = aiStateByGroupRef.current[targetGroupId]?.[triggerId];
+    if (
+      !current ||
+      current.phase !== 'error' ||
+      !current.retryable ||
+      !current.operation
+    ) {
+      return;
+    }
+
+    await submitAnalysisOperation(
+      current.operation,
+      {
+        triggerSeq: current.triggerSeq,
+        triggerText: current.triggerText,
+        focusSeq: current.focusSeq,
+      },
+      {
+        attemptCount: (current.attemptCount || 1) + 1,
+        isRetry: true,
+        tokenToUse: latestTokenRef.current || token,
+      },
+    );
+  }
+
+  async function syncAfterSend(originGroupId, originToken, previousLastSeq, originPageLimit, created) {
+    // Nếu vẫn đang ở cuối lịch sử của đúng phòng ban đầu, đồng bộ tin xen kẽ từ thành viên khác
+    if (
+      isMountedRef.current &&
+      activeGroupIdRef.current === originGroupId &&
+      previousLastSeq
+    ) {
+      try {
+        const delta = await coreApi.listMessages(
+          latestTokenRef.current || originToken,
+          originGroupId,
+          {
+            after: previousLastSeq,
+            limit: originPageLimit,
+          },
+        );
+        if (isMountedRef.current && activeGroupIdRef.current === originGroupId) {
+          setMessages((prev) =>
+            mergeMessagesBySeq(prev, [...(delta?.items || []), created]),
+          );
+          setNextCursor(delta?.nextCursor ?? null);
+        }
+      } catch {
+        // Tin mới tạo đã được chèn vào danh sách trước đó
+      }
     }
   }
 
   async function handleSendMessage(event) {
     event.preventDefault();
-    if (!groupId || !draftText.trim() || sending) return;
-    setSending(true);
-    setSendError(null);
+    const originGroupId = groupId;
+    if (!originGroupId || sendingByGroupRef.current[originGroupId]) return;
+
+    const currentDraft = draftByGroup[originGroupId] || '';
+    const trimmedDraft = currentDraft.trim();
+    if (!trimmedDraft) return;
+
+    // Chụp toàn bộ ngữ cảnh tại thời điểm bấm gửi để giữ nguyên phòng & tin khi người dùng đổi phòng
+    const originToken = latestTokenRef.current || token;
+    const originReplyTarget = replyTargetByGroup[originGroupId] || null;
+    const originFocusTarget = focusTargetByGroup[originGroupId] || null;
+    const originPageLimit = pageLimit;
     const previousLastSeq =
-      nextCursor === null && messages.length > 0 ? String(messages[messages.length - 1].seq) : null;
+      nextCursor === null && messages.length > 0
+        ? String(messages[messages.length - 1].seq)
+        : null;
+
+    sendingByGroupRef.current[originGroupId] = true;
+    setGroupEntry(setSendingByGroup, originGroupId, true);
+    setGroupEntry(setSendErrorByGroup, originGroupId, null);
 
     try {
-      const created = await coreApi.createMessage(token, groupId, {
-        text: draftText,
-        replyToId: replyTarget?.id || null,
+      const created = await coreApi.createMessage(originToken, originGroupId, {
+        text: trimmedDraft,
+        replyToId: originReplyTarget?.id || null,
       });
-      setDraftText('');
-      setReplyTarget(null);
 
-      // Nếu đã ở cuối lịch sử, đồng bộ thêm các tin xen kẽ từ thành viên khác (nếu có)
-      if (previousLastSeq) {
-        try {
-          const delta = await coreApi.listMessages(token, groupId, {
-            after: previousLastSeq,
-            limit: pageLimit,
-          });
-          setMessages((prev) => mergeMessagesBySeq(prev, [...(delta?.items || []), created]));
-          setNextCursor(delta?.nextCursor ?? null);
-        } catch {
-          setMessages((prev) => mergeMessagesBySeq(prev, [created]));
-        }
-      } else {
+      if (!isMountedRef.current) return;
+
+      const savedText = created?.text || trimmedDraft;
+      const shouldTriggerAi = hasAiMention(savedText);
+
+      // Xóa nháp và trả lời của đúng phòng đã gửi (không đụng phòng người dùng vừa chuyển sang)
+      setGroupEntry(setDraftByGroup, originGroupId, '');
+      setGroupEntry(setReplyTargetByGroup, originGroupId, null);
+      if (shouldTriggerAi) {
+        setGroupEntry(setFocusTargetByGroup, originGroupId, null);
+      }
+
+      if (activeGroupIdRef.current === originGroupId) {
         setMessages((prev) => mergeMessagesBySeq(prev, [created]));
       }
+
+      // Chỉ gọi POST analysis-runs SAU KHI Core trả ID thật của tin @AI
+      if (shouldTriggerAi) {
+        if (!created?.id) {
+          setGroupEntry(setSendErrorByGroup, originGroupId, {
+            status: 500,
+            code: 'INVALID_RESPONSE',
+            message: 'Core không trả về ID tin nhắn sau khi lưu nên chưa thể gọi @AI.',
+            requestId: null,
+          });
+        } else {
+          const runGroupId = created.groupId || originGroupId;
+          const operation = createAnalysisRunOperation({
+            groupId: runGroupId,
+            triggerMessageId: created.id,
+            focusMessageId: originFocusTarget?.id || null,
+          });
+
+          void submitAnalysisOperation(
+            operation,
+            {
+              triggerSeq: created.seq ?? null,
+              triggerText: savedText,
+              focusSeq: originFocusTarget?.seq ?? null,
+            },
+            {
+              attemptCount: 1,
+              isRetry: false,
+              tokenToUse: latestTokenRef.current || originToken,
+            },
+          );
+        }
+      }
+
+      void syncAfterSend(originGroupId, originToken, previousLastSeq, originPageLimit, created);
     } catch (err) {
+      if (!isMountedRef.current) return;
       if (err.status === 401) {
         onSessionExpired?.(err.message);
         return;
       }
-      setSendError({
+      setGroupEntry(setSendErrorByGroup, originGroupId, {
         status: err.status || 0,
         code: err.code || 'ERROR',
         message: err.message || 'Không gửi được tin nhắn.',
         requestId: err.requestId || null,
       });
     } finally {
-      setSending(false);
+      delete sendingByGroupRef.current[originGroupId];
+      if (isMountedRef.current) {
+        setGroupEntry(setSendingByGroup, originGroupId, false);
+      }
     }
   }
 
-  function focusOriginalMessage(parentId) {
-    setHighlightedMsgId(parentId);
-    const element = document.getElementById(`msg-${parentId}`);
-    if (element && typeof element.scrollIntoView === 'function') {
-      element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-    window.setTimeout(() => {
-      setHighlightedMsgId((curr) => (curr === parentId ? null : curr));
-    }, 1800);
+  function handleToggleFocusTarget(msg) {
+    if (!groupId) return;
+    setFocusTargetByGroup((prev) => {
+      const next = { ...prev };
+      if (next[groupId]?.id === msg.id) {
+        delete next[groupId];
+      } else {
+        next[groupId] = msg;
+      }
+      return next;
+    });
   }
 
   if (!groupId) {
@@ -243,9 +1173,22 @@ export default function ChatPanel({
   }
 
   const effectiveError = chatError || roomError;
+  const submitLabel = sending
+    ? 'Đang gửi...'
+    : draftHasAiMention
+      ? replyTarget
+        ? 'Gửi trả lời & gọi @AI'
+        : 'Gửi & gọi @AI'
+      : replyTarget
+        ? 'Gửi trả lời'
+        : 'Gửi tin';
 
   return (
-    <section className="chat-panel" aria-label="Hội thoại trong phòng">
+    <section
+      className="chat-panel"
+      aria-label="Hội thoại trong phòng"
+      data-completed-run-id={completedAnalysisRun?.runId || ''}
+    >
       <header className="chat-header">
         <div>
           <h2 data-testid="chat-room-title">
@@ -301,6 +1244,109 @@ export default function ChatPanel({
         </div>
       )}
 
+      {aiOperations.map((aiState) =>
+        aiState.phase !== 'error' ? (
+          <div
+            key={aiState.operation.payload.triggerMessageId}
+            className="banner banner-info ai-run-banner"
+            role="progressbar"
+            aria-label="Đang gửi yêu cầu phân tích AI"
+            data-testid="ai-run-pending"
+          >
+            <div className="banner-title">
+              {aiState.phase === 'retrying'
+                ? `Đang thử gọi lại @AI (lần ${aiState.attemptCount})...`
+                : 'Đang tạo lần phân tích @AI...'}
+            </div>
+            <div className="banner-meta">
+              Tin kích hoạt: {aiState.triggerSeq ? `#${aiState.triggerSeq} · ` : ''}
+              <code>{aiState.operation.payload.triggerMessageId}</code>
+              {aiState.operation.payload.focusMessageId && (
+                <>
+                  {' · '}Ngữ cảnh:{' '}
+                  <code>{aiState.operation.payload.focusMessageId}</code>
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div
+            key={aiState.operation.payload.triggerMessageId}
+            className="banner banner-error ai-run-banner"
+            role="alert"
+            data-testid="ai-run-error"
+            data-idempotency-key={aiState.operation.idempotencyKey}
+            data-trigger-message-id={aiState.operation.payload.triggerMessageId}
+            data-focus-message-id={aiState.operation.payload.focusMessageId || ''}
+          >
+            <div className="banner-title">
+              Chưa tạo được lần phân tích @AI (
+              {aiState.error.status ? aiState.error.status : 'Mạng'} · {aiState.error.code})
+            </div>
+            <div>{aiState.error.message}</div>
+            <div className="banner-meta">
+              Tin nhắn đã được lưu (
+              {aiState.triggerSeq ? `#${aiState.triggerSeq} · ` : ''}
+              <code>{aiState.operation.payload.triggerMessageId}</code>).
+              {aiState.retryable
+                ? ' Bấm thử lại sẽ gửi lại đúng khóa và payload ban đầu để tránh tạo run trùng.'
+                : ''}
+            </div>
+            {aiState.error.requestId && (
+              <div className="banner-meta">Mã yêu cầu: {aiState.error.requestId}</div>
+            )}
+            <div className="ai-run-actions">
+              {aiState.retryable && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() =>
+                    handleRetryAnalysisRun(groupId, aiState.operation.payload.triggerMessageId)
+                  }
+                  data-testid="retry-analysis-run-btn"
+                >
+                  Thử gọi lại @AI
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() =>
+                  updateAiOperation(groupId, aiState.operation.payload.triggerMessageId, null)
+                }
+                data-testid="dismiss-ai-run-btn"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        ),
+      )}
+
+      {handoffs.map(run => (
+        <TrackedAnalysisRun
+          key={run.groupId + '/' + (run.runId || run.id)}
+          handoff={run}
+          messages={messages}
+          reminders={reminders}
+          options={{
+            groupId, token, currentUserId: currentUser?.id,
+            pollIntervalMs: analysisPollIntervalMs,
+            requestTimeoutMs: analysisRequestTimeoutMs,
+            onAnalysisRunUpdated,
+            onAnalysisRunCompleted: handleTrackedRunCompleted,
+            onSessionExpired,
+          }}
+          bannerProps={{
+            syncingClarification, messagesById, resolvedEvidenceById,
+            resolvingEvidenceIds, unavailableEvidenceIds, resolveSenderLabel, onJumpToReminder,
+            onInspectEvidenceMessage: inspectEvidenceMessage,
+            onJumpToMessage: focusOriginalMessage,
+            onReloadMessagesForClarification: () => syncLatestMessagesForClarification(groupId),
+          }}
+        />
+      ))}
+
       <div className="messages-viewport" data-testid="messages-list">
         {loadingInitial ? (
           <p className="empty-hint">Đang tải lịch sử hội thoại...</p>
@@ -310,19 +1356,32 @@ export default function ChatPanel({
           </p>
         ) : (
           messages.map((msg) => {
-            const isOwn = msg.senderId && msg.senderId === currentUser?.id;
+            const isAi = msg.senderType === 'ai';
+            const isOwn = !isAi && msg.senderId && msg.senderId === currentUser?.id;
             const parentMessage = msg.replyToId ? messagesById.get(msg.replyToId) : null;
             const isHighlighted = highlightedMsgId === msg.id;
+            const isFocusTarget = focusTarget?.id === msg.id;
+            const isEvidenceReferenced = activeEvidenceIdSet.has(msg.id);
+            const clarificationRun = clarificationRunsByMessage.get(msg.id);
+            const isMatchedClarification = Boolean(clarificationRun);
+            const clarificationEvidenceIds = clarificationRun?.evidenceMessageIds || [];
 
             return (
               <article
                 key={msg.id}
                 id={`msg-${msg.id}`}
+                tabIndex={-1}
                 data-testid={`message-item-${msg.id}`}
+                data-sender-type={msg.senderType || 'user'}
+                data-evidence-referenced={isEvidenceReferenced ? 'true' : 'false'}
+                data-ai-question={isMatchedClarification ? 'true' : 'false'}
                 className={[
                   'message-card',
-                  isOwn ? 'mine' : 'theirs',
+                  isAi ? 'ai-message' : isOwn ? 'mine' : 'theirs',
+                  isMatchedClarification ? 'ai-clarification' : '',
+                  isEvidenceReferenced ? 'evidence-referenced' : '',
                   isHighlighted ? 'highlighted' : '',
+                  isFocusTarget ? 'focus-selected' : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}
@@ -330,6 +1389,27 @@ export default function ChatPanel({
                 <div className="message-meta">
                   <strong className="sender-name">{resolveSenderLabel(msg)}</strong>
                   <span className="seq-tag">#{msg.seq}</span>
+                  {isAi && (
+                    <span
+                      className={isMatchedClarification ? 'ai-question-pill' : 'ai-pill'}
+                      data-testid={
+                        isMatchedClarification
+                          ? `ai-question-badge-${msg.id}`
+                          : `ai-badge-${msg.id}`
+                      }
+                    >
+                      {isMatchedClarification ? 'Câu hỏi làm rõ' : 'Phản hồi @AI'}
+                    </span>
+                  )}
+                  {isEvidenceReferenced && (
+                    <span
+                      className="evidence-pill"
+                      data-testid={`evidence-pill-${msg.id}`}
+                    >
+                      Căn cứ @AI
+                    </span>
+                  )}
+                  {isFocusTarget && <span className="focus-pill">Ngữ cảnh @AI</span>}
                   <time dateTime={msg.sentAt} className="sent-time">
                     {formatTime(msg.sentAt)}
                   </time>
@@ -358,11 +1438,43 @@ export default function ChatPanel({
 
                 <p className="message-text">{msg.text}</p>
 
+                {clarificationEvidenceIds.length > 0 && (
+                  <EvidenceReferences
+                    evidenceMessageIds={clarificationEvidenceIds}
+                    messagesById={messagesById}
+                    resolvedEvidenceById={resolvedEvidenceById}
+                    resolvingEvidenceIds={resolvingEvidenceIds}
+                    unavailableEvidenceIds={unavailableEvidenceIds}
+                    resolveSenderLabel={resolveSenderLabel}
+                    onInspectEvidenceMessage={inspectEvidenceMessage}
+                    compact
+                    heading={`Căn cứ câu hỏi (${clarificationEvidenceIds.length})`}
+                    testId={`message-evidence-${msg.id}`}
+                  />
+                )}
+
                 <div className="message-actions">
+                  {!isAi && (
+                    <button
+                      type="button"
+                      className={`link-btn${isFocusTarget ? ' link-btn-active' : ''}`}
+                      onClick={() => handleToggleFocusTarget(msg)}
+                      aria-pressed={isFocusTarget}
+                      aria-label={
+                        isFocusTarget
+                          ? `Bỏ ngữ cảnh @AI cho tin #${msg.seq}`
+                          : `Chọn ngữ cảnh @AI từ tin #${msg.seq}`
+                      }
+                      data-testid={`focus-btn-${msg.id}`}
+                    >
+                      {isFocusTarget ? 'Bỏ ngữ cảnh @AI' : 'Chọn ngữ cảnh @AI'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="link-btn"
-                    onClick={() => setReplyTarget(msg)}
+                    onClick={() => setGroupEntry(setReplyTargetByGroup, groupId, msg)}
+                    aria-label={`Trả lời tin #${msg.seq}`}
                     data-testid={`reply-btn-${msg.id}`}
                   >
                     Trả lời
@@ -396,6 +1508,9 @@ export default function ChatPanel({
             Lỗi gửi tin ({sendError.status} · {sendError.code}):
           </strong>{' '}
           {sendError.message}
+          {sendError.requestId && (
+            <div className="banner-meta">Mã yêu cầu: {sendError.requestId}</div>
+          )}
         </div>
       )}
 
@@ -409,10 +1524,34 @@ export default function ChatPanel({
             <button
               type="button"
               className="btn btn-secondary btn-xs"
-              onClick={() => setReplyTarget(null)}
+              onClick={() => setGroupEntry(setReplyTargetByGroup, groupId, null)}
             >
               Hủy trả lời
             </button>
+          </div>
+        )}
+
+        {focusTarget && (
+          <div className="focusing-banner" data-testid="active-focus-banner">
+            <div className="replying-info">
+              <strong>Ngữ cảnh @AI · #{focusTarget.seq}</strong> (
+              {resolveSenderLabel(focusTarget)}): <span>{focusTarget.text}</span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-xs"
+              onClick={() => setGroupEntry(setFocusTargetByGroup, groupId, null)}
+              data-testid="clear-focus-btn"
+            >
+              Hủy ngữ cảnh
+            </button>
+          </div>
+        )}
+
+        {draftHasAiMention && (
+          <div className="composer-ai-hint" data-testid="ai-trigger-hint">
+            Tin nhắn có <code>@AI</code>: sau khi Core lưu tin thành công, hệ thống sẽ tạo lần phân
+            tích tự động{focusTarget ? ` với ngữ cảnh #${focusTarget.seq}` : ''}.
           </div>
         )}
 
@@ -423,14 +1562,15 @@ export default function ChatPanel({
             rows={2}
             placeholder="Nhập tin nhắn trao đổi lịch họp (có thể gọi @AI)..."
             value={draftText}
-            onChange={(e) => setDraftText(e.target.value)}
+            onChange={(e) => setGroupEntry(setDraftByGroup, groupId, e.target.value)}
           />
           <button
             type="submit"
             className="btn btn-primary"
             disabled={sending || !draftText.trim()}
+            data-testid="send-message-submit"
           >
-            {sending ? 'Đang gửi...' : replyTarget ? 'Gửi trả lời' : 'Gửi tin'}
+            {submitLabel}
           </button>
         </div>
       </form>

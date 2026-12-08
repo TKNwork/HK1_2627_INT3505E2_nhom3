@@ -85,7 +85,7 @@ export default function MembersPanel({
   }
 
   return (
-    <aside className="members-panel" aria-label="Thành viên và quyền phòng">
+    <section className="members-panel" aria-label="Thành viên và quyền phòng">
       {isOwner && groupDetail?.inviteCode && (
         <div className="invite-box" data-testid="owner-invite-box">
           <div className="invite-box-header">
@@ -227,6 +227,6 @@ export default function MembersPanel({
           </button>
         )}
       </div>
-    </aside>
+    </section>
   );
 }

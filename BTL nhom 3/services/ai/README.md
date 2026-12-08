@@ -4,10 +4,12 @@ Dịch vụ phân tích hội thoại tiếng Việt nội bộ của SmartSched
 
 > **Trạng thái triển khai hiện tại (Pha 1 — Tuần 14):** AI Service chạy **bộ luật tiếng Việt (`analyzer.py`)**, hoàn toàn offline, không gọi mô hình LLM/Ollama và không lưu trạng thái (stateless). Kiến trúc Hybrid LLM (`context_builder` → `Ollama + Qwen2.5` → `validate_pair` + fallback `analyzer.py`) là định hướng mở rộng ở Pha 2.
 
-## Kiến trúc và luồng xử lý nội bộ
+## Luồng tích hợp dự kiến và biên AI đã kiểm thử
+
+AI Service đã được kiểm thử độc lập. Điểm nối Core → AI và luồng tới Notification thuộc phần tích hợp của C03 (#48).
 
 ```text
-Core Service (đã lọc senderType=ai, sắp xếp seq tăng dần)
+Core Service (theo thiết kế lọc senderType=ai và sắp xếp seq tăng dần)
   └─► POST /internal/analyze
         ├─► Lớp 1a (schemas.py): Validate AnalyzeRequest (sai -> HTTP 422)
         ├─► Phân tích (analyzer.py): Bộ luật tiếng Việt R1..R8
@@ -36,7 +38,8 @@ Core Service (đã lọc senderType=ai, sắp xếp seq tăng dần)
 Từ thư mục gốc repo:
 
 ```powershell
-# 1. Chạy toàn bộ bộ kiểm thử tự động (137 passed)
+# 1. Cài dependency và chạy bộ kiểm thử
+python -m pip install -r "BTL nhom 3/services/ai/requirements.txt" pytest httpx tzdata
 python -m pytest "BTL nhom 3/services/ai/tests" -v
 
 # 2. Chạy báo cáo đánh giá trên 17 ca chuẩn hóa (17/17 khớp hoàn toàn)

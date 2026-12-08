@@ -2,10 +2,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiRequestError,
   coreApi,
+  createAnalysisRunOperation,
+  createIdempotencyKey,
+  hasAiMention,
+  isAbortError,
+  isAnalysisRunPending,
+  isAnalysisRunTerminal,
   loadStoredSession,
+  normalizeAnalysisRun,
+  normalizeReminder,
+  resolveAnalysisRunLocation,
   saveStoredSession,
 } from '../api/client.js';
 import { parseGroupIdFromPath } from '../App.jsx';
+import { findMatchingClarificationMessage } from '../components/ChatPanel.jsx';
+import { computeReminderSchedule, sortReminders } from '../utils/reminderFormat.js';
 
 describe('API Client & Helpers Contract Tests', () => {
   afterEach(() => {
@@ -119,5 +130,547 @@ describe('API Client & Helpers Contract Tests', () => {
       expect(err.code).toBe('NETWORK_ERROR');
       expect(err.status).toBe(0);
     }
+  });
+
+  it('hasAiMention nhận diện đúng lệnh @AI và bỏ qua tin thường hoặc email', () => {
+    expect(hasAiMention('@AI nhắc cả nhóm họp lúc 10h, trước 15 phút.')).toBe(true);
+    expect(hasAiMention('@ai tạo lịch giúp nhóm.')).toBe(true);
+    expect(hasAiMention('Mọi người ơi @Ai chốt lịch nhé!')).toBe(true);
+    expect(hasAiMention('Chốt lịch nhé @AI.')).toBe(true);
+    expect(hasAiMention('(@AI) tổng hợp chủ đề này')).toBe(true);
+    expect(hasAiMention('Xin chào\n@AI tạo lịch')).toBe(true);
+
+    expect(hasAiMention('Họp ngày mai lúc 10h nhé')).toBe(false);
+    expect(hasAiMention('Gửi tài liệu tới contact@ai.com')).toBe(false);
+    expect(hasAiMention('Liên hệ @ai.vn để hỗ trợ')).toBe(false);
+    expect(hasAiMention('@airlines bay lúc 8h')).toBe(false);
+    expect(hasAiMention('@AI2 test')).toBe(false);
+    expect(hasAiMention('')).toBe(false);
+    expect(hasAiMention(null)).toBe(false);
+  });
+
+  it('createIdempotencyKey và createAnalysisRunOperation tạo khóa hợp lệ (1–128 ký tự) và phân biệt lần gọi mới', () => {
+    const k1 = createIdempotencyKey();
+    const k2 = createIdempotencyKey();
+    expect(k1.length).toBeGreaterThanOrEqual(1);
+    expect(k1.length).toBeLessThanOrEqual(128);
+    expect(k2).not.toBe(k1);
+
+    const opWithoutFocus = createAnalysisRunOperation({
+      groupId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      triggerMessageId: '10000000-0000-4000-8000-000000000001',
+    });
+    expect(opWithoutFocus.payload).toEqual({
+      triggerMessageId: '10000000-0000-4000-8000-000000000001',
+    });
+    expect('focusMessageId' in opWithoutFocus.payload).toBe(false);
+
+    const opWithFocus = createAnalysisRunOperation({
+      groupId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      triggerMessageId: '10000000-0000-4000-8000-000000000002',
+      focusMessageId: '10000000-0000-4000-8000-000000000001',
+    });
+    expect(opWithFocus.payload).toEqual({
+      triggerMessageId: '10000000-0000-4000-8000-000000000002',
+      focusMessageId: '10000000-0000-4000-8000-000000000001',
+    });
+    expect(opWithFocus.idempotencyKey).not.toBe(opWithoutFocus.idempotencyKey);
+  });
+
+  it('coreApi.createAnalysisRun gửi đúng header Authorization, Idempotency-Key, body và trả về Location từ 202', async () => {
+    const groupId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const runId = '11111111-1111-4111-8111-111111111111';
+    const expectedLocation = `/api/v1/groups/${groupId}/analysis-runs/${runId}`;
+
+    const fetchSpy = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: runId,
+          status: 'queued',
+        }),
+        {
+          status: 202,
+          headers: {
+            'Content-Type': 'application/json',
+            Location: expectedLocation,
+          },
+        },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const result1 = await coreApi.createAnalysisRun('tok-session-1', groupId, {
+      triggerMessageId: '22222222-2222-4222-8222-222222222222',
+      idempotencyKey: 'idem-key-1',
+    });
+
+    expect(fetchSpy.mock.calls[0][0]).toBe(`/api/v1/groups/${groupId}/analysis-runs`);
+    expect(fetchSpy.mock.calls[0][1].method).toBe('POST');
+    expect(fetchSpy.mock.calls[0][1].headers).toMatchObject({
+      Authorization: 'Bearer tok-session-1',
+      'Idempotency-Key': 'idem-key-1',
+      'Content-Type': 'application/json',
+    });
+    expect(JSON.parse(fetchSpy.mock.calls[0][1].body)).toEqual({
+      triggerMessageId: '22222222-2222-4222-8222-222222222222',
+    });
+    expect(result1).toMatchObject({
+      id: runId,
+      runId,
+      status: 'queued',
+      location: expectedLocation,
+      hasLocationHeader: true,
+      httpStatus: 202,
+      groupId,
+      triggerMessageId: '22222222-2222-4222-8222-222222222222',
+      focusMessageId: null,
+      idempotencyKey: 'idem-key-1',
+    });
+
+    await coreApi.createAnalysisRun('tok-session-1', groupId, {
+      triggerMessageId: '22222222-2222-4222-8222-222222222223',
+      focusMessageId: '22222222-2222-4222-8222-222222222220',
+      idempotencyKey: 'idem-key-2',
+    });
+    expect(JSON.parse(fetchSpy.mock.calls[1][1].body)).toEqual({
+      triggerMessageId: '22222222-2222-4222-8222-222222222223',
+      focusMessageId: '22222222-2222-4222-8222-222222222220',
+    });
+  });
+
+  it('coreApi.createAnalysisRun từ chối Idempotency-Key rỗng hoặc >128 ký tự và giữ lỗi 409 CONFLICT từ server', async () => {
+    const fetchSpy = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          code: 'CONFLICT',
+          message: 'Cùng Idempotency-Key nhưng payload khác.',
+          requestId: 'req-409-idem',
+        }),
+        { status: 409, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+
+    await expect(
+      coreApi.createAnalysisRun('tok-1', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', {
+        triggerMessageId: '22222222-2222-4222-8222-222222222222',
+        idempotencyKey: '',
+      }),
+    ).rejects.toMatchObject({ status: 422, code: 'VALIDATION_ERROR' });
+
+    await expect(
+      coreApi.createAnalysisRun('tok-1', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', {
+        triggerMessageId: '22222222-2222-4222-8222-222222222222',
+        idempotencyKey: 'k'.repeat(129),
+      }),
+    ).rejects.toMatchObject({ status: 422, code: 'VALIDATION_ERROR' });
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    await expect(
+      coreApi.createAnalysisRun('tok-1', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', {
+        triggerMessageId: '22222222-2222-4222-8222-222222222222',
+        idempotencyKey: 'conflict-key',
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'CONFLICT',
+      requestId: 'req-409-idem',
+    });
+  });
+
+  it('ném NETWORK_ERROR khi mất phản hồi giữa chừng lúc đọc body', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        status: 202,
+        ok: true,
+        headers: new Headers(),
+        async text() {
+          throw new TypeError('network connection lost while reading body');
+        },
+      })),
+    );
+
+    await expect(
+      coreApi.createAnalysisRun('tok-1', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', {
+        triggerMessageId: '22222222-2222-4222-8222-222222222222',
+        idempotencyKey: 'lost-body-key',
+      }),
+    ).rejects.toMatchObject({
+      name: 'ApiRequestError',
+      status: 0,
+      code: 'NETWORK_ERROR',
+    });
+  });
+
+  it('resolveAnalysisRunLocation chuẩn hóa Location hợp lệ (tương đối & same-origin) và từ chối cross-origin/sai tài nguyên', () => {
+    const groupId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const runId = '11111111-1111-4111-8111-111111111111';
+
+    expect(
+      resolveAnalysisRunLocation(`/api/v1/groups/${groupId}/analysis-runs/${runId}?source=header`),
+    ).toEqual({
+      apiPath: `/groups/${groupId}/analysis-runs/${runId}?source=header`,
+      location: `/api/v1/groups/${groupId}/analysis-runs/${runId}?source=header`,
+      groupId,
+      runId,
+    });
+
+    expect(resolveAnalysisRunLocation(`/groups/${groupId}/analysis-runs/${runId}`)).toEqual({
+      apiPath: `/groups/${groupId}/analysis-runs/${runId}`,
+      location: `/api/v1/groups/${groupId}/analysis-runs/${runId}`,
+      groupId,
+      runId,
+    });
+
+    const sameOriginUrl = `${window.location.origin}/api/v1/groups/${groupId}/analysis-runs/${runId}`;
+    expect(resolveAnalysisRunLocation(sameOriginUrl)).toEqual({
+      apiPath: `/groups/${groupId}/analysis-runs/${runId}`,
+      location: `/api/v1/groups/${groupId}/analysis-runs/${runId}`,
+      groupId,
+      runId,
+    });
+
+    expect(() =>
+      resolveAnalysisRunLocation(`https://evil.example.com/api/v1/groups/${groupId}/analysis-runs/${runId}`),
+    ).toThrowError(ApiRequestError);
+    expect(() =>
+      resolveAnalysisRunLocation(`//evil.example.com/api/v1/groups/${groupId}/analysis-runs/${runId}`),
+    ).toThrowError(ApiRequestError);
+    expect(() => resolveAnalysisRunLocation('/api/v1/me')).toThrowError(ApiRequestError);
+    expect(() => resolveAnalysisRunLocation('')).toThrowError(ApiRequestError);
+  });
+
+  it('phân biệt trạng thái pending/terminal và chuẩn hóa AnalysisRun từ GET Location', () => {
+    expect(isAnalysisRunPending('queued')).toBe(true);
+    expect(isAnalysisRunPending('processing')).toBe(true);
+    expect(isAnalysisRunPending('completed')).toBe(false);
+    expect(isAnalysisRunPending('failed')).toBe(false);
+
+    expect(isAnalysisRunTerminal('completed')).toBe(true);
+    expect(isAnalysisRunTerminal('failed')).toBe(true);
+    expect(isAnalysisRunTerminal('queued')).toBe(false);
+    expect(isAnalysisRunTerminal('processing')).toBe(false);
+
+    expect(
+      normalizeAnalysisRun(
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          status: 'failed',
+          outcome: null,
+          evidenceMessageIds: [],
+          reminderId: null,
+          question: null,
+          errorCode: 'AI_TIMEOUT',
+        },
+        {
+          groupId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          location: '/api/v1/groups/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/analysis-runs/11111111-1111-4111-8111-111111111111',
+        },
+      ),
+    ).toMatchObject({
+      id: '11111111-1111-4111-8111-111111111111',
+      runId: '11111111-1111-4111-8111-111111111111',
+      status: 'failed',
+      errorCode: 'AI_TIMEOUT',
+      outcome: null,
+    });
+
+    expect(() =>
+      normalizeAnalysisRun({
+        id: '11111111-1111-4111-8111-111111111111',
+        status: 'completed',
+        outcome: null,
+      }),
+    ).toThrowError(ApiRequestError);
+  });
+
+  it('coreApi.getAnalysisRunByLocation gọi GET theo đúng Location kèm Bearer token, chuyển tiếp signal và phân biệt AbortError với lỗi mạng', async () => {
+    const groupId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const runId = '11111111-1111-4111-8111-111111111111';
+    const location = `/api/v1/groups/${groupId}/analysis-runs/${runId}?trace=w02`;
+
+    const fetchSpy = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: runId,
+          status: 'completed',
+          outcome: 'scheduled',
+          evidenceMessageIds: ['22222222-2222-4222-8222-222222222222'],
+          reminderId: '33333333-3333-4333-8333-333333333333',
+          question: null,
+          errorCode: null,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const controller = new AbortController();
+    const run = await coreApi.getAnalysisRunByLocation('tok-w02', location, {
+      signal: controller.signal,
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0][0]).toBe(location);
+    expect(fetchSpy.mock.calls[0][1]).toMatchObject({
+      method: 'GET',
+      credentials: 'same-origin',
+      signal: controller.signal,
+      headers: {
+        Authorization: 'Bearer tok-w02',
+      },
+    });
+    expect(run).toMatchObject({
+      id: runId,
+      runId,
+      groupId,
+      location,
+      status: 'completed',
+      outcome: 'scheduled',
+      reminderId: '33333333-3333-4333-8333-333333333333',
+      evidenceMessageIds: ['22222222-2222-4222-8222-222222222222'],
+      httpStatus: 200,
+    });
+
+    // AbortError phải được giữ nguyên để lớp polling không hiển thị nhầm thành lỗi mạng
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new DOMException('The operation was aborted.', 'AbortError');
+      }),
+    );
+
+    try {
+      await coreApi.getAnalysisRunByLocation('tok-w02', location, { signal: controller.signal });
+      expect.unreachable('Phải ném AbortError');
+    } catch (err) {
+      expect(isAbortError(err)).toBe(true);
+      expect(err).not.toBeInstanceOf(ApiRequestError);
+    }
+
+    // TimeoutError phải chuyển thành ApiRequestError với code TIMEOUT_ERROR
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new DOMException('The operation timed out.', 'TimeoutError');
+      }),
+    );
+
+    await expect(coreApi.getAnalysisRunByLocation('tok-w02', location)).rejects.toMatchObject({
+      name: 'ApiRequestError',
+      status: 0,
+      code: 'TIMEOUT_ERROR',
+    });
+  });
+
+  it('coreApi.listReminders gọi đúng query lọc/phân trang, chuyển tiếp signal và chuẩn hóa location rỗng thành null (không sinh dữ liệu giả)', async () => {
+    const groupId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const fetchSpy = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: '33333333-3333-4333-8333-333333333333',
+              groupId,
+              title: 'Họp nhóm',
+              startsAt: '2026-12-02T10:00:00+07:00',
+              timezone: 'Asia/Ho_Chi_Minh',
+              location: '   ',
+              leadMinutes: 15,
+              status: 'active',
+              version: 1,
+            },
+            {
+              id: '33333333-3333-4333-8333-333333333334',
+              groupId,
+              title: 'Báo cáo tuần',
+              startsAt: '2026-12-03T14:30:00+07:00',
+              timezone: 'Asia/Ho_Chi_Minh',
+              location: '  Phòng họp B203  ',
+              leadMinutes: 30,
+              status: 'cancelled',
+              version: 2,
+            },
+          ],
+          nextCursor: 'cursor-next-2',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const controller = new AbortController();
+    const page = await coreApi.listReminders(
+      'tok-w03',
+      groupId,
+      {
+        status: 'active',
+        from: '2026-12-01T00:00:00+07:00',
+        to: '2026-12-10T00:00:00+07:00',
+        cursor: 'cursor-1',
+        limit: 20,
+      },
+      { signal: controller.signal },
+    );
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [calledUrl, calledInit] = fetchSpy.mock.calls[0];
+    const parsed = new URL(calledUrl, 'http://localhost');
+    expect(parsed.pathname).toBe(`/api/v1/groups/${groupId}/reminders`);
+    expect(parsed.searchParams.get('status')).toBe('active');
+    expect(parsed.searchParams.get('from')).toBe('2026-12-01T00:00:00+07:00');
+    expect(parsed.searchParams.get('to')).toBe('2026-12-10T00:00:00+07:00');
+    expect(parsed.searchParams.get('cursor')).toBe('cursor-1');
+    expect(parsed.searchParams.get('limit')).toBe('20');
+    expect(calledInit).toMatchObject({
+      method: 'GET',
+      signal: controller.signal,
+      headers: { Authorization: 'Bearer tok-w03' },
+    });
+
+    expect(page).toEqual({
+      items: [
+        {
+          id: '33333333-3333-4333-8333-333333333333',
+          groupId,
+          title: 'Họp nhóm',
+          startsAt: '2026-12-02T10:00:00+07:00',
+          timezone: 'Asia/Ho_Chi_Minh',
+          location: null,
+          leadMinutes: 15,
+          status: 'active',
+          version: 1,
+        },
+        {
+          id: '33333333-3333-4333-8333-333333333334',
+          groupId,
+          title: 'Báo cáo tuần',
+          startsAt: '2026-12-03T14:30:00+07:00',
+          timezone: 'Asia/Ho_Chi_Minh',
+          location: 'Phòng họp B203',
+          leadMinutes: 30,
+          status: 'cancelled',
+          version: 2,
+        },
+      ],
+      nextCursor: 'cursor-next-2',
+    });
+
+    await expect(coreApi.listReminders('tok-w03', '')).rejects.toMatchObject({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+    });
+
+    expect(() => normalizeReminder({ id: 'bad', status: 'unknown' })).toThrowError(
+      ApiRequestError,
+    );
+  });
+
+  it('computeReminderSchedule tính đúng giờ họp 10:00, giờ nhắc 09:45 theo múi giờ IANA (cả Temporal lẫn dự phòng Intl) và không mutate khi sortReminders', () => {
+    const fixtureReminder = {
+      id: '33333333-3333-4333-8333-333333333333',
+      groupId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      title: 'Họp nhóm',
+      startsAt: '2026-12-02T10:00:00+07:00',
+      timezone: 'Asia/Ho_Chi_Minh',
+      location: null,
+      leadMinutes: 15,
+      status: 'active',
+      version: 1,
+    };
+
+    const scheduleNative = computeReminderSchedule(fixtureReminder, {
+      viewerTimeZone: 'Asia/Ho_Chi_Minh',
+    });
+    expect(scheduleNative).toMatchObject({
+      valid: true,
+      meetingTime: '10:00',
+      meetingDate: '02/12/2026',
+      meetingDateTime: '10:00 · 02/12/2026',
+      remindTime: '09:45',
+      remindDate: '02/12/2026',
+      remindDateTime: '09:45 · 02/12/2026',
+      leadLabel: 'Trước 15 phút',
+      location: null,
+      localEquivalent: null,
+    });
+    expect(scheduleNative.timezoneLabel).toContain('Asia/Ho_Chi_Minh');
+
+    // Khi múi giờ thiết bị khác Asia/Ho_Chi_Minh, vẫn hiển thị đúng giờ gốc + bổ sung quy đổi thiết bị
+    const scheduleDifferentViewer = computeReminderSchedule(fixtureReminder, {
+      viewerTimeZone: 'UTC',
+    });
+    expect(scheduleDifferentViewer.meetingTime).toBe('10:00');
+    expect(scheduleDifferentViewer.remindTime).toBe('09:45');
+    expect(scheduleDifferentViewer.localEquivalent).toMatchObject({
+      timeZone: 'UTC',
+      meetingDateTime: '03:00 · 02/12/2026',
+      remindDateTime: '02:45 · 02/12/2026',
+    });
+
+    // Kiểm tra trường hợp qua nửa đêm & nhánh dự phòng khi Temporal không khả dụng (Safari cũ)
+    const midnightReminder = {
+      ...fixtureReminder,
+      startsAt: '2026-12-03T00:10:00+07:00',
+      leadMinutes: 30,
+      location: 'Phòng Lab 305',
+    };
+    const originalTemporal = globalThis.Temporal;
+    vi.stubGlobal('Temporal', undefined);
+    try {
+      const fallbackFixture = computeReminderSchedule(fixtureReminder, {
+        viewerTimeZone: 'Asia/Ho_Chi_Minh',
+      });
+      expect(fallbackFixture.meetingDateTime).toBe('10:00 · 02/12/2026');
+      expect(fallbackFixture.remindDateTime).toBe('09:45 · 02/12/2026');
+
+      const fallbackMidnight = computeReminderSchedule(midnightReminder, {
+        viewerTimeZone: 'Asia/Ho_Chi_Minh',
+      });
+      expect(fallbackMidnight.meetingDateTime).toBe('00:10 · 03/12/2026');
+      expect(fallbackMidnight.remindDateTime).toBe('23:40 · 02/12/2026');
+      expect(fallbackMidnight.location).toBe('Phòng Lab 305');
+    } finally {
+      vi.stubGlobal('Temporal', originalTemporal);
+    }
+
+    // sortReminders sắp theo startsAt tăng dần rồi id tăng dần mà không mutate mảng đầu vào
+    const rawList = [
+      { id: 'b-id', startsAt: '2026-12-02T10:00:00+07:00' },
+      { id: 'a-id', startsAt: '2026-12-02T10:00:00+07:00' },
+      { id: 'c-id', startsAt: '2026-12-02T08:30:00+07:00' },
+    ];
+    const sorted = sortReminders(rawList);
+    expect(sorted.map((item) => item.id)).toEqual(['c-id', 'a-id', 'b-id']);
+    expect(rawList.map((item) => item.id)).toEqual(['b-id', 'a-id', 'c-id']);
+  });
+
+  it('findMatchingClarificationMessage ghép đúng tin nhắn senderType=ai do Core đăng và bỏ qua tin người dùng', () => {
+    const question = 'Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12?';
+    const triggerId = '22000000-0000-4000-8000-000000000003';
+    const messages = [
+      { id: 'm1', senderType: 'user', text: question, replyToId: null, seq: 1 },
+      { id: 'm2', senderType: 'ai', text: question, replyToId: null, seq: 2 },
+      { id: triggerId, senderType: 'user', text: '@AI nhóm họp lúc nào?', replyToId: null, seq: 3 },
+      { id: 'm4', senderType: 'ai', text: question, replyToId: triggerId, seq: 4 },
+    ];
+
+    const matched = findMatchingClarificationMessage(messages, {
+      status: 'completed',
+      outcome: 'needs_clarification',
+      question,
+      triggerMessageId: triggerId,
+      triggerSeq: 3,
+    });
+    expect(matched?.id).toBe('m4');
+
+    expect(
+      findMatchingClarificationMessage(
+        [{ id: 'm1', senderType: 'user', text: question, replyToId: triggerId, seq: 4 }],
+        { status: 'completed', outcome: 'needs_clarification', question, triggerMessageId: triggerId },
+      ),
+    ).toBeNull();
   });
 });

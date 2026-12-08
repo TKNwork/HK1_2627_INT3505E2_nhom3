@@ -1,12 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   coreApi,
   loadStoredSession,
   saveStoredSession,
 } from './api/client.js';
+import { useRoomReminders } from './hooks/useRoomReminders.js';
+import { scrollToTargetElement } from './utils/reminderFormat.js';
 import AuthScreen from './components/AuthScreen.jsx';
 import RoomSidebar from './components/RoomSidebar.jsx';
-import ChatPanel from './components/ChatPanel.jsx';
+import ChatPanel, { resolveMessageSenderLabel } from './components/ChatPanel.jsx';
+import RemindersPanel from './components/RemindersPanel.jsx';
 import MembersPanel from './components/MembersPanel.jsx';
 
 export function parseGroupIdFromPath(pathname = window.location.pathname) {
@@ -26,7 +29,10 @@ function mergeUniqueById(existing, incoming) {
   return result;
 }
 
-export default function App() {
+export default function App({
+  analysisPollIntervalMs,
+  onAnalysisRunCompleted: onAnalysisRunCompletedProp,
+} = {}) {
   const [session, setSession] = useState(() => loadStoredSession());
   const [verifyingSession, setVerifyingSession] = useState(() => Boolean(loadStoredSession()));
   const [sessionNotice, setSessionNotice] = useState(null);
@@ -46,6 +52,33 @@ export default function App() {
   const [membersError, setMembersError] = useState(null);
 
   const [headerNotice, setHeaderNotice] = useState(null);
+  const [latestAnalysisRunByGroup, setLatestAnalysisRunByGroup] = useState({});
+  const [completedAnalysisRunByGroup, setCompletedAnalysisRunByGroup] = useState({});
+
+  const [chatEvidenceContext, setChatEvidenceContext] = useState({
+    groupId: null,
+    messagesById: new Map(),
+    resolvedEvidenceById: new Map(),
+    resolvingEvidenceIds: new Set(),
+    unavailableEvidenceIds: new Set(),
+  });
+  const [evidenceJumpRequest, setEvidenceJumpRequest] = useState(null);
+  const [highlightedReminderId, setHighlightedReminderId] = useState(null);
+
+  const reminderScrollSeqRef = useRef(0);
+  const reminderHighlightTimerRef = useRef(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (reminderHighlightTimerRef.current !== null) {
+        window.clearTimeout(reminderHighlightTimerRef.current);
+        reminderHighlightTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const clearAuthState = useCallback((notice = null) => {
     saveStoredSession(null);
@@ -58,6 +91,10 @@ export default function App() {
     setMembers([]);
     setMembersNextCursor(null);
     setMembersError(null);
+    setLatestAnalysisRunByGroup({});
+    setCompletedAnalysisRunByGroup({});
+    setEvidenceJumpRequest(null);
+    setHighlightedReminderId(null);
     if (notice) {
       setSessionNotice(notice);
     }
@@ -80,6 +117,67 @@ export default function App() {
     [clearAuthState],
   );
 
+  const {
+    reminders,
+    nextCursor: remindersNextCursor,
+    statusFilter: reminderStatusFilter,
+    setStatusFilter: setReminderStatusFilter,
+    loading: loadingReminders,
+    loadingMore: loadingMoreReminders,
+    error: remindersError,
+    matchedReminderId,
+    missingMatchedReminderId,
+    reminderEvidenceById,
+    reloadReminders,
+    loadMoreReminders,
+    syncScheduledReminder,
+  } = useRoomReminders({
+    token: verifyingSession ? null : session?.accessToken || null,
+    groupId: selectedGroupId,
+    currentUserId: session?.user?.id,
+    roomError,
+    onSessionExpired: handleSessionExpired,
+  });
+
+  const handleAnalysisRunCreated = useCallback((runHandoff) => {
+    if (!runHandoff?.groupId || !runHandoff?.location) return;
+    setLatestAnalysisRunByGroup((prev) => ({
+      ...prev,
+      [runHandoff.groupId]: runHandoff,
+    }));
+  }, []);
+
+  const handleAnalysisRunUpdated = useCallback((runSnapshot) => {
+    if (!runSnapshot?.groupId || !runSnapshot?.runId) return;
+    setLatestAnalysisRunByGroup((prev) => ({
+      ...prev,
+      [runSnapshot.groupId]: runSnapshot,
+    }));
+  }, []);
+
+  const handleAnalysisRunCompleted = useCallback(
+    (completedRun) => {
+      if (!completedRun?.groupId || !completedRun?.runId) return;
+      setLatestAnalysisRunByGroup((prev) => ({
+        ...prev,
+        [completedRun.groupId]: completedRun,
+      }));
+      setCompletedAnalysisRunByGroup((prev) => ({
+        ...prev,
+        [completedRun.groupId]: completedRun,
+      }));
+
+      // Chỉ tải & ghép lịch thật từ Core khi outcome === 'scheduled';
+      // nhánh needs_clarification và no_action tuyệt đối không tạo thẻ lịch mới.
+      if (completedRun.outcome === 'scheduled' && completedRun.reminderId) {
+        void syncScheduledReminder(completedRun);
+      }
+
+      onAnalysisRunCompletedProp?.(completedRun);
+    },
+    [onAnalysisRunCompletedProp, syncScheduledReminder],
+  );
+
   // Đồng bộ URL history popstate
   useEffect(() => {
     function onPopState() {
@@ -92,6 +190,8 @@ export default function App() {
   const navigateToGroup = useCallback((nextGroupId) => {
     const normalized = nextGroupId || null;
     setSelectedGroupId(normalized);
+    setEvidenceJumpRequest(null);
+    setHighlightedReminderId(null);
     const targetPath = normalized ? `/groups/${encodeURIComponent(normalized)}` : '/';
     if (window.location.pathname !== targetPath) {
       window.history.pushState({}, '', targetPath);
@@ -246,6 +346,75 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.accessToken, verifyingSession, selectedGroupId, fetchMembers, handleSessionExpired]);
 
+  const membersByUserId = useMemo(() => {
+    const map = new Map();
+    (members || []).forEach((m) => {
+      map.set(m.userId, m);
+    });
+    return map;
+  }, [members]);
+
+  const resolveSenderLabel = useCallback(
+    (msg) =>
+      resolveMessageSenderLabel(msg, {
+        currentUser: session?.user || null,
+        membersByUserId,
+      }),
+    [session?.user, membersByUserId],
+  );
+
+  const reminderEvidenceIds = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    Object.values(reminderEvidenceById || {}).forEach((meta) => {
+      (meta?.evidenceMessageIds || []).forEach((id) => {
+        if (id && !seen.has(id)) {
+          seen.add(id);
+          list.push(id);
+        }
+      });
+    });
+    return list;
+  }, [reminderEvidenceById]);
+
+  const handleJumpToReminder = useCallback(async (reminderId) => {
+    if (!reminderId) return;
+    const scrollSeq = ++reminderScrollSeqRef.current;
+    const element = document.getElementById(`reminder-${reminderId}`);
+
+    if (element) {
+      const completed = await scrollToTargetElement(element, {
+        isCancelled: () => !isMountedRef.current || reminderScrollSeqRef.current !== scrollSeq,
+      });
+      if (!completed) return;
+    } else if (!isMountedRef.current || reminderScrollSeqRef.current !== scrollSeq) {
+      return;
+    }
+
+    setHighlightedReminderId(reminderId);
+    if (reminderHighlightTimerRef.current !== null) {
+      window.clearTimeout(reminderHighlightTimerRef.current);
+    }
+    reminderHighlightTimerRef.current = window.setTimeout(() => {
+      reminderHighlightTimerRef.current = null;
+      if (isMountedRef.current) {
+        setHighlightedReminderId((curr) => (curr === reminderId ? null : curr));
+      }
+    }, 2500);
+  }, []);
+
+  const handleInspectEvidenceFromReminders = useCallback(
+    (messageId) => {
+      if (!selectedGroupId || !messageId) return;
+      setEvidenceJumpRequest({
+        groupId: selectedGroupId,
+        messageId,
+        nonce: Date.now() + Math.random(),
+      });
+    },
+    [selectedGroupId],
+  );
+
   function handleAuthenticated(newSession) {
     setSessionNotice(null);
     setHeaderNotice(null);
@@ -307,6 +476,9 @@ export default function App() {
     );
   }
 
+  const evidenceContextForActiveRoom =
+    chatEvidenceContext.groupId === selectedGroupId ? chatEvidenceContext : null;
+
   return (
     <div className="app-layout" data-testid="authenticated-app">
       <header className="topbar">
@@ -318,7 +490,7 @@ export default function App() {
           >
             SmartSchedule
           </button>
-          <span className="topbar-tag">Web · Tuần 13</span>
+          <span className="topbar-tag">Web · Tuần 14</span>
         </div>
 
         <div className="topbar-user">
@@ -391,27 +563,67 @@ export default function App() {
           groupDetail={groupDetail}
           members={members}
           roomError={roomError}
+          latestAnalysisRun={
+            selectedGroupId ? latestAnalysisRunByGroup[selectedGroupId] || null : null
+          }
+          completedAnalysisRun={
+            selectedGroupId ? completedAnalysisRunByGroup[selectedGroupId] || null : null
+          }
+          reminders={reminders}
+          reminderEvidenceIds={reminderEvidenceIds}
+          evidenceJumpRequest={evidenceJumpRequest}
+          analysisPollIntervalMs={analysisPollIntervalMs}
+          onAnalysisRunCreated={handleAnalysisRunCreated}
+          onAnalysisRunUpdated={handleAnalysisRunUpdated}
+          onAnalysisRunCompleted={handleAnalysisRunCompleted}
+          onEvidenceContextChange={setChatEvidenceContext}
+          onJumpToReminder={handleJumpToReminder}
           onSessionExpired={handleSessionExpired}
         />
 
         {selectedGroupId && !roomError && (
-          <MembersPanel
-            token={session.accessToken}
-            groupId={selectedGroupId}
-            groupDetail={groupDetail}
-            members={members}
-            membersNextCursor={membersNextCursor}
-            loadingMembers={loadingMembers}
-            membersError={membersError}
-            onReloadMembers={() => fetchMembers(session.accessToken, selectedGroupId)}
-            onLoadMoreMembers={() =>
-              fetchMembers(session.accessToken, selectedGroupId, {
-                cursor: membersNextCursor,
-                append: true,
-              })
-            }
-            onSessionExpired={handleSessionExpired}
-          />
+          <aside className="room-side-column" aria-label="Lịch chung và thành viên phòng">
+            <RemindersPanel
+              groupId={selectedGroupId}
+              reminders={reminders}
+              nextCursor={remindersNextCursor}
+              statusFilter={reminderStatusFilter}
+              loading={loadingReminders}
+              loadingMore={loadingMoreReminders}
+              error={remindersError}
+              matchedReminderId={matchedReminderId}
+              missingMatchedReminderId={missingMatchedReminderId}
+              highlightedReminderId={highlightedReminderId}
+              reminderEvidenceById={reminderEvidenceById}
+              messagesById={evidenceContextForActiveRoom?.messagesById || null}
+              resolvedEvidenceById={evidenceContextForActiveRoom?.resolvedEvidenceById || null}
+              resolvingEvidenceIds={evidenceContextForActiveRoom?.resolvingEvidenceIds || null}
+              unavailableEvidenceIds={evidenceContextForActiveRoom?.unavailableEvidenceIds || null}
+              resolveSenderLabel={resolveSenderLabel}
+              onChangeStatusFilter={setReminderStatusFilter}
+              onReloadReminders={reloadReminders}
+              onLoadMoreReminders={loadMoreReminders}
+              onInspectEvidenceMessage={handleInspectEvidenceFromReminders}
+            />
+
+            <MembersPanel
+              token={session.accessToken}
+              groupId={selectedGroupId}
+              groupDetail={groupDetail}
+              members={members}
+              membersNextCursor={membersNextCursor}
+              loadingMembers={loadingMembers}
+              membersError={membersError}
+              onReloadMembers={() => fetchMembers(session.accessToken, selectedGroupId)}
+              onLoadMoreMembers={() =>
+                fetchMembers(session.accessToken, selectedGroupId, {
+                  cursor: membersNextCursor,
+                  append: true,
+                })
+              }
+              onSessionExpired={handleSessionExpired}
+            />
+          </aside>
         )}
       </main>
     </div>

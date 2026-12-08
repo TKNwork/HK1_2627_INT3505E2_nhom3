@@ -119,7 +119,7 @@ Tệp chuẩn hóa dùng chung cho AI, Core và Web nằm tại `services/ai/sam
 | `AI-16` | `needs_clarification` | Yêu cầu đặt lịch có giờ nhưng thiếu ngày (`needsBusinessDecisionA03: true`, cần chốt giữa `needs_clarification`/`no_action` ở #62). |
 | `AI-17` | `needs_clarification` | Yêu cầu đặt lịch có ngày và địa điểm nhưng thiếu giờ (`needsBusinessDecisionA03: true`, cần chốt ở #62). |
 
-Từ gốc repo (hoặc thư mục `BTL nhom 3`), Core/Web có thể liệt kê hoặc chạy lại một ca cụ thể:
+Từ thư mục gốc của Git repository, Core/Web có thể liệt kê hoặc chạy lại một ca cụ thể:
 
 ```powershell
 python "BTL nhom 3/services/ai/run_demo.py" --list-cases
@@ -178,11 +178,12 @@ Bộ kiểm thử hợp đồng nằm tại `services/ai/tests/test_contract.py`
 | --- | --- | --- | --- |
 | **Nhóm A — Request sai hợp đồng** | `seq` trùng/đảo thứ tự/nhỏ hơn `1`; `id` tin nhắn trùng; `timezone` không thuộc IANA; `triggerMessageId` hoặc `focusMessageId` không nằm trong `messages`; `messages` rỗng; gửi thừa trường ngoài hợp đồng (ví dụ `senderType`). | AI trả HTTP `422` (`detail` liệt kê trường lỗi từ Pydantic). | Lọc bỏ `senderType=ai` và chỉ ánh xạ `{id, seq, text}` theo `seq` tăng dần trước khi gọi AI; không gửi nếu `triggerMessageId` không thuộc danh sách sau lọc. Nếu nhận `422`, ghi `AnalysisRun.status = "failed"` (ví dụ `errorCode = "AI_INVALID_REQUEST"`). |
 | **Nhóm B — Response sai cấu trúc** | `scheduled` thiếu `reminder`/có `question`/rỗng `evidenceMessageIds`; `needs_clarification` thiếu `question`/có `reminder`/rỗng `evidenceMessageIds`; `no_action` có `evidenceMessageIds` không rỗng hoặc có `reminder`/`question`; `startsAt` thiếu offset múi giờ; `leadMinutes < 0`; `evidenceMessageIds` trùng UUID; thừa trường lạ. | Biên AI tự validate bằng `response_model=AnalyzeResult`; phía Core bắt khi parse JSON trả về thành `AnalyzeResult` (hoặc schema tương đương). | Không tạo `Reminder` hay tin hỏi lại; cập nhật `AnalysisRun.status = "failed"` với `errorCode = "AI_INVALID_RESPONSE"`. |
-| **Nhóm C — `evidenceMessageIds` lạ** | Response đúng cấu trúc `AnalyzeResult` nhưng có ít nhất 1 UUID không nằm trong `request.messages`. | Biên AI (`main.py`) gọi `validate_pair(request, result)` trước khi trả kết quả: nếu sai trả HTTP `500` với `detail.code = "INVALID_AI_OUTPUT"`. Phía Core vẫn cần đối chiếu lại tập ID đã gửi. | Từ chối kết quả, không tạo `Reminder` hay tin AI; cập nhật `AnalysisRun.status = "failed"` với `errorCode = "AI_INVALID_EVIDENCE"` (hoặc `"INVALID_AI_OUTPUT"`). |
+| **Nhóm C — `evidenceMessageIds` lạ** | Response đúng cấu trúc `AnalyzeResult` nhưng có ít nhất 1 UUID không nằm trong `request.messages`. | AI trả HTTP 500 với mã INVALID_AI_OUTPUT trong detail.code, dù lỗi được phát hiện trong analyzer hay tại biên HTTP. Phía Core vẫn cần đối chiếu lại tập ID đã gửi. | Từ chối kết quả, không tạo `Reminder` hay tin AI; cập nhật `AnalysisRun.status = "failed"` với `errorCode = "AI_INVALID_EVIDENCE"` (hoặc `"INVALID_AI_OUTPUT"`). |
 
-**Lưu ý phối hợp C03 (#48):** Tại thời điểm chốt #63, `services/core/` chưa có endpoint `POST /api/v1/groups/{groupId}/analysis-runs` và chưa gọi `http://ai:8001/internal/analyze`, nên kiểm thử thực tế qua biên HTTP được xác minh trực tiếp vào AI Service (`uvicorn main:app --port 8001`). Khi TV1 hoàn tất C03, chạy lại 1 lượt thật từ Core sang AI với hội thoại có xen tin `senderType=ai`.
+**Lưu ý phối hợp C03 (#48):** Trong lần kiểm thử phần AI của #63, `services/core/` chưa có endpoint `POST /api/v1/groups/{groupId}/analysis-runs` và chưa gọi `http://ai:8001/internal/analyze`, nên kiểm thử thực tế qua biên HTTP được xác minh trực tiếp vào AI Service (`uvicorn main:app --port 8001`). Khi TV1 hoàn tất C03, chạy lại 1 lượt thật từ Core sang AI với hội thoại có xen tin `senderType=ai`.
 
 ```powershell
+python -m pip install -r "BTL nhom 3/services/ai/requirements.txt" pytest httpx tzdata
 python -m pytest "BTL nhom 3/services/ai/tests" -v
 ```
 
@@ -191,8 +192,8 @@ python -m pytest "BTL nhom 3/services/ai/tests" -v
 Đánh giá bộ luật tiếng Việt hiện tại (`services/ai/analyzer.py`) trên tập 17 ca chuẩn hóa (`services/ai/samples/vn_dataset.json`, không dùng LLM ở Pha 1).
 
 **Cố định phiên bản chạy đo và lệnh tái tạo:**
-- **Commit đo:** `17d1bd7` (nền chốt từ `#63`, chạy trên nhánh `feat/t14-a05-eval-report`)
-- **Bộ ca kiểm thử:** `services/ai/samples/vn_dataset.json` — phiên bản `1.0`, SHA-256 rút gọn `0a8cf3826f60` (`17` ca: `AI-01`..`AI-17`)
+- **Commit của analyzer và bộ mẫu:** `36147cc02f071b27917d8d9fa482c530e637dd50` trên `main`. Script ghi commit của checkout thực tế mỗi lần chạy.
+- **Bộ ca kiểm thử:** `services/ai/samples/vn_dataset.json` — phiên bản `1.0`, SHA-256 rút gọn `1c5ebde4b3f7` (`17` ca: `AI-01`..`AI-17`)
 - **Script chạy độc lập:** `services/ai/evaluate_dataset.py` (kiểm thử đơn vị tại `services/ai/tests/test_evaluate_dataset.py`)
 
 ```powershell
@@ -222,6 +223,7 @@ python "BTL nhom 3/services/ai/evaluate_dataset.py" --format json
 | Lỗi trích xuất `question` | 0 | — |
 | Lỗi trích xuất `evidenceMessageIds` | 0 | — |
 | Lỗi hợp đồng (`validate_pair`) | 0 | — |
+| Lỗi chạy bộ phân tích | 0 | — |
 
 **Bảng đối chiếu `expected` / `actual` từng ca (`E=A` nghĩa là `expected` và `actual` khớp nhau hoàn toàn):**
 
@@ -230,8 +232,8 @@ python "BTL nhom 3/services/ai/evaluate_dataset.py" --format json
 | `AI-01` | E=A: `scheduled` | E=A: `2026-12-02T10:00:00+07:00` | E=A: `15` | E=A: `null` | E=A: `null` | E=A: `11000000-0000-4000-8000-000000000003` | Đúng |
 | `AI-02` | E=A: `needs_clarification` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12? | E=A: `22000000-0000-4000-8000-000000000001`, `22000000-0000-4000-8000-000000000002` | Đúng |
 | `AI-03` | E=A: `scheduled` | E=A: `2026-12-05T14:30:00+07:00` | E=A: `null` | E=A: phòng B204 | E=A: `null` | E=A: `03000000-0000-4000-8000-000000000002` | Đúng |
-| `AI-04` | E=A: `scheduled` | E=A: `2026-12-06T10:30:00+07:00` | E=A: `60` | E=A: `null` | E=A: `null` | E=A: `04000000-0000-4000-8000-000000000002`, `04000000-0000-4000-8000-000000000003` | Đúng |
-| `AI-05` | E=A: `scheduled` | E=A: `2026-12-08T10:00:00+07:00` | E=A: `15` | E=A: Phòng A | E=A: `null` | E=A: `05000000-0000-4000-8000-000000000003` | Đúng |
+| `AI-04` | E=A: `scheduled` | E=A: `2026-12-06T10:30:00+07:00` | E=A: `60` | E=A: `null` | E=A: `null` | E=A: `04000000-0000-4000-8000-000000000001`, `04000000-0000-4000-8000-000000000002`, `04000000-0000-4000-8000-000000000003` | Đúng |
+| `AI-05` | E=A: `scheduled` | E=A: `2026-12-08T10:00:00+07:00` | E=A: `15` | E=A: Phòng A | E=A: `null` | E=A: `05000000-0000-4000-8000-000000000001`, `05000000-0000-4000-8000-000000000003` | Đúng |
 | `AI-06` | E=A: `scheduled` | E=A: `2026-12-09T09:00:00+07:00` | E=A: `20` | E=A: `null` | E=A: `null` | E=A: `06000000-0000-4000-8000-000000000002` | Đúng |
 | `AI-07` | E=A: `scheduled` | E=A: `2026-12-11T15:30:00+07:00` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: `07000000-0000-4000-8000-000000000002` | Đúng |
 | `AI-08` | E=A: `needs_clarification` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: Nhóm chọn họp lúc 9h ngày 12/12 hay 13/12? | E=A: `08000000-0000-4000-8000-000000000001`, `08000000-0000-4000-8000-000000000002` | Đúng |
@@ -240,8 +242,8 @@ python "BTL nhom 3/services/ai/evaluate_dataset.py" --format json
 | `AI-11` | E=A: `no_action` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: `[]` | Đúng |
 | `AI-12` | E=A: `no_action` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: `[]` | Đúng |
 | `AI-13` | E=A: `scheduled` | E=A: `2026-12-16T14:30:00+07:00` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: `14000000-0000-4000-8000-000000000004` | Đúng |
-| `AI-14` | E=A: `scheduled` | E=A: `2026-12-18T20:00:00+07:00` | E=A: `15` | E=A: `null` | E=A: `null` | E=A: `15000000-0000-4000-8000-000000000002` | Đúng |
-| `AI-15` | E=A: `scheduled` | E=A: `2026-12-14T10:00:00+07:00` | E=A: `null` | E=A: Phòng A | E=A: `null` | E=A: `16000000-0000-4000-8000-000000000003` | Đúng |
+| `AI-14` | E=A: `scheduled` | E=A: `2026-12-18T20:00:00+07:00` | E=A: `15` | E=A: `null` | E=A: `null` | E=A: `15000000-0000-4000-8000-000000000002`, `15000000-0000-4000-8000-000000000003` | Đúng |
+| `AI-15` | E=A: `scheduled` | E=A: `2026-12-14T10:00:00+07:00` | E=A: `null` | E=A: Phòng A | E=A: `null` | E=A: `16000000-0000-4000-8000-000000000001`, `16000000-0000-4000-8000-000000000003` | Đúng |
 | `AI-16` | E=A: `needs_clarification` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: Nhóm định họp lúc 10h vào ngày nào? | E=A: `17000000-0000-4000-8000-000000000002` | Đúng |
 | `AI-17` | E=A: `needs_clarification` | E=A: `null` | E=A: `null` | E=A: `null` | E=A: Nhóm định họp ngày 19/12 tại Phòng B lúc mấy giờ? | E=A: `18000000-0000-4000-8000-000000000002` | Đúng |
 
@@ -249,12 +251,12 @@ python "BTL nhom 3/services/ai/evaluate_dataset.py" --format json
 
 | Mã lỗi | Issue sửa | Input tối thiểu tái hiện | Kết quả trước (Baseline W13 / trước sửa) | Kết quả sau | Kiểm thử hồi quy tương ứng |
 | --- | --- | --- | --- | --- | --- |
-| `B-01` | A02 (#61) | `"Lùi sang 10h30..."` -> `"Nhất trí, nhắc trước 1 giờ nhé."` (`AI-04`) | `_extract_time` bắt nhầm `"1 giờ"` trong cụm nhắc trước thành `01:00` và thiếu ID tin `10h30`. | Loại `_LEAD_RE` trước khi tách giờ -> `10:30`, `leadMinutes=60`, đủ 2 ID căn cứ. | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_ai04_lead_duration_in_hours_not_misread_as_meeting_time`) |
+| `B-01` | A02 (#61) | `"Lùi sang 10h30..."` -> `"Nhất trí, nhắc trước 1 giờ nhé."` (`AI-04`) | `_extract_time` bắt nhầm `"1 giờ"` trong cụm nhắc trước thành `01:00` và thiếu ID tin `10h30`. | Loại `_LEAD_RE` trước khi tách giờ -> `10:30`, `leadMinutes=60`, giữ ID tin đề xuất, tin đổi giờ và tin chốt. | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_ai04_lead_duration_in_hours_not_misread_as_meeting_time`) |
 | `B-02` | A02 (#61) | `"Họp 08/12/2026 lúc 8h30 tại Phòng A nhé mọi người"` -> `"Chốt 10h"` (`AI-05`, `AI-15`) | Regex địa điểm dính tiểu từ cuối câu (`"Phòng A nhé mọi người"`), chưa lọc ngữ cảnh khi kế thừa. | Cắt sạch tiểu từ cuối câu (`_LOCATION_TRAILING_RE`), giữ đúng `location="Phòng A"`, `leadMinutes=15` (hoặc `null` nếu không nêu). | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_reschedule_keeps_date_location_and_lead_minutes`, `test_reschedule_without_lead_minutes_returns_null`, `test_ai15_location_strips_trailing_particles`) |
 | `B-03` | A02 (#61) | Hai lịch chốt trong cùng phòng (`09/12 9h` và `10/12 18h`) với `focusMessageId` trỏ lịch 1 (`AI-06`) | Bỏ qua `focusMessageId`, luôn lấy tin chốt mới nhất -> tạo nhầm lịch `18h 10/12`. | Cắt `scoped_messages` đến `focusMessageId` -> tạo đúng lịch `09:00 09/12`, vẫn nhận `leadMinutes` nêu ở tin `@ai`. | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_ai06_focus_message_id_isolates_schedule_and_allows_trigger_lead_minutes`) |
 | `B-04` | A02 (#61) | `"Ok vậy cứ 15h30 ngày 11/12/2026 nha cả nhà."` (`AI-07`) | Chỉ nhận từ khóa cứng `chốt/nhất trí/...` -> trả `no_action`. | Thêm `_NATURAL_CONFIRM_RE` có loại trừ câu hỏi nghi vấn và câu tiếp lời sau phủ định -> `scheduled 15:30`, không bắt nhầm tán gẫu. | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_ai07_natural_confirmation_does_not_false_positive_on_negation_followup_or_banter`) |
 | `B-05` | A02 (#61) | Xen tin `"Ngoài lề xíu, tối 15/12 lúc 19h30 đi ăn tại Quán B..."` trước lời chốt họp (`AI-15`) | Tin ngoài lề chứa giờ/ngày/địa điểm khác làm lệch giá trị kế thừa của lịch họp. | Thêm `_is_off_topic_message` lọc tin ngoài lề khỏi `relevant_prior` và `_detect_clarification` -> giữ đúng lịch họp. | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_off_topic_message_with_other_time_does_not_skew_short_confirmation`) |
-| `B-06` | A02 (#61) | `"Chốt 20h ngày 18/12/2026 luôn."` -> `"@ai tạo lịch giúp nhóm, nhắc trước 15 phút."` (`AI-14`) | Bỏ qua tin `@ai` khi tìm cấu hình nhắc -> `leadMinutes=null`. | Ưu tiên `confirmed_msg -> trigger_msg -> relevant_prior` -> trích đúng `leadMinutes=15`. | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_vn_dataset_all_17_cases_match_expected[AI-14]`) |
+| `B-06` | A02 (#61) | `"Chốt 20h ngày 18/12/2026 luôn."` -> `"@ai tạo lịch giúp nhóm, nhắc trước 15 phút."` (`AI-14`) | Đọc được số phút nhắc từ tin `@ai`, nhưng danh sách căn cứ chỉ có tin chốt giờ. | Ưu tiên `confirmed_msg -> trigger_msg -> relevant_prior` -> trả `leadMinutes=15` và giữ ID tin gọi `@ai`. | [`test_keep_details.py`](../services/ai/tests/test_keep_details.py) (`test_vn_dataset_all_17_cases_match_expected[AI-14]`) |
 | `B-07` | A03 (#62) | `"Chốt 9h ngày 14/12/2026"` -> `"Khoan, 9h mình kẹt..., chuyển sang 15h được không?"` (`AI-10`, `AI-13`) | Bỏ qua phản đối sau lời chốt, vẫn trả `scheduled 09:00`. | Có phản đối chưa chốt lại -> `needs_clarification` (`AI-10`); có lời chốt mới sau phản đối -> `scheduled` theo mốc mới nhất (`AI-13`). | [`test_clarify_rules.py`](../services/ai/tests/test_clarify_rules.py) (`test_r2_reconfirmation_after_objection_schedules_latest_time`, `test_r3_objection_after_confirmation_with_counter_time_needs_clarification`, `test_r3_objection_after_confirmation_without_counter_time_needs_clarification`) |
 | `B-08` | A03 (#62) | `"Chốt họp lúc 10h luôn"` (thiếu ngày, `AI-16`) hoặc `"Chốt ngày 19/12/2026 tại Phòng B"` (thiếu giờ, `AI-17`) | Thiếu 1 trong 2 trường ngày/giờ bị trả `no_action` im lặng. | Thiếu cả 2 -> `no_action`; thiếu đúng 1 trong 2 -> `needs_clarification` hỏi bổ sung ngày hoặc giờ (kèm địa điểm nếu có). | [`test_clarify_rules.py`](../services/ai/tests/test_clarify_rules.py) (`test_r5_confirmed_missing_date_needs_clarification`, `test_r6_confirmed_missing_time_with_and_without_location_needs_clarification`) |
 | `B-09` | A03 (#62) | `"Chốt 10h ngày 15/12/2026"` -> `"Chưa chốt 10h ngày 15/12/2026 đâu"` (`AI-11` mở rộng) | `confirmed_idx` cũ không bị hủy khi xuất hiện phủ định chốt tường minh ở sau. | Reset `confirmed_idx = None` khi gặp `_NEGATED_CONFIRM_RE` -> `no_action`, `evidenceMessageIds=[]`. | [`test_clarify_rules.py`](../services/ai/tests/test_clarify_rules.py) (`test_r7_explicit_negated_confirmation_returns_no_action`) |
@@ -274,9 +276,9 @@ python "BTL nhom 3/services/ai/evaluate_dataset.py" --format json
 
 ### Kiến trúc AI và quyết định triển khai (#65)
 
-Mục này giải thích đường đi thực tế của AI Service ở **Pha 1 (mốc MVP Tuần 14)**, lý do chốt bộ luật tiếng Việt (`services/ai/analyzer.py`) thay vì gắn mô hình LLM ngay, các giới hạn hiện hữu và cơ chế bảo vệ biên dịch vụ. Mọi số liệu chất lượng dẫn trực tiếp từ bộ kiểm thử hợp đồng #63 (`137 passed`) và báo cáo đánh giá #64 (`17/17` trên `vn_dataset.json`).
+Mục này giải thích ranh giới đã kiểm thử của AI Service và luồng tích hợp dự kiến ở **Pha 1 (mốc MVP Tuần 14)**, lý do chốt bộ luật tiếng Việt (`services/ai/analyzer.py`) thay vì gắn mô hình LLM ngay, các giới hạn hiện hữu và cơ chế bảo vệ biên dịch vụ. Lượt kiểm tra trên Windows với Python 3.12 tại bản ghép `b373dba` đạt 155 test, kèm một cảnh báo deprecation của Starlette. Bộ đo #64 khớp 17/17 ca trong `vn_dataset.json`.
 
-#### 1. Luồng xử lý thực tế Core ↔ AI ↔ Notification
+#### 1. Luồng tích hợp dự kiến qua Core, AI và Notification
 
 ```mermaid
 sequenceDiagram
@@ -285,35 +287,39 @@ sequenceDiagram
     participant AI as AI Service (POST /internal/analyze)
     participant Notif as Redis / Notification Service
 
+    Note over User,Notif: Luồng tích hợp dự kiến<br/>Đã kiểm thử độc lập biên HTTP của AI Service
     User->>Core: Gửi tin nhắn (@AI ...) hoặc yêu cầu phân tích
     Note over Core: Lọc bỏ senderType=ai, sắp xếp seq tăng dần,<br/>gắn triggerMessageId và focusMessageId (nếu có)
     Core->>AI: POST /internal/analyze (AnalyzeRequest)
     Note over AI: Lớp 1a (schemas.py): Validate AnalyzeRequest<br/>Sai hợp đồng -> HTTP 422 (Nhóm A)
     Note over AI: Bộ luật tiếng Việt (analyzer.py)<br/>Trích ngày, giờ, địa điểm, nhắc trước, kiểm tra mâu thuẫn<br/>(Pha 1 không gọi LLM/Ollama)
     Note over AI: Lớp 1b + Lớp 2 (schemas.py + main.py):<br/>Validate AnalyzeResult & validate_pair(request, result)<br/>UUID lạ -> HTTP 500 INVALID_AI_OUTPUT (Nhóm C)
-    AI-->>Core: HTTP 200 AnalyzeResult (outcome, evidenceMessageIds, reminder/question)
-    Note over Core: Đối chiếu lại evidenceMessageIds, lưu AnalysisRun
-    alt outcome = scheduled
-        Core->>Core: Tạo Reminder (áp leadMinutes mặc định nếu null)
-        Core->>Notif: Phát sự kiện reminder.created qua Redis
-    else outcome = needs_clarification
-        Core->>Core: Tạo tin nhắn hỏi lại trong phòng (senderType=ai)
-    else outcome = no_action
-        Core->>Core: Không tạo Reminder và không gửi tin hỏi lại
+    alt HTTP 200 và kết quả hợp lệ
+        AI-->>Core: AnalyzeResult (outcome, evidenceMessageIds, reminder/question)
+        Note over Core: Đối chiếu lại evidenceMessageIds, lưu AnalysisRun
+        alt outcome = scheduled
+            Core->>Core: Tạo Reminder (áp leadMinutes mặc định nếu null)
+            Core->>Notif: Phát sự kiện reminder.created qua Redis
+        else outcome = needs_clarification
+            Core->>Core: Tạo tin nhắn hỏi lại trong phòng (senderType=ai)
+        else outcome = no_action
+            Core->>Core: Không tạo Reminder và không gửi tin hỏi lại
+        end
     else Lỗi HTTP 422 / 500 hoặc sai schema
+        AI-->>Core: Phản hồi lỗi hoặc kết quả bị Core từ chối
         Core->>Core: Ghi AnalysisRun.status = failed (kèm errorCode)
     end
 ```
 
 **Phân định trách nhiệm giữa các dịch vụ:**
 
-| Dịch vụ | Trách nhiệm thực tế |
+| Dịch vụ | Trách nhiệm theo thiết kế tích hợp |
 | --- | --- |
 | **Core Service** | Xác thực phiên/quyền phòng; lọc bỏ tin `senderType=ai` và chuẩn hóa mảng `messages` tăng dần theo `seq` trước khi gọi AI; xử lý `Idempotency-Key`; đối chiếu lại `evidenceMessageIds`; lưu `AnalysisRun`; tạo `Reminder` (tự áp `leadMinutes` mặc định khi AI trả `null`) hoặc tạo tin nhắn hỏi lại `senderType=ai`; phát sự kiện `reminder.created`/`updated`/`cancelled` qua Redis sang Notification. |
 | **AI Service** | Dịch vụ phân tích **không trạng thái (stateless)**, không giữ DB hay phiên người dùng. Nhận `AnalyzeRequest` qua `POST /internal/analyze`, chạy bộ luật tiếng Việt trong `analyzer.py`, kiểm tra đầu ra bằng `AnalyzeResult` và `validate_pair`, rồi trả JSON kết quả về Core. |
 | **Notification Service** | Đọc sự kiện lịch nhắc từ Redis, xác thực schema `ReminderEvent`, quản lý liên kết tài khoản Telegram và gửi tin nhắc đến từng người nhận theo `sendAt`. |
 
-> **Trạng thái tích hợp hiện tại (`L-05`):** Biên HTTP của AI Service (`POST /internal/analyze`) đã chạy thật và kiểm chứng toàn bộ qua `uvicorn`, `test_contract.py` (#63) và `evaluate_dataset.py` (#64). Điểm gọi nối từ `services/core/` (`POST /api/v1/groups/{groupId}/analysis-runs`) sang AI Service đang chờ hoàn tất C03 (#48) để chạy xác minh end-to-end trên stack chung.
+> **Trạng thái tích hợp hiện tại (`L-05`):** Biên HTTP của AI Service (`POST /internal/analyze`) đã được kiểm tra độc lập qua FastAPI TestClient (#63). Bộ đo #64 gọi trực tiếp bộ phân tích trên tập mẫu. Điểm gọi nối từ `services/core/` (`POST /api/v1/groups/{groupId}/analysis-runs`) sang AI Service đang chờ hoàn tất C03 (#48) để chạy xác minh end-to-end trên stack chung.
 
 #### 2. So sánh thiết kế SLM/LLM ban đầu với bộ luật tiếng Việt (`analyzer.py`)
 
@@ -322,13 +328,13 @@ Trong [02-thiet-ke.md](02-thiet-ke.md), AI Service được định hướng ở
 | Tiêu chí | Thiết kế ban đầu (`02-thiet-ke.md` — SLM/LLM) | Thực tế Pha 1 — Tuần 14 (`analyzer.py`) | Định hướng Pha 2 — Tương lai (Hybrid 3 lớp, chưa gắn) |
 | --- | --- | --- | --- |
 | **Cơ chế suy luận** | Gọi mô hình ngôn ngữ (SLM/LLM) trực tiếp trên hội thoại. | Bộ luật tiếng Việt bằng biểu thức chính quy và luật ngữ cảnh (`R1`–`R8` ở #62). | `context_builder` → `Ollama + Qwen2.5` (`temperature=0`) → `validate_pair` + fallback `analyzer.py`. |
-| **Mức ổn định hợp đồng** | Dễ lệch JSON hoặc sinh UUID bằng chứng không có thật nếu không kiểm soát chặt. | Định tính 100% theo `AnalyzeResult` + `validate_pair` (`0` lỗi hợp đồng trên toàn bộ test #63). | Ép đầu ra theo `AnalyzeResult`, dịch ngược mã tin ngắn sang UUID thật, tự động rơi về `analyzer.py` khi lỗi/timeout. |
-| **Điều kiện chạy & tốc độ** | Cần GPU/RAM cho model local hoặc API key + mạng ổn định; độ trễ cao hơn. | Chạy offline 100%, không cần API key hay GPU, phản hồi trong vài mili-giây. | Chạy local qua Ollama, đánh đổi thời gian suy luận để tăng độ phủ ngôn ngữ tự nhiên. |
-| **Khả năng debug & kiểm thử** | Khó tái hiện chính xác từng lỗi trích xuất và khó khóa hồi quy tuyệt đối. | Dễ khoanh vùng và khóa từng lỗi bằng unit test (đã sửa `B-01..B-10`, `137 passed`). | So sánh thực nghiệm 3 bản (`Rule-based` vs `LLM gốc` vs `LLM LoRA`) trên cùng tập kiểm thử mở rộng từ `vn_dataset.json`. |
+| **Mức ổn định hợp đồng** | Dễ lệch JSON hoặc sinh UUID bằng chứng không có thật nếu không kiểm soát chặt. | Kiểm tra cấu trúc và ID bằng `AnalyzeResult` + `validate_pair` (`0` lỗi hợp đồng trên toàn bộ test #63). | Ép đầu ra theo `AnalyzeResult`, dịch ngược mã tin ngắn sang UUID thật, tự động rơi về `analyzer.py` khi lỗi/timeout. |
+| **Điều kiện chạy & tốc độ** | Cần GPU/RAM cho model local hoặc API key + mạng ổn định; độ trễ cao hơn. | Chạy offline 100%, không cần API key hay GPU. | Chạy local qua Ollama, đánh đổi thời gian suy luận để tăng độ phủ ngôn ngữ tự nhiên. |
+| **Khả năng debug & kiểm thử** | Khó tái hiện chính xác từng lỗi trích xuất và khó khóa hồi quy tuyệt đối. | Dễ khoanh vùng và khóa từng lỗi bằng unit test (đã sửa `B-01..B-10`). | So sánh thực nghiệm 3 bản (`Rule-based` vs `LLM gốc` vs `LLM LoRA`) trên cùng tập kiểm thử mở rộng từ `vn_dataset.json`. |
 
 **Vì sao nhóm chọn bộ luật cho mốc MVP Tuần 14:**
 1. **Ổn định hợp đồng Core–AI sớm:** TV1 (Core) và TV2 (Web) cần phản hồi đúng schema, nhất quán 3 nhánh `scheduled` / `needs_clarification` / `no_action` để tích hợp song song mà không bị nhiễu bởi đầu ra không xác định của LLM.
-2. **Tái hiện offline 100%:** Toàn bộ nhóm và giảng viên có thể chạy lại `pytest` (`137 passed`) và `evaluate_dataset.py` (`17/17` trên `vn_dataset.json`) ở mọi máy mà không phụ thuộc API key, chi phí gọi cloud hay phần cứng GPU.
+2. **Tái hiện offline 100%:** Toàn bộ nhóm và giảng viên có thể chạy lại `pytest` và `evaluate_dataset.py` (`17/17` trên `vn_dataset.json`) sau khi cài dependency mà không phụ thuộc API key, chi phí gọi cloud hay phần cứng GPU.
 3. **Tốc độ nhanh và dễ khóa lỗi từng ca:** Mỗi ca nghiệp vụ phát sinh ở A02 (#61) và A03 (#62) đều tái hiện và khóa hồi quy dứt điểm (`B-01..B-10`).
 
 **Giới hạn thực tế còn tồn tại (biểu hiện bằng ca thật, đối chiếu `L-01..L-05` ở #64):**
@@ -365,6 +371,7 @@ Cả hai ví dụ dưới đây đều trích nguyên văn từ `services/ai/sam
 {
   "outcome": "scheduled",
   "evidenceMessageIds": [
+    "05000000-0000-4000-8000-000000000001",
     "05000000-0000-4000-8000-000000000003"
   ],
   "reminder": {
@@ -378,7 +385,7 @@ Cả hai ví dụ dưới đây đều trích nguyên văn từ `services/ai/sam
 }
 ```
 
-> **Điểm minh họa:** Tin chốt ở `seq=3` (`"Chốt 10h nhé."`) chỉ nêu giờ mới; bộ luật tự kế thừa ngày `08/12/2026`, `location: "Phòng A"` và `leadMinutes: 15` từ tin `seq=1` (khóa lỗi `B-02` ở #61), đồng thời gắn đúng UUID tin chốt vào `evidenceMessageIds`.
+> **Điểm minh họa:** Tin chốt ở `seq=3` (`"Chốt 10h nhé."`) chỉ nêu giờ mới; bộ luật tự kế thừa ngày `08/12/2026`, `location: "Phòng A"` và `leadMinutes: 15` từ tin `seq=1` (khóa lỗi `B-02` ở #61), đồng thời ghi cả ID của tin cung cấp dữ liệu và ID tin chốt trong `evidenceMessageIds`.
 
 **Ví dụ 2 — Nhánh `needs_clarification` (`AI-10`: đã có lời chốt nhưng bị phản đối sau đó và chưa chốt lại)**
 
@@ -417,20 +424,20 @@ Cả hai ví dụ dưới đây đều trích nguyên văn từ `services/ai/sam
 #### 4. Lý do tách riêng AI Service và vai trò validation hai lớp tại biên dịch vụ
 
 - **Vì sao giữ AI Service độc lập khỏi Core:**
-  1. **Tách phụ thuộc và lộ trình tiến hóa:** Core Service chỉ xử lý nghiệp vụ CRUD, phân quyền, giao dịch PostgreSQL và phát sự kiện. Tách riêng AI Service giúp Pha 1 chạy gọn nhẹ và Pha 2 có thể gắn thêm runtime LLM (`Ollama` + `Qwen2.5`) mà không làm thay đổi cấu trúc, image hay chu kỳ triển khai của Core.
-  2. **Không trạng thái (stateless) và cô lập lỗi:** AI Service không truy cập Core DB, không giữ phiên và không phát sự kiện. Mọi quyết định ghi dữ liệu (`AnalysisRun`, `Reminder`, tin hỏi lại) đều tập trung ở Core, nên lỗi ở AI không thể làm hỏng tính toàn vẹn dữ liệu của phòng chat.
+  1. **Tách phụ thuộc và lộ trình tiến hóa:** Core Service chỉ xử lý nghiệp vụ CRUD, phân quyền, giao dịch PostgreSQL và phát sự kiện. Tách riêng AI Service giúp Pha 1 chạy gọn nhẹ và Pha 2 có thể gắn thêm runtime LLM (`Ollama` + `Qwen2.5`) trong phạm vi AI Service nếu giữ nguyên hợp đồng Core–AI.
+  2. **Không trạng thái (stateless) và cô lập lỗi:** AI Service không truy cập Core DB, không giữ phiên và không phát sự kiện. Mọi quyết định ghi dữ liệu (`AnalysisRun`, `Reminder`, tin hỏi lại) đều tập trung ở Core, Core có thể kiểm tra kết quả AI trước khi ghi dữ liệu.
 - **Vai trò của validation hai lớp tại biên `POST /internal/analyze` (đã kiểm chứng ở #63):**
   1. **Lớp 1 — Kiểm tra cấu trúc schema (`schemas.py`):** `AnalyzeRequest` (với `extra="forbid"`) chặn ngay đầu vào sai hợp đồng như `seq` trùng/đảo thứ tự, `timezone` ngoài IANA, `triggerMessageId` không thuộc `messages` hoặc gửi thừa trường `senderType` (Nhóm A → HTTP `422`). Ở chiều ra, `AnalyzeResult` khóa chặt quan hệ giữa `outcome`, `reminder`, `question` và `evidenceMessageIds` (Nhóm B).
-  2. **Lớp 2 — Kiểm tra chéo bằng chứng (`validate_pair` trong `main.py`):** Sau khi `analyzer.py` trả về `AnalyzeResult`, endpoint gọi `validate_pair(request, result)` để bảo đảm mọi UUID trong `evidenceMessageIds` đều tồn tại trong `request.messages`; nếu sai lập tức chặn và trả HTTP `500` với `detail.code = "INVALID_AI_OUTPUT"` (Nhóm C). Cơ chế hai lớp này giúp Core an toàn tuyệt đối trước đầu ra lỗi ở Pha 1 và là lớp phòng thủ bắt buộc chống "ảo giác UUID" khi mở Pha 2 dùng LLM.
+  2. **Lớp 2 — Kiểm tra chéo bằng chứng (`validate_pair` trong `main.py`):** Sau khi `analyzer.py` trả về `AnalyzeResult`, endpoint gọi `validate_pair(request, result)` để bảo đảm mọi UUID trong `evidenceMessageIds` đều tồn tại trong `request.messages`; nếu sai lập tức chặn và trả HTTP `500` với `detail.code = "INVALID_AI_OUTPUT"` (Nhóm C). Hai lớp kiểm tra xác nhận cấu trúc và sự tồn tại của ID trong hội thoại. Một ID hợp lệ vẫn có thể trỏ đến tin sai ngữ cảnh, nên chất lượng căn cứ cần được đánh giá bằng hội thoại có đáp án.
 
 #### 5. Đoạn thuyết minh ngắn dùng trực tiếp cho báo cáo & slide (W06 #59, C08 #53)
 
 > **Bản gọn dùng cho báo cáo / slide:**
 > Trong SmartSchedule, **AI Service** được tách thành một dịch vụ FastAPI độc lập, không trạng thái, giao tiếp nội bộ với Core qua `POST /internal/analyze`. Core chịu trách nhiệm lọc tin `senderType=ai`, lưu `AnalysisRun`, tạo `Reminder` hoặc tin hỏi lại và phát sự kiện sang Notification; AI chỉ tập trung phân tích hội thoại và trả kết quả có căn cứ (`evidenceMessageIds`).
-> - **Quyết định kỹ thuật Pha 1 (Tuần 14):** Chốt bộ luật tiếng Việt (`analyzer.py`) thay vì gắn LLM ngay để bảo đảm hợp đồng ổn định, chạy offline 100% không cần API key/GPU, tốc độ mili-giây và khóa hồi quy từng lỗi nghiệp vụ (`B-01..B-10`).
-> - **Bằng chứng kiểm chứng:** Đạt **`137 passed`** toàn bộ bộ kiểm thử tự động (gồm kiểm thử hợp đồng 3 nhóm lỗi biên #63) và **`17/17` (`100%`)** khớp hoàn toàn trên tập 17 ca chuẩn hóa `vn_dataset.json` (#64) ở cả 3 nhánh `scheduled` (9/9), `needs_clarification` (6/6) và `no_action` (2/2).
-> - **An toàn biên dịch vụ:** Áp dụng validation hai lớp (`AnalyzeRequest` / `AnalyzeResult` + `validate_pair`), chặn đầu vào sai (`422`) và chặn tuyệt đối UUID bằng chứng không thuộc hội thoại (`500 INVALID_AI_OUTPUT`).
-> - **Giới hạn minh bạch & hướng mở Pha 2:** Bộ luật hiện chỉ phủ ngày tuyệt đối `dd/mm/yyyy` và tiếng Việt có dấu (`L-01..L-04`: chưa xử lý `"tối mai"`, teencode không dấu, thiếu năm hay tiêu đề tự do); điểm nối Core → AI (`L-05`) đang hoàn thiện ở C03 (#48). Ở pha tiếp theo, dịch vụ sẽ mở rộng sang kiến trúc **Hybrid 3 lớp** (`context_builder` → `Ollama + Qwen2.5` → `validate_pair` + fallback `analyzer.py`) mà không phá vỡ hợp đồng hiện có.
+> - **Quyết định kỹ thuật Pha 1 (Tuần 14):** Chốt bộ luật tiếng Việt (`analyzer.py`) thay vì gắn LLM ngay để bảo đảm hợp đồng ổn định, chạy offline 100% không cần API key/GPU và khóa hồi quy từng lỗi nghiệp vụ (`B-01..B-10`).
+> - **Bằng chứng kiểm chứng:** **155 test đạt trên bản ghép `b373dba`**, gồm kiểm thử hợp đồng ở #63 và **`17/17` (`100%`)** khớp hoàn toàn trên tập 17 ca chuẩn hóa `vn_dataset.json` (#64) ở cả 3 nhánh `scheduled` (9/9), `needs_clarification` (6/6) và `no_action` (2/2).
+> - **An toàn biên dịch vụ:** Áp dụng validation hai lớp (`AnalyzeRequest` / `AnalyzeResult` + `validate_pair`), chặn đầu vào sai (`422`) và từ chối UUID bằng chứng không thuộc hội thoại (`500 INVALID_AI_OUTPUT`).
+> - **Giới hạn minh bạch & hướng mở Pha 2:** Bộ luật hiện chỉ phủ ngày tuyệt đối `dd/mm/yyyy` và tiếng Việt có dấu (`L-01..L-04`: chưa xử lý `"tối mai"`, teencode không dấu, thiếu năm hay tiêu đề tự do); điểm nối Core → AI (`L-05`) đang hoàn thiện ở C03 (#48). Ở pha tiếp theo, dịch vụ có thể thử nghiệm kiến trúc **Hybrid 3 lớp** (`context_builder` → `Ollama + Qwen2.5` → `validate_pair` + fallback `analyzer.py`) mà không phá vỡ hợp đồng hiện có.
 
 ## Dữ liệu mẫu Notification
 

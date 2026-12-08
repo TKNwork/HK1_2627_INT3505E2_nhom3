@@ -19,7 +19,7 @@ from evaluate_dataset import (  # noqa: E402
     evaluate_dataset,
     render_markdown,
 )
-from schemas import AnalyzeRequest, AnalyzeResult, Outcome, ReminderDraft  # noqa: E402
+from schemas import AnalyzeRequest, AnalyzeResult, InvalidEvidenceError, Outcome, ReminderDraft  # noqa: E402
 
 
 def test_evaluate_dataset_sums_match_total_17_cases():
@@ -143,3 +143,31 @@ def test_evaluate_dataset_cli_markdown_and_json():
     parsed = json.loads(proc_json.stdout)
     assert parsed["metadata"]["total_cases"] == 17
     assert parsed["summary"]["exact_match_cases"] == 17
+
+def test_runtime_and_contract_errors_do_not_stop_evaluation():
+    def failing_analyzer(request):
+        if request.triggerMessageId == UUID("11000000-0000-4000-8000-000000000004"):
+            raise InvalidEvidenceError("unknown evidence")
+        if request.triggerMessageId == UUID("22000000-0000-4000-8000-000000000003"):
+            raise RuntimeError("service unavailable")
+        return analyze_conversation(request)
+
+    report = evaluate_dataset(DATASET_PATH, analyzer_fn=failing_analyzer)
+    summary = report["summary"]
+    assert summary["total_cases"] == 17
+    assert summary["exact_match_cases"] == 15
+    assert summary["errors"]["contract_errors"] == {"count": 1, "cases": ["AI-01"]}
+    assert summary["errors"]["analyzer_errors"] == {"count": 1, "cases": ["AI-02"]}
+    assert summary["errors"]["classification_errors"]["count"] == 0
+    assert report["cases"][0]["actual"] is None
+    assert report["cases"][-1]["exact_match"]
+    markdown = render_markdown(report)
+    assert "Sai (contract)" in markdown
+    assert "Sai (analyzer)" in markdown
+    assert " / A: —" in markdown
+
+
+def test_external_dataset_keeps_analyzer_commit(tmp_path):
+    external = tmp_path / DATASET_PATH.name
+    external.write_bytes(DATASET_PATH.read_bytes())
+    assert evaluate_dataset(external)["metadata"] == evaluate_dataset()["metadata"]
