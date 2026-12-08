@@ -4,7 +4,7 @@ import json
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from . import analysis_queue
 from .auth import room_user
 from .database import database
-from .errors import ApiError, invalid_input
+from .errors import ApiError, invalid_input, not_found
 from .rooms import RequestBody, group_id_from_path, require_membership
 
 router = APIRouter(prefix="/api/v1", tags=["Phân tích AI"])
@@ -64,10 +64,12 @@ async def raw_body(request: Request) -> bytes:
 def require_messages_in_group(connection, group_id, body: AnalysisRunInput):
     wanted = {body.triggerMessageId} | ({body.focusMessageId} if body.focusMessageId else set())
     found = {row["id"] for row in connection.execute(
-        "SELECT id FROM messages WHERE group_id = %s AND id = ANY(%s)", (group_id, list(wanted)),
+        """SELECT id FROM messages
+           WHERE group_id = %s AND sender_type = 'user' AND id = ANY(%s)""",
+        (group_id, list(wanted)),
     ).fetchall()}
     if found != wanted:
-        raise invalid_input("Tin tham chiếu phải thuộc phòng đang phân tích.")
+        raise invalid_input("Tin tham chiếu phải là tin do người dùng gửi trong phòng đang phân tích.")
 
 
 def insert_or_get_run(connection, user_id, group_id, key, body, payload):
@@ -114,7 +116,7 @@ def create_analysis_run(
         run, created = insert_or_get_run(connection, user_id, group_id, key, body, normalized_payload(body))
     except psycopg.errors.ForeignKeyViolation:
         connection.rollback()
-        raise invalid_input("Tin tham chiếu phải thuộc phòng đang phân tích.") from None
+        raise invalid_input("Tin tham chiếu phải là tin do người dùng gửi trong phòng đang phân tích.") from None
     # Commit before responding and before any worker/AI touches the run; no lock is kept.
     connection.commit()
     if created:
@@ -124,3 +126,24 @@ def create_analysis_run(
         content={"id": str(run["id"]), "status": run["status"]},
         headers={"Location": run_location(group_id, run["id"])},
     )
+
+
+@router.get("/groups/{groupId}/analysis-runs/{runId}", operation_id="getAnalysisRun")
+def get_analysis_run(groupId: str, runId: str, response: Response,
+                     user_id=Depends(room_user), connection=Depends(database)):
+    group_id = group_id_from_path(groupId)
+    require_membership(connection, group_id, user_id)
+    try:
+        run_id = UUID(runId)
+    except ValueError:
+        raise not_found("Không tìm thấy lượt phân tích.") from None
+    row = connection.execute(
+        """SELECT a.id, a.status, a.outcome, a.evidence_message_ids AS "evidenceMessageIds",
+                  r.id AS "reminderId", a.question, a.error_code AS "errorCode", a.request_id
+           FROM analysis_runs a LEFT JOIN reminders r ON r.analysis_run_id=a.id
+           WHERE a.group_id=%s AND a.id=%s""", (group_id, run_id),
+    ).fetchone()
+    if row is None:
+        raise not_found("Không tìm thấy lượt phân tích.")
+    response.headers["X-Request-ID"] = str(row.pop("request_id"))
+    return row

@@ -61,7 +61,7 @@ SET status = 'processing',
 FROM candidate
 WHERE r.id = candidate.id
 RETURNING r.id, r.group_id, r.requested_by, r.trigger_message_id, r.focus_message_id,
-          r.request_payload, r.claim_token, r.claim_expires_at, r.attempt_count
+          r.request_payload, r.claim_token, r.claim_expires_at, r.attempt_count, r.request_id
 """
 
 
@@ -141,7 +141,7 @@ def process_one(processor: Processor, connect=None) -> Optional[str]:
             return finish_claimed_run(connection, run_id, token, apply)
     except Exception:
         # The result transaction rolled back as a whole; record failure separately.
-        logger.exception("analysis run %s: result transaction failed", run_id)
+        logger.error("Result transaction failed runId=%s requestId=%s", run_id, claimed["request_id"])
         with connect() as connection:
             return finish_claimed_run(connection, run_id, token, mark_failed(PROCESSING_ERROR_CODE))
 
