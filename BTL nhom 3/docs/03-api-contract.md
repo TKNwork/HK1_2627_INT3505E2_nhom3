@@ -63,6 +63,8 @@ Nếu người gọi thiếu quyền chủ phòng, Core trả `403`. Nếu phòn
 | Gọi AI phân tích hội thoại | `POST /api/v1/groups/{groupId}/analysis-runs` | `groupId` (path), `Idempotency-Key` (header) | `{triggerMessageId: uuid, focusMessageId?: uuid}` | `202` · `AnalysisAccepted` · Header `Location` | `401`, `403`, `404`, `409`, `422`, `500` |
 | Xem kết quả phân tích | `GET /api/v1/groups/{groupId}/analysis-runs/{runId}` | `groupId` (path), `runId` (path) | — | `200` · `AnalysisRun` | `401`, `403`, `404`, `500` |
 
+GET kết quả trả header `X-Request-ID` của run để tra log lỗi AI. GET lặp lại không tạo thêm lịch hoặc câu hỏi.
+
 ## Lịch nhắc
 
 | Chức năng | Method và URL path | Parameters | Request body | Phản hồi thành công | Mã lỗi HTTP |
@@ -72,13 +74,16 @@ Nếu người gọi thiếu quyền chủ phòng, Core trả `403`. Nếu phòn
 
 ## Cách dùng tham số và header
 
+Cursor danh sách lịch gắn với phòng, status và hai biên thời gian. Biên `from` được lấy, biên `to` bị loại.
+Chủ phòng chỉ có thể đổi giờ hoặc hủy khi lịch còn active. Gửi thay đổi cho lịch đã hủy với phiên bản hiện tại nhận 422.
+
 | Tên | Vị trí và quy tắc |
 |---|---|
 | `userId`, `groupId`, `runId`, `reminderId` | Path, bắt buộc ở các URL có tham số tương ứng. |
 | `replyToId` | Body của API gửi tin. Nếu có thì phải tham chiếu một tin trong cùng phòng. |
-| `triggerMessageId`, `focusMessageId` | Body của API gọi AI. Trường đầu chỉ tin chứa lệnh `@AI`. Trường thứ hai là tùy chọn để chỉ ngữ cảnh cần tập trung. |
-| `Idempotency-Key` | Header bắt buộc khi gọi AI, chuỗi dài 1–128 ký tự. Gửi lại cùng khóa và cùng payload trong phạm vi cùng tài khoản và phòng. Dùng lại khóa với payload khác trả `409`. |
-| `Location` | Header phản hồi `202`, trỏ đến URL xem kết quả phân tích. |
+| `triggerMessageId`, `focusMessageId` | Body của API gọi AI. Trường đầu chỉ tin chứa lệnh `@AI`. Trường thứ hai là tùy chọn (khi có phải là UUID hợp lệ, không truyền `null`) để chỉ ngữ cảnh cần tập trung; cả hai phải là tin do người dùng gửi trong phòng `{groupId}`. |
+| `Idempotency-Key` | Header đơn bắt buộc khi gọi AI, chuỗi dài 1–128 ký tự. Phạm vi khóa là `(requested_by, group_id, idempotency_key)`. Payload được chuẩn hóa về UUID chữ thường có gạch nối và `focusMessageId: null` khi vắng trường rồi so sánh JSONB theo ngữ nghĩa. Gửi lại cùng khóa và cùng payload trả `202` với `{id, status}` hiện tại của run cũ mà không xếp xử lý lại; dùng lại khóa với payload khác trả `409`. |
+| `Location` | Header phản hồi `202`, đường dẫn công khai tương đối qua Gateway `/api/v1/groups/{groupId}/analysis-runs/{runId}` để xem kết quả phân tích. |
 | `If-Match`, `ETag` | Khi sửa hoặc hủy lịch, gửi phiên bản hiện tại dưới dạng `If-Match: "v2"`, với số phiên bản lấy từ `Reminder.version`. Core trả `ETag` mới nếu cập nhật thành công. |
 | `Set-Cookie` | Khi đăng nhập hoặc refresh, Core thiết lập cookie `refreshToken` có `HttpOnly`. Khi đăng xuất, Core thu hồi phiên và xóa cookie. |
 
@@ -105,7 +110,7 @@ Trong `Group`, `inviteCode` chỉ xuất hiện với chủ phòng. API danh sá
 
 Với tin nhắn do tài khoản đã xóa gửi, Core giữ `senderId` và trả `senderDisplayName` bằng **Người dùng ứng dụng**. Nếu danh sách thành viên còn hiển thị bản ghi của tài khoản đã xóa, `Membership.displayName` dùng cùng giá trị.
 
-`POST /api/v1/groups/{groupId}/analysis-runs` trả `202` khi tiếp nhận xử lý. Frontend dùng `Location` để lấy kết quả. Khi xử lý xong, `scheduled` đi kèm `reminderId`, `needs_clarification` đi kèm `question`, còn `no_action` nghĩa là hội thoại không dẫn đến lịch nhắc. Lần phân tích có trạng thái `failed` vẫn đọc được bằng `GET` với `200`. Frontend đọc `errorCode` để biết lỗi xử lý của lần phân tích.
+`POST /api/v1/groups/{groupId}/analysis-runs` kiểm tra xác thực phiên (`401`), sự tồn tại phòng/định dạng `groupId` (`404`) và tư cách thành viên (`403`) trước khi kiểm tra `Idempotency-Key` và body (`422`). Khi tiếp nhận mới, Core lưu run `queued` đã commit rồi trả `202` kèm `Location`. Khi retry cùng khóa và payload đã chuẩn hóa, Core trả `202` với `id` và `status` hiện tại (`queued`, `processing`, `completed` hoặc `failed`) của run cũ, không tạo run hoặc xếp việc lần hai. Frontend dùng `Location` để lấy kết quả. Khi xử lý xong, `scheduled` đi kèm `reminderId`, `needs_clarification` đi kèm `question`, còn `no_action` nghĩa là hội thoại không dẫn đến lịch nhắc. Lần phân tích có trạng thái `failed` vẫn đọc được bằng `GET` với `200`. Frontend đọc `errorCode` để biết lỗi xử lý của lần phân tích.
 
 ## Error response thống nhất
 

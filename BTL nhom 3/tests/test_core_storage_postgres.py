@@ -21,6 +21,9 @@ CORE = Path(__file__).resolve().parents[1] / "services" / "core"
 sys.path.insert(0, str(CORE))
 from app import migrate as migrator  # noqa: E402
 
+# Later issues add migrations (003 in #47); C01 checks must cover every version present.
+ALL_MIGRATIONS = sorted(path.stem for path in (CORE / "migrations").glob("*.sql"))
+
 
 @pytest.fixture
 def storage(monkeypatch):
@@ -90,7 +93,7 @@ def test_upgrade_preserves_all_week13_rows_and_migrator_is_repeatable(storage):
     with storage() as connection:
         assert snapshot(connection) == before
         assert [row["version"] for row in connection.execute(
-            "SELECT version FROM schema_migrations ORDER BY version")] == ["001_core", "002_analysis_reminders"]
+            "SELECT version FROM schema_migrations ORDER BY version")] == ALL_MIGRATIONS
         user, group, message = before["users"][0]["id"], before["groups"][0]["id"], before["messages"][0]["id"]
         create_run(connection, user, group, message)
         connection.execute("""INSERT INTO messages(group_id,sender_id,text,seq,reply_to_id)
@@ -101,7 +104,7 @@ def test_fresh_migration_and_concurrent_migrators(storage):
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(lambda _: migrator.migrate(), range(2)))
     with storage() as connection:
-        assert connection.execute("SELECT count(*) AS n FROM schema_migrations").fetchone()["n"] == 2
+        assert connection.execute("SELECT count(*) AS n FROM schema_migrations").fetchone()["n"] == len(ALL_MIGRATIONS)
         chat(connection)
 
 

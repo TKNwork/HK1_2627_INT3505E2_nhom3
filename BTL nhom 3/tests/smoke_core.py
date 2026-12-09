@@ -186,10 +186,14 @@ def smoke(base_url, password, *, include_week14=False):
         "/users", "/sessions", "/sessions/refresh", "/sessions/current", "/me",
         "/groups", "/memberships", "/me/groups", "/groups/{groupId}",
         "/groups/{groupId}/memberships", "/groups/{groupId}/messages",
+        "/groups/{groupId}/analysis-runs",
+        "/groups/{groupId}/analysis-runs/{runId}", "/groups/{groupId}/reminders",
+        "/groups/{groupId}/reminders/{reminderId}",
     }
     actual_paths = set(spec["paths"])
     assert week13_paths <= actual_paths if include_week14 else actual_paths == week13_paths
     assert spec["paths"]["/groups/{groupId}/memberships"]["post"]["operationId"] == "addGroupMember"
+    assert spec["paths"]["/groups/{groupId}/analysis-runs"]["post"]["operationId"] == "createAnalysisRun"
     with urlopen(base_url + "/docs", timeout=10) as response:
         assert response.status == 200 and b"SwaggerUIBundle" in response.read()
     with urlopen(base_url + "/swagger-ui/swagger-ui-bundle.js", timeout=10) as response:
