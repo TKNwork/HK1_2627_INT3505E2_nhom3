@@ -47,6 +47,7 @@ Mở repo hoặc thư mục `BTL nhom 3` trong Codex. Với issue đã chốt, d
 - [Resource model và kiến trúc](docs/02-thiet-ke.md) mô tả tài nguyên API, kiến trúc hệ thống và công nghệ. Tài liệu có sơ đồ kiến trúc, sơ đồ tài nguyên, ERD của Core DB và Notification DB, cùng lược đồ bảng của hai cơ sở dữ liệu.
 - [Hợp đồng API](docs/03-api-contract.md) mô tả các endpoint của Core Service, quyền truy cập, cấu trúc phản hồi, mã lỗi và quy ước phân trang.
 - [Lưu trữ Core tuần 14 · issue #46](docs/07-luu-tru-core-tuan-14.md) ghi schema lần phân tích/lịch nhắc, ranh giới giao dịch và bằng chứng kiểm thử PostgreSQL trước/sau nâng cấp.
+- [Tiếp nhận phân tích Core tuần 14 · issue #47](docs/08-tiep-nhan-phan-tich-core-tuan-14.md) ghi thiết kế chống trùng 3 lớp, hàng đợi PostgreSQL `SKIP LOCKED` có lease/fencing và bằng chứng kiểm thử đồng thời qua Gateway.
 - [Kế hoạch triển khai tuần 13–15](docs/04.ke-hoach.md.md) trình bày phân công, các mốc triển khai và kiểm thử, cùng phương án xử lý rủi ro.
 - [Backlog](docs/backlog.csv) liệt kê các đầu việc, tuần dự kiến, người phụ trách đề xuất, phụ thuộc và tiêu chí nghiệm thu.
 

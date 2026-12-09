@@ -34,8 +34,9 @@ Core Service quản lý tài khoản, phiên, phòng, thành viên, tin nhắn, 
 
 ![ERD của Core DB](assets/core-erd.png)
 
-Migration `002_analysis_reminders.sql` triển khai phần lần phân tích và lịch nhắc của Core DB.
-Xem [ERD thực tế, ràng buộc và ranh giới giao dịch của issue #46](07-luu-tru-core-tuan-14.md).
+Migration `002_analysis_reminders.sql` triển khai phần lần phân tích và lịch nhắc của Core DB;
+migration `003_analysis_run_claims.sql` bổ sung lease/claim nguyên tử (`attempt_count`, `claim_token`, `claim_expires_at`) cho hàng đợi nhận việc phân tích.
+Xem [ERD thực tế, ràng buộc và ranh giới giao dịch của issue #46](07-luu-tru-core-tuan-14.md) và [tiếp nhận phân tích, chống trùng & hàng đợi DB của issue #47](08-tiep-nhan-phan-tich-core-tuan-14.md).
 
 ### Notification DB
 
