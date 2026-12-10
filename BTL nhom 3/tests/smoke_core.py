@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from uuid import UUID, uuid4
 
 
-def smoke(base_url, password):
+def smoke(base_url, password, *, include_week14=False):
     def request(method, path, expected, *, token=None, body=None, code=None, cookie=None):
         data = json.dumps(body).encode() if body is not None else None
         headers = {"Content-Type": "application/json"} if data is not None else {}
@@ -182,12 +182,18 @@ def smoke(base_url, password):
     print("PASS chat regression: add-member contention, send, reply, history pagination and outsider 403")
 
     spec, _ = request("GET", "/openapi.json", 200)
-    assert set(spec["paths"]) == {
+    week13_paths = {
         "/users", "/sessions", "/sessions/refresh", "/sessions/current", "/me",
         "/groups", "/memberships", "/me/groups", "/groups/{groupId}",
         "/groups/{groupId}/memberships", "/groups/{groupId}/messages",
+        "/groups/{groupId}/analysis-runs",
+        "/groups/{groupId}/analysis-runs/{runId}", "/groups/{groupId}/reminders",
+        "/groups/{groupId}/reminders/{reminderId}",
     }
+    actual_paths = set(spec["paths"])
+    assert week13_paths <= actual_paths if include_week14 else actual_paths == week13_paths
     assert spec["paths"]["/groups/{groupId}/memberships"]["post"]["operationId"] == "addGroupMember"
+    assert spec["paths"]["/groups/{groupId}/analysis-runs"]["post"]["operationId"] == "createAnalysisRun"
     with urlopen(base_url + "/docs", timeout=10) as response:
         assert response.status == 200 and b"SwaggerUIBundle" in response.read()
     with urlopen(base_url + "/swagger-ui/swagger-ui-bundle.js", timeout=10) as response:
@@ -198,5 +204,7 @@ def smoke(base_url, password):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://127.0.0.1:8080")
+    parser.add_argument("--include-week14", action="store_true", help="Allow week 14 paths in live OpenAPI")
     args = parser.parse_args()
-    smoke(args.base_url.rstrip("/"), os.environ.get("DEMO_PASSWORD", "SmartSchedule-demo-13"))
+    smoke(args.base_url.rstrip("/"), os.environ.get("DEMO_PASSWORD", "SmartSchedule-demo-13"),
+          include_week14=args.include_week14)

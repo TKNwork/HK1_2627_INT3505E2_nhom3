@@ -1,0 +1,317 @@
+{
+  "project": "smartschedule-n06-ebceef72",
+  "telegram": "simulated",
+  "runs": [
+    {
+      "runTag": "548c7529",
+      "startedAt": "2026-12-08T16:10:35.386Z",
+      "webUrl": "http://127.0.0.1:49684",
+      "scheduledJourney": {
+        "groupId": "14e18b23-34f2-4aaa-8d43-ba52c6b5ca09",
+        "triggerMessageId": "e694477f-33ec-429d-8e0e-69d482fd5539",
+        "runId": "f5c8f001-a0ff-46d5-864c-7539f8c2d486",
+        "location": "/api/v1/groups/14e18b23-34f2-4aaa-8d43-ba52c6b5ca09/analysis-runs/f5c8f001-a0ff-46d5-864c-7539f8c2d486",
+        "statusesSeen": [
+          "completed"
+        ],
+        "evidenceMessageIds": [
+          "9b3767cc-cfd7-4692-92d6-29938ef884c3"
+        ],
+        "reminderId": "f08a11f5-b47b-480c-850c-6f32e77bb45a",
+        "v1StartsAt": "2026-12-07T10:00:00+07:00",
+        "v2StartsAt": "2026-12-09T23:10:35.381+07:00",
+        "v2Etag": "\"v2\"",
+        "v3Status": "cancelled",
+        "v3Etag": "\"v3\""
+      },
+      "clarificationJourney": {
+        "groupId": "61e7fe9d-eba6-40af-a48c-d51aea0696ff",
+        "triggerMessageId": "021399ad-3eb9-484f-b623-f84a685eecc1",
+        "runId": "e7d5f3fc-a8bd-49d3-9b04-4c94f07c7947",
+        "location": "/api/v1/groups/61e7fe9d-eba6-40af-a48c-d51aea0696ff/analysis-runs/e7d5f3fc-a8bd-49d3-9b04-4c94f07c7947",
+        "statusesSeen": [
+          "processing",
+          "completed"
+        ],
+        "evidenceMessageIds": [
+          "181c8eac-196c-4579-8137-dcf68ac056b9",
+          "fba7bc85-3dbf-4d98-9643-5d7e6f4bc4ae"
+        ],
+        "question": "Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12?",
+        "aiMessageId": "505aea3a-81a7-4bca-96af-881ca26787ff",
+        "remindersCount": 0
+      },
+      "rejections": {
+        "unauthenticatedMe": {
+          "status": 401,
+          "code": "UNAUTHENTICATED",
+          "requestId": "c753fb0e-83c7-4d36-873a-5bfb44a8a21a"
+        },
+        "idempotencyConflict": {
+          "status": 409,
+          "code": "CONFLICT",
+          "requestId": "4e225c86-4096-498a-970f-552ce895d450"
+        },
+        "staleVersion412": {
+          "status": 412,
+          "code": "VERSION_MISMATCH",
+          "requestId": "2955996e-dd3f-4d41-b1b9-3ef1bb72c585"
+        },
+        "missingIfMatch428": {
+          "status": 428,
+          "code": "PRECONDITION_REQUIRED",
+          "requestId": "c82efdff-cea5-4f68-9fe8-f4cd80c1f6ce"
+        },
+        "memberPatch403": {
+          "status": 403,
+          "code": "FORBIDDEN",
+          "requestId": "f1472ec1-23b1-4380-b5e6-d0098adb2967"
+        },
+        "outsider403": {
+          "getGroupRequestId": "a97119d8-73d7-4141-9094-93f99e8757ca",
+          "getMessagesRequestId": "192ee6aa-625e-4476-a2f7-21847fbb37f7",
+          "createRunRequestId": "4bdd8342-17ae-421b-8fb8-d0f4765333fb",
+          "listRemindersRequestId": "cd4ab796-807e-4661-aee4-d592545422de",
+          "patchReminderRequestId": "40404f53-dbc8-4512-b65f-3cbfbdcd02db"
+        },
+        "invalidMessage": {
+          "status": 422,
+          "code": "VALIDATION_ERROR",
+          "requestId": "501d17f5-0dad-4931-b7d3-983a85e0349f"
+        }
+      },
+      "noActionJourney": {
+        "groupId": "894a110e-1e80-4acc-ad4f-18967f4f4205",
+        "triggerMessageId": "e1e9d8e9-50c5-48f0-ab87-e650b4133f4b",
+        "runId": "62d2416c-9103-4e53-bdeb-9fbabbed5966",
+        "remindersCount": 0
+      },
+      "finishedAt": "2026-12-08T16:10:40.87Z",
+      "notification": {
+        "events": [
+          {
+            "eventId": "57921302-abc4-4555-94ea-0623cc51e064",
+            "version": 1,
+            "type": "reminder.created",
+            "groupId": "14e18b23-34f2-4aaa-8d43-ba52c6b5ca09"
+          },
+          {
+            "eventId": "68c36106-80a4-4151-a7b0-31f7f04011d2",
+            "version": 2,
+            "type": "reminder.updated",
+            "groupId": "14e18b23-34f2-4aaa-8d43-ba52c6b5ca09"
+          },
+          {
+            "eventId": "538edf2d-d900-4b92-ace4-2cc2918a301b",
+            "version": 3,
+            "type": "reminder.cancelled",
+            "groupId": "14e18b23-34f2-4aaa-8d43-ba52c6b5ca09"
+          }
+        ],
+        "deliveries": [
+          {
+            "reminderId": "f08a11f5-b47b-480c-850c-6f32e77bb45a",
+            "version": 1,
+            "userId": "12a9b40c-17dc-4b9b-a0b5-e229bd10b633",
+            "status": "skipped",
+            "scheduledAt": "2026-12-07T09:45:00+07:00",
+            "sentAt": null,
+            "attemptCount": 0,
+            "result": "not_linked"
+          },
+          {
+            "reminderId": "f08a11f5-b47b-480c-850c-6f32e77bb45a",
+            "version": 1,
+            "userId": "77632f19-1f96-4293-b9b7-ada1ebca41c5",
+            "status": "sent",
+            "scheduledAt": "2026-12-07T09:45:00+07:00",
+            "sentAt": "2026-12-08T23:10:38.770534+07:00",
+            "attemptCount": 1,
+            "result": "telegram_accepted"
+          },
+          {
+            "reminderId": "f08a11f5-b47b-480c-850c-6f32e77bb45a",
+            "version": 2,
+            "userId": "12a9b40c-17dc-4b9b-a0b5-e229bd10b633",
+            "status": "cancelled",
+            "scheduledAt": "2026-12-09T22:55:35.381+07:00",
+            "sentAt": null,
+            "attemptCount": 0,
+            "result": null
+          },
+          {
+            "reminderId": "f08a11f5-b47b-480c-850c-6f32e77bb45a",
+            "version": 2,
+            "userId": "77632f19-1f96-4293-b9b7-ada1ebca41c5",
+            "status": "cancelled",
+            "scheduledAt": "2026-12-09T22:55:35.381+07:00",
+            "sentAt": null,
+            "attemptCount": 0,
+            "result": null
+          }
+        ]
+      }
+    },
+    {
+      "runTag": "b0579f3a",
+      "startedAt": "2026-12-08T16:10:45.182Z",
+      "webUrl": "http://127.0.0.1:49684",
+      "scheduledJourney": {
+        "groupId": "e38d24d1-561a-4f46-8e1b-9f5b65e436a3",
+        "triggerMessageId": "38598be7-088f-4eb3-8128-0350a6193710",
+        "runId": "41b1f051-05d7-4cef-b3da-0dae68883798",
+        "location": "/api/v1/groups/e38d24d1-561a-4f46-8e1b-9f5b65e436a3/analysis-runs/41b1f051-05d7-4cef-b3da-0dae68883798",
+        "statusesSeen": [
+          "completed"
+        ],
+        "evidenceMessageIds": [
+          "fca974e3-e7ff-46eb-ab6f-30581c351717"
+        ],
+        "reminderId": "6c49e39d-6bd1-41ed-aa3c-dc9a728db847",
+        "v1StartsAt": "2026-12-07T10:00:00+07:00",
+        "v2StartsAt": "2026-12-09T23:10:45.182+07:00",
+        "v2Etag": "\"v2\"",
+        "v3Status": "cancelled",
+        "v3Etag": "\"v3\""
+      },
+      "clarificationJourney": {
+        "groupId": "560a66fa-5b95-4171-ad02-63b82364f131",
+        "triggerMessageId": "8194036b-bb04-4792-89f4-6fd369799b6e",
+        "runId": "62ae3739-9e35-433b-b98c-8956e17ffafe",
+        "location": "/api/v1/groups/560a66fa-5b95-4171-ad02-63b82364f131/analysis-runs/62ae3739-9e35-433b-b98c-8956e17ffafe",
+        "statusesSeen": [
+          "processing",
+          "completed"
+        ],
+        "evidenceMessageIds": [
+          "207131e6-0efa-4418-b318-86eda709cd10",
+          "7ecc5acb-c736-4444-8eea-26a5e82a0719"
+        ],
+        "question": "Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12?",
+        "aiMessageId": "bb11ff52-35cd-4d51-8892-e51340215805",
+        "remindersCount": 0
+      },
+      "rejections": {
+        "unauthenticatedMe": {
+          "status": 401,
+          "code": "UNAUTHENTICATED",
+          "requestId": "926710e7-3493-4cc7-a405-8b4cc029bf65"
+        },
+        "idempotencyConflict": {
+          "status": 409,
+          "code": "CONFLICT",
+          "requestId": "6efb94f5-2eb3-42e3-a5bf-049c4975a029"
+        },
+        "staleVersion412": {
+          "status": 412,
+          "code": "VERSION_MISMATCH",
+          "requestId": "c03aeaad-276c-471b-acc2-2027d599e69c"
+        },
+        "missingIfMatch428": {
+          "status": 428,
+          "code": "PRECONDITION_REQUIRED",
+          "requestId": "1ff2c36d-4eea-485c-b520-ca1303c3208c"
+        },
+        "memberPatch403": {
+          "status": 403,
+          "code": "FORBIDDEN",
+          "requestId": "2270ecb6-7064-4630-ba20-1669cc994668"
+        },
+        "outsider403": {
+          "getGroupRequestId": "fe81d6f7-3d2b-4046-867d-86a601eb5a75",
+          "getMessagesRequestId": "9d244610-26bd-4348-8374-2cf49eb6c612",
+          "createRunRequestId": "245797f9-8bc6-449f-a200-092de04fb288",
+          "listRemindersRequestId": "8e1e536d-f6b8-4db8-a319-2927c7e7180c",
+          "patchReminderRequestId": "ad7b00a9-5008-47fe-aefb-4d117f228998"
+        },
+        "invalidMessage": {
+          "status": 422,
+          "code": "VALIDATION_ERROR",
+          "requestId": "baabe92d-8292-4eca-b653-340d83e3fb2c"
+        }
+      },
+      "noActionJourney": {
+        "groupId": "363b9c24-82d9-4b75-afa7-671508b306c5",
+        "triggerMessageId": "6f484469-77c7-44d7-9f70-68e125b6b72e",
+        "runId": "1ebf5856-de97-4dd8-a9c7-0ffe62bd4959",
+        "remindersCount": 0
+      },
+      "finishedAt": "2026-12-08T16:10:50.112Z",
+      "notification": {
+        "events": [
+          {
+            "eventId": "4021f714-0997-4bbb-86a1-f7edf294f1d7",
+            "version": 1,
+            "type": "reminder.created",
+            "groupId": "e38d24d1-561a-4f46-8e1b-9f5b65e436a3"
+          },
+          {
+            "eventId": "df613503-2a89-4b1d-b02f-bd1635c33d8a",
+            "version": 2,
+            "type": "reminder.updated",
+            "groupId": "e38d24d1-561a-4f46-8e1b-9f5b65e436a3"
+          },
+          {
+            "eventId": "3f40c94c-df61-4406-a265-0606cef0c141",
+            "version": 3,
+            "type": "reminder.cancelled",
+            "groupId": "e38d24d1-561a-4f46-8e1b-9f5b65e436a3"
+          }
+        ],
+        "deliveries": [
+          {
+            "reminderId": "6c49e39d-6bd1-41ed-aa3c-dc9a728db847",
+            "version": 1,
+            "userId": "12a9b40c-17dc-4b9b-a0b5-e229bd10b633",
+            "status": "skipped",
+            "scheduledAt": "2026-12-07T09:45:00+07:00",
+            "sentAt": null,
+            "attemptCount": 0,
+            "result": "not_linked"
+          },
+          {
+            "reminderId": "6c49e39d-6bd1-41ed-aa3c-dc9a728db847",
+            "version": 1,
+            "userId": "77632f19-1f96-4293-b9b7-ada1ebca41c5",
+            "status": "sent",
+            "scheduledAt": "2026-12-07T09:45:00+07:00",
+            "sentAt": "2026-12-08T23:10:48.310562+07:00",
+            "attemptCount": 1,
+            "result": "telegram_accepted"
+          },
+          {
+            "reminderId": "6c49e39d-6bd1-41ed-aa3c-dc9a728db847",
+            "version": 2,
+            "userId": "12a9b40c-17dc-4b9b-a0b5-e229bd10b633",
+            "status": "cancelled",
+            "scheduledAt": "2026-12-09T22:55:45.182+07:00",
+            "sentAt": null,
+            "attemptCount": 0,
+            "result": null
+          },
+          {
+            "reminderId": "6c49e39d-6bd1-41ed-aa3c-dc9a728db847",
+            "version": 2,
+            "userId": "77632f19-1f96-4293-b9b7-ada1ebca41c5",
+            "status": "cancelled",
+            "scheduledAt": "2026-12-09T22:55:45.182+07:00",
+            "sentAt": null,
+            "attemptCount": 0,
+            "result": null
+          }
+        ]
+      }
+    }
+  ],
+  "testedSource": {
+    "main": "313613fc88e1f47a888f8475ce38ef9e9eec6726",
+    "coreCheckpoint": "bc6e09f085ea2fe1b245fd11d2865c63758eefa9",
+    "mergedBaseTree": "78ced86af707cbdde4ac959dab0ddf9c852ac742",
+    "localTestFilesSha256": {
+      "tests/smoke_core.py": "257d00d352c8b8a9ae3ae1404528e75ee32f0e72b227809c28485536ba4dd6f4",
+      "web/tests/live_web_e2e_w14.mjs": "21c1d7dae1e0aa03de7e87077515ab87cf2a8d7e420888b61c2ba33e3d770c2c",
+      "tests/compose.notification-w14.yaml": "8b0572e267bce10b595fa8532c67620874c9d314743d2c684d3689adeeeb878a",
+      "tests/smoke_notification_w14.mjs": "ecb4b156526cc342a864160bd6f2c44044a2bd3c7c39476abf251df20036179f"
+    }
+  }
+}

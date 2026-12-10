@@ -1,0 +1,69 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- <user>\AppData\Local\Programs\Python\Python312\python.exe
+rootdir: <user>\.codex\worktrees\t15-ai-integration\HK1_2627_INT3505E2_nhom3\BTL nhom 3
+plugins: anyio-4.16.0
+collecting ... collected 18 items / 15 deselected / 3 selected
+
+services/ai/tests/test_hybrid_ollama.py::test_live_ollama_qwen25_scheduled_relative_date_and_online_location FAILED [ 33%]
+services/ai/tests/test_hybrid_ollama.py::test_live_ollama_qwen25_needs_clarification PASSED [ 66%]
+services/ai/tests/test_hybrid_ollama.py::test_live_ollama_qwen25_no_action PASSED [100%]
+
+================================== FAILURES ===================================
+_____ test_live_ollama_qwen25_scheduled_relative_date_and_online_location _____
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000021A2A60BE30>
+
+    @pytest.mark.skipif(
+        not _ollama_has_model("qwen2.5:3b"),
+        reason="Ollama local hoặc model qwen2.5:3b chưa sẵn sàng",
+    )
+    def test_live_ollama_qwen25_scheduled_relative_date_and_online_location(monkeypatch):
+        monkeypatch.setenv("AI_ENGINE", "hybrid")
+        req, ids = _make_request(
+            [
+                "haha chào mọi người",
+                "Tối mai 8h họp nhóm review sprint qua Google Meet nhé, nhắc trước 15 phút",
+                "Ok chốt tối mai 8h qua Google Meet nhé",
+                "@ai tạo lịch giúp nhóm",
+            ]
+        )
+        # Gọi qua analyzer với spy trên fallback để bảo đảm KHÔNG rơi sang rule-based.
+        with patch("analyzer.analyze_conversation_rule", side_effect=AssertionError("Fallback không được chạy!")):
+>           result = analyzer.analyze_conversation(req)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+services\ai\tests\test_hybrid_ollama.py:379:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+services\ai\analyzer.py:590: in analyze_conversation
+    return analyze_conversation_rule(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<user>\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py:1139: in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<user>\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py:1143: in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <MagicMock name='analyze_conversation_rule' id='2311387241392'>
+args = (AnalyzeRequest(groupId=UUID('f3dea3b6-8381-445d-9c12-38f37d18c333'), triggerMessageId=UUID('c9569036-962d-4cc3-94eb-5...t nhé'), ConversationMessage(id=UUID('c9569036-962d-4cc3-94eb-54a465bd0148'), seq=4, text='@ai tạo lịch giúp nhóm')]),)
+kwargs = {}
+
+    def _execute_mock_call(self, /, *args, **kwargs):
+        # separate from _increment_mock_call so that awaited functions are
+        # executed separately from their call, also AsyncMock overrides this method
+
+        effect = self.side_effect
+        if effect is not None:
+            if _is_exception(effect):
+>               raise effect
+E               AssertionError: Fallback không được chạy!
+
+<user>\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py:1198: AssertionError
+------------------------------ Captured log call ------------------------------
+WARNING  analyzer:analyzer.py:588 Hybrid LLM fallback: LLMClientError
+============================= slowest 3 durations =============================
+60.01s call     services/ai/tests/test_hybrid_ollama.py::test_live_ollama_qwen25_scheduled_relative_date_and_online_location
+15.82s call     services/ai/tests/test_hybrid_ollama.py::test_live_ollama_qwen25_needs_clarification
+8.82s call     services/ai/tests/test_hybrid_ollama.py::test_live_ollama_qwen25_no_action
+============ 1 failed, 2 passed, 15 deselected in 86.30s (0:01:26) ============

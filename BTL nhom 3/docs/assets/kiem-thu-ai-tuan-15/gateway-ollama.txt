@@ -1,0 +1,12 @@
+/api/v1/groups/15eda51e-cbda-45e6-89aa-db37531df6a5/analysis-runs/ecbc764f-6d59-41cf-a0ae-4fc479cd4998 {"id": "ecbc764f-6d59-41cf-a0ae-4fc479cd4998", "status": "completed", "outcome": "scheduled", "evidenceMessageIds": ["64fb6cc7-6404-4b1d-ab89-bab8b60580f2", "87db9940-d29b-4df3-a25e-7514473c4c35", "ce3799ec-d948-43b4-9241-f17a9f55423e"], "reminderId": "0d5c22ce-b3cd-4745-a8a3-3965a5ac1383", "question": null, "errorCode": null}
+/api/v1/groups/5632874a-375f-4b0b-9fba-3fab127ab02d/analysis-runs/27d18562-2102-4348-a15f-e8fa9f67e679 {"id": "27d18562-2102-4348-a15f-e8fa9f67e679", "status": "completed", "outcome": "needs_clarification", "evidenceMessageIds": ["beb93eb4-7a9d-42d3-bc19-6333a3724fcc", "c2d16928-8a1e-4a8c-a7a7-14ee4338237d"], "reminderId": null, "question": "Nhóm họp lúc nào?", "errorCode": null}
+/api/v1/groups/ec333ae6-79ee-48a8-87ea-cddd5bc07eb6/analysis-runs/c8095ef7-4be4-496e-9f08-43277f250342 {"id": "c8095ef7-4be4-496e-9f08-43277f250342", "status": "completed", "outcome": "no_action", "evidenceMessageIds": [], "reminderId": null, "question": null, "errorCode": null}
+ai-1  | INFO:     172.28.0.4:44250 - "POST /internal/analyze HTTP/1.1" 200 OK
+ai-1  | INFO:     172.28.0.4:44328 - "POST /internal/analyze HTTP/1.1" 200 OK
+ai-1  | INFO:     172.28.0.4:54438 - "POST /internal/analyze HTTP/1.1" 200 OK
+PostgreSQL: title|starts_at|timezone|lead_minutes|location
+Họp nhóm|2026-12-02 03:00:00+00|Asia/Ho_Chi_Minh|15|
+AI container configuration:
+{'AI_ENGINE': 'hybrid', 'OLLAMA_BASE_URL': 'http://host.docker.internal:11435/v1', 'OLLAMA_MODEL': 'qwen2.5:3b', 'OLLAMA_TIMEOUT': '60'}
+Ollama runtime active model:
+{"name":"qwen2.5:3b","size_vram":0,"context_length":4096}

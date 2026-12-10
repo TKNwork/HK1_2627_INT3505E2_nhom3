@@ -1,0 +1,6 @@
+...                                                                      [100%]
+============================= slowest 3 durations =============================
+17.53s call     services/ai/tests/test_hybrid_ollama.py::test_live_ollama_qwen25_scheduled_relative_date_and_online_location
+12.64s call     services/ai/tests/test_hybrid_ollama.py::test_live_ollama_qwen25_needs_clarification
+8.60s call     services/ai/tests/test_hybrid_ollama.py::test_live_ollama_qwen25_no_action
+3 passed, 15 deselected in 39.33s

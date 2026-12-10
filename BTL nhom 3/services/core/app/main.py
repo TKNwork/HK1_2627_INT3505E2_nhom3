@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import psycopg
@@ -7,16 +8,30 @@ from fastapi import FastAPI, HTTPException
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, rooms
+from . import analysis_processor, analysis_queue, analysis_runs, auth, reminders, rooms
 from .database import connect
 from .errors import register_error_handlers
 
 default_spec = Path(__file__).resolve().parent / "../../../docs/api/openapi.yaml"
 spec_path = Path(os.environ.get("CORE_OPENAPI_FILE", str(default_spec))).resolve()
-app = FastAPI(title="SmartSchedule Core API", docs_url=None, redoc_url=None)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    analysis_queue.register_processor(analysis_processor.process)
+    analysis_queue.start_dispatcher()
+    try:
+        yield
+    finally:
+        analysis_queue.stop_dispatcher()
+
+
+app = FastAPI(title="SmartSchedule Core API", docs_url=None, redoc_url=None, lifespan=lifespan)
 register_error_handlers(app)
 app.include_router(auth.router)
 app.include_router(rooms.router)
+app.include_router(analysis_runs.router)
+app.include_router(reminders.router)
 app.mount("/swagger-ui", StaticFiles(directory=spec_path.parent / "swagger-ui"), name="swagger-ui")
 
 
