@@ -9,7 +9,7 @@ from uuid import uuid4
 from smoke_analysis_runs import call, connect
 
 
-def main(base):
+def main(base, wait_timeout=20):
     status, _, login = call(base, "POST", "/api/v1/sessions", {
         "email": "owner@smartschedule.example.com", "password": os.environ["DEMO_PASSWORD"],
     })
@@ -28,10 +28,11 @@ def main(base):
         status, headers, _ = call(base, "POST", path + "/analysis-runs", {"triggerMessageId": ids[-1]},
                                   token, {"Idempotency-Key": str(uuid4())})
         assert status == 202
-        for _ in range(100):
+        deadline = time.monotonic() + wait_timeout
+        while True:
             status, _, run = call(base, "GET", headers["Location"], token=token)
             assert status == 200
-            if run["status"] in ("completed", "failed"):
+            if run["status"] in ("completed", "failed") or time.monotonic() >= deadline:
                 break
             time.sleep(0.2)
         assert run["status"] == "completed" and run["outcome"] == outcome, run
@@ -54,4 +55,6 @@ def main(base):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", required=True)
-    main(parser.parse_args().base_url.rstrip("/"))
+    parser.add_argument("--wait-timeout", type=float, default=20)
+    args = parser.parse_args()
+    main(args.base_url.rstrip("/"), args.wait_timeout)

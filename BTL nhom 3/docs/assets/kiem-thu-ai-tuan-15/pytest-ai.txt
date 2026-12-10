@@ -1,0 +1,14 @@
+........................................................................ [ 41%]
+.................................sss.................................... [ 83%]
+.............................                                            [100%]
+============================== warnings summary ===============================
+..\..\..\..\..\AppData\Local\Temp\smartschedule-t15-deps\starlette\testclient.py:37
+  <user>\AppData\Local\Temp\smartschedule-t15-deps\starlette\testclient.py:37: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+SKIPPED [1] services\ai\tests\test_hybrid_ollama.py:363: Ollama local hoặc model qwen2.5:3b chưa sẵn sàng
+SKIPPED [1] services\ai\tests\test_hybrid_ollama.py:390: Ollama local hoặc model qwen2.5:3b chưa sẵn sàng
+SKIPPED [1] services\ai\tests\test_hybrid_ollama.py:413: Ollama local hoặc model qwen2.5:3b chưa sẵn sàng
+170 passed, 3 skipped, 1 warning in 19.28s

@@ -21,7 +21,8 @@ BASE_DIR = Path(__file__).resolve().parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from analyzer import analyze_conversation  # noqa: E402
+from analyzer import analyze_conversation_rule  # noqa: E402
+from llm_client import OllamaConfig, analyze_with_ollama  # noqa: E402
 from schemas import AnalyzeRequest, AnalyzeResult, InvalidEvidenceError, validate_pair  # noqa: E402
 
 DEFAULT_DATASET = BASE_DIR / "samples" / "vn_dataset.json"
@@ -124,7 +125,7 @@ def compare_case(
 
 def evaluate_dataset(
     dataset_path: Path = DEFAULT_DATASET,
-    analyzer_fn: Callable[[AnalyzeRequest], AnalyzeResult] = analyze_conversation,
+    analyzer_fn: Callable[[AnalyzeRequest], AnalyzeResult] = analyze_conversation_rule,
 ) -> dict[str, Any]:
     raw = json.loads(dataset_path.read_text(encoding="utf-8"))
     cases = raw["cases"]
@@ -284,7 +285,9 @@ def render_markdown(report: dict[str, Any]) -> str:
     errors = summary["errors"]
 
     lines: list[str] = [
-        "# Báo cáo đánh giá bộ luật tiếng Việt AI Service (T14-A05 / #64)",
+        "# SmartSchedule AI evaluation",
+        f"- Engine: `{report.get('engine', 'rule')}`",
+        f"- Model: `{report.get('model', 'n/a')}`",
         "",
         "## 1. Thông tin cố định phiên bản",
         f"- **Commit Git:** `{meta['commit']}`",
@@ -421,9 +424,21 @@ def main() -> None:
         action="store_true",
         help="Trả mã thoát 1 nếu có ít nhất 1 ca không khớp hoàn toàn.",
     )
+    parser.add_argument(
+        "--engine",
+        choices=("rule", "ollama"),
+        default="rule",
+        help="Use the rule baseline or call Ollama directly with fallback disabled.",
+    )
     args = parser.parse_args()
 
-    report = evaluate_dataset(args.dataset)
+    if args.engine == "ollama":
+        report = evaluate_dataset(args.dataset, analyzer_fn=analyze_with_ollama)
+        report["engine"] = "ollama"
+        report["model"] = OllamaConfig.from_env().model
+    else:
+        report = evaluate_dataset(args.dataset)
+        report["engine"] = "rule"
     if args.format == "json":
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
