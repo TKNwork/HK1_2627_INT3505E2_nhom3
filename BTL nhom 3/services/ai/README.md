@@ -2,24 +2,36 @@
 
 Dịch vụ phân tích hội thoại tiếng Việt nội bộ của SmartSchedule (`POST /internal/analyze`).
 
-> **Trạng thái triển khai hiện tại (Pha 1 — Tuần 14):** AI Service chạy **bộ luật tiếng Việt (`analyzer.py`)**, hoàn toàn offline, không gọi mô hình LLM/Ollama và không lưu trạng thái (stateless). Kiến trúc Hybrid LLM (`context_builder` → `Ollama + Qwen2.5` → `validate_pair` + fallback `analyzer.py`) là định hướng mở rộng ở Pha 2.
+Chế độ mặc định `AI_ENGINE=rule` chạy bộ luật tiếng Việt. Chế độ `hybrid` chuẩn hóa hội thoại, gọi checkpoint `qwen2.5:3b` có sẵn qua Ollama, ánh xạ lại ID tin nhắn và kiểm tra `AnalyzeResult`. Khi kết nối Ollama hoặc phản hồi không hợp lệ, dịch vụ chạy lại bằng bộ luật. Core lưu kết quả và tạo lịch hoặc câu hỏi theo hợp đồng hiện có.
 
-## Luồng tích hợp dự kiến và biên AI đã kiểm thử
+## Kiểm thử Qwen2.5 qua Ollama
 
-AI Service đã được kiểm thử độc lập. Điểm nối Core → AI và luồng tới Notification thuộc phần tích hợp của C03 (#48).
+Khởi động Ollama trên máy phát triển và tải model bằng `ollama pull qwen2.5:3b`. Chạy từ thư mục `BTL nhom 3` với các dependency kiểm thử đã cài:
 
-```text
-Core Service (theo thiết kế lọc senderType=ai và sắp xếp seq tăng dần)
-  └─► POST /internal/analyze
-        ├─► Lớp 1a (schemas.py): Validate AnalyzeRequest (sai -> HTTP 422)
-        ├─► Phân tích (analyzer.py): Bộ luật tiếng Việt R1..R8
-        ├─► Lớp 1b (schemas.py): Validate AnalyzeResult
-        └─► Lớp 2 (main.py): validate_pair(request, result) (UUID lạ -> HTTP 500 INVALID_AI_OUTPUT)
-  ◄─ HTTP 200 AnalyzeResult (outcome, evidenceMessageIds, reminder | question)
+```powershell
+$env:OLLAMA_BASE_URL = 'http://localhost:11434/v1'
+$env:OLLAMA_MODEL = 'qwen2.5:3b'
+python -m pytest services/ai/tests/test_hybrid_ollama.py -k live_ollama -rs --durations=3
+python services/ai/evaluate_dataset.py --engine rule --strict --format json
+python services/ai/evaluate_dataset.py --engine ollama --strict --format json
 ```
 
-- **AI Service** chỉ nhận ngữ cảnh hội thoại và trả `AnalyzeResult` (`scheduled` / `needs_clarification` / `no_action`) kèm `evidenceMessageIds`.
-- **Core Service** chịu trách nhiệm lọc tin `senderType=ai`, lưu `AnalysisRun`, tạo `Reminder` (tự áp `leadMinutes` mặc định nếu `null`), gửi tin hỏi lại `senderType=ai` và phát sự kiện lịch nhắc qua Redis sang Notification.
+Ba ca live kiểm tra tạo lịch, hỏi lại và bỏ qua. Kết quả `SKIPPED` nghĩa là test chưa gọi được model. Lệnh `--engine ollama` dùng trực tiếp model trên 17 ca chuẩn hóa và ghi lỗi từng ca. Báo cáo chấm khớp chính xác cả câu hỏi và danh sách ID, nên cần xem cả phần phân loại và trích xuất khi đọc kết quả.
+
+Để chạy Core và AI bằng Docker Desktop với Ollama trên host, thiết lập các biến dưới đây trước khi khởi động Compose. Với Ollama chạy trong một container khác trên cùng mạng Docker, dùng tên container Ollama trong URL. Dùng địa chỉ local hoặc mạng riêng vì request chứa nội dung hội thoại.
+
+```powershell
+$env:AI_ENGINE = 'hybrid'
+$env:OLLAMA_BASE_URL = 'http://host.docker.internal:11434/v1'
+$env:OLLAMA_MODEL = 'qwen2.5:3b'
+$env:OLLAMA_TIMEOUT = '60'
+$env:AI_TIMEOUT_SECONDS = '75'
+docker compose up -d --build --wait gateway ai
+```
+
+Giữ thời gian chờ của Core lớn hơn thời gian chờ Ollama để AI còn thời gian trả kết quả dự phòng. Khi nghiệm thu qua Gateway, chạy `tests/smoke_analysis_outcomes.py --wait-timeout 90` từ môi trường có kết nối PostgreSQL của Core. Đối chiếu log `POST /v1/chat/completions` tại Ollama và log `Hybrid LLM fallback` của AI để xác nhận nhánh đã chạy.
+
+Xem [kết quả nghiệm thu tuần 15](../../docs/12-kiem-thu-ai-tuan-15.md) để đối chiếu số liệu mô hình, cold start và các ca tạo lịch sai đã xác minh.
 
 ## Cấu trúc thư mục
 

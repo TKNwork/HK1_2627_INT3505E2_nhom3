@@ -1,0 +1,9 @@
+/api/v1/groups/90fbf585-13c5-4377-9f5c-36c11a88cdab/analysis-runs/369ece34-0435-4af9-ad24-9c951cc71298 {"id": "369ece34-0435-4af9-ad24-9c951cc71298", "status": "completed", "outcome": "scheduled", "evidenceMessageIds": ["c3720668-b517-4082-931f-273d1f22a887"], "reminderId": "a0582fdc-52b2-4b42-b833-e8f3df20efbb", "question": null, "errorCode": null}
+/api/v1/groups/890613a7-76da-4827-aa92-5a78cf1f4d64/analysis-runs/47771c12-52fb-4592-a419-4a483a4584f2 {"id": "47771c12-52fb-4592-a419-4a483a4584f2", "status": "completed", "outcome": "needs_clarification", "evidenceMessageIds": ["0a1cdad1-2b29-4f9c-a0e8-c35233f89789", "d2c14993-9045-473b-b913-93342e623f23"], "reminderId": null, "question": "Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12?", "errorCode": null}
+/api/v1/groups/fdafefa8-6e32-4097-828d-797dea87d6af/analysis-runs/0cc4be77-c68a-41d1-82ef-c40094c9329e {"id": "0cc4be77-c68a-41d1-82ef-c40094c9329e", "status": "completed", "outcome": "no_action", "evidenceMessageIds": [], "reminderId": null, "question": null, "errorCode": null}
+ai-1  | Hybrid LLM fallback: LLMClientError
+ai-1  | INFO:     172.28.0.4:50460 - "POST /internal/analyze HTTP/1.1" 200 OK
+ai-1  | Hybrid LLM fallback: LLMClientError
+ai-1  | INFO:     172.28.0.4:50462 - "POST /internal/analyze HTTP/1.1" 200 OK
+ai-1  | Hybrid LLM fallback: LLMClientError
+ai-1  | INFO:     172.28.0.4:50464 - "POST /internal/analyze HTTP/1.1" 200 OK

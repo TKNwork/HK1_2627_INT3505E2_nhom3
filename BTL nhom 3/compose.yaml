@@ -53,6 +53,7 @@ services:
       JWT_SECRET: ${CORE_JWT_SECRET:?Set CORE_JWT_SECRET in .env}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-SmartSchedule-demo-13}
       CORE_OPENAPI_FILE: /app/spec/openapi.yaml
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-15}
     depends_on:
       core-db:
         condition: service_healthy
@@ -84,6 +85,10 @@ services:
     build: ./services/ai
     environment:
       AI_API_KEY: ${AI_API_KEY:-}
+      AI_ENGINE: ${AI_ENGINE:-rule}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      OLLAMA_TIMEOUT: ${OLLAMA_TIMEOUT:-60}
     ports:
       - '127.0.0.1:${AI_PORT:-8001}:8001'
     healthcheck:
