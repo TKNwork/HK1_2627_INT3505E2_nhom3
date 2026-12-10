@@ -607,6 +607,7 @@ describe('[T14-W05] Issue #58 · Diễn tập hành trình UI đầy đủ 3 phi
     const ownerTab = render(<App analysisPollIntervalMs={15} />);
     await loginViaAuthScreen(user, OWNER_USER.email);
 
+    await user.click(screen.getByTestId('sidebar-room-actions-toggle'));
     await user.type(screen.getByLabelText(/Tạo phòng mới/i), 'Phòng Diễn Tập W05');
     await user.click(screen.getByRole('button', { name: /^Tạo$/i }));
 
@@ -632,6 +633,7 @@ describe('[T14-W05] Issue #58 · Diễn tập hành trình UI đầy đủ 3 phi
     const memberTab1 = render(<App analysisPollIntervalMs={15} />);
     await loginViaAuthScreen(user, MEMBER_USER.email);
 
+    await user.click(screen.getByTestId('sidebar-room-actions-toggle'));
     await user.type(screen.getByLabelText(/Tham gia bằng mã mời/i), inviteCode);
     await user.click(screen.getByRole('button', { name: /^Vào$/i }));
 
@@ -744,6 +746,7 @@ describe('[T14-W05] Issue #58 · Diễn tập hành trình UI đầy đủ 3 phi
     render(<App analysisPollIntervalMs={15} />);
     await loginViaAuthScreen(user, OUTSIDER_USER.email);
 
+    await user.click(screen.getByTestId('sidebar-room-actions-toggle'));
     await user.type(screen.getByLabelText(/Mở phòng theo Group ID/i), roomGroupId);
     await user.click(screen.getByRole('button', { name: /^Mở$/i }));
 
@@ -764,6 +767,7 @@ describe('[T14-W05] Issue #58 · Diễn tập hành trình UI đầy đủ 3 phi
     const view1 = render(<App analysisPollIntervalMs={15} />);
     await loginViaAuthScreen(user, OWNER_USER.email);
 
+    await user.click(screen.getByTestId('sidebar-room-actions-toggle'));
     await user.type(screen.getByLabelText(/Tạo phòng mới/i), 'Phòng Hỏi Lại W05');
     await user.click(screen.getByRole('button', { name: /^Tạo$/i }));
     await screen.findByTestId('owner-invite-box');

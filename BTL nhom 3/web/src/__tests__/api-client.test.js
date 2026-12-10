@@ -936,4 +936,136 @@ describe('API Client & Helpers Contract Tests', () => {
       vi.stubGlobal('Temporal', originalTemporal);
     }
   });
+
+  it('coreApi hỗ trợ đầy đủ lịch cá nhân (/me/calendar*) và tạo tay lịch phòng (POST /groups/:id/reminders)', async () => {
+    const groupId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const eventId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const reminderId = '99999999-9999-4999-8999-999999999999';
+    const baseEvent = {
+      id: eventId,
+      source: 'manual',
+      title: 'Lịch cá nhân tự tạo',
+      date: '2026-12-14',
+      time: '09:30',
+      timezone: 'Asia/Ho_Chi_Minh',
+      category: 'personal',
+      priority: 'high',
+      done: false,
+      location: 'Phòng 304',
+      note: 'Chuẩn bị slide',
+      leadMinutes: 15,
+      groupId: null,
+      groupName: null,
+      createdAt: '2026-12-11T00:00:00Z',
+      updatedAt: '2026-12-11T00:00:00Z',
+    };
+
+    const fetchSpy = vi.fn(async (input, init) => {
+      const url = new URL(input, 'http://localhost');
+      const path = url.pathname.slice('/api/v1'.length);
+      if (path === '/me/calendar') {
+        return new Response(
+          JSON.stringify({
+            personalEvents: [baseEvent],
+            roomReminders: [
+              {
+                id: reminderId,
+                groupId,
+                groupName: 'Nhóm 3',
+                myRole: 'owner',
+                title: 'Họp AI chốt lịch',
+                startsAt: '2026-12-15T10:00:00+07:00',
+                timezone: 'Asia/Ho_Chi_Minh',
+                location: 'Meet',
+                leadMinutes: 15,
+                status: 'active',
+                version: 1,
+                origin: 'ai',
+                analysisRunId: '11111111-1111-4111-8111-111111111111',
+                evidenceMessageIds: ['22222222-2222-4222-8222-222222222222'],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (path === '/me/calendar-events' && init?.method === 'POST') {
+        return new Response(JSON.stringify(baseEvent), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (path === `/me/calendar-events/${eventId}` && init?.method === 'PATCH') {
+        return new Response(JSON.stringify({ ...baseEvent, done: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (path === `/me/calendar-events/${eventId}` && init?.method === 'DELETE') {
+        return new Response(null, { status: 204 });
+      }
+      if (path === `/groups/${groupId}/reminders` && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: reminderId,
+            groupId,
+            title: 'Lịch phòng tự tạo',
+            startsAt: '2026-12-16T14:00:00+07:00',
+            timezone: 'Asia/Ho_Chi_Minh',
+            location: 'E3-304',
+            leadMinutes: 10,
+            status: 'active',
+            version: 1,
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json', ETag: '"v1"' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const cal = await coreApi.getMyCalendar('tok-1', { source: 'all' });
+    expect(cal.personalEvents).toHaveLength(1);
+    expect(cal.roomReminders[0]).toMatchObject({
+      origin: 'ai',
+      myRole: 'owner',
+      groupName: 'Nhóm 3',
+    });
+
+    const created = await coreApi.createCalendarEvent('tok-1', {
+      title: 'Lịch cá nhân tự tạo',
+      date: '2026-12-14',
+      time: '09:30',
+    });
+    expect(created.id).toBe(eventId);
+
+    const updated = await coreApi.updateCalendarEvent('tok-1', eventId, { done: true });
+    expect(updated.done).toBe(true);
+
+    await expect(coreApi.deleteCalendarEvent('tok-1', eventId)).resolves.toBeNull();
+
+    const createdRoom = await coreApi.createReminder('tok-1', groupId, {
+      title: 'Lịch phòng tự tạo',
+      startsAt: '2026-12-16T14:00:00+07:00',
+      timezone: 'Asia/Ho_Chi_Minh',
+      location: 'E3-304',
+      leadMinutes: 10,
+    });
+    expect(createdRoom).toMatchObject({
+      etag: '"v1"',
+      etagVersion: 1,
+      reminder: { title: 'Lịch phòng tự tạo', version: 1 },
+    });
+
+    // Kiểm tra validation ở client
+    await expect(
+      coreApi.createCalendarEvent('tok-1', { title: '   ', date: '2026-12-14' }),
+    ).rejects.toMatchObject({ status: 422, code: 'VALIDATION_ERROR' });
+    await expect(
+      coreApi.createReminder('tok-1', groupId, {
+        title: 'Thiếu offset',
+        startsAt: '2026-12-16T14:00:00',
+      }),
+    ).rejects.toMatchObject({ status: 422, code: 'VALIDATION_ERROR' });
+  });
 });

@@ -242,7 +242,21 @@ describe('SmartSchedule Web · Luồng mở rộng (Đăng ký, Tạo phòng, M�
     await user.click(screen.getByTestId('load-more-groups'));
     expect(await screen.findByText('Phòng Trang 2')).toBeInTheDocument();
 
-    // Tạo phòng mới và tự động điều hướng vào phòng vừa tạo
+    // Mặc định ẩn 3 form để dành chỗ cho danh sách nhóm, mở qua tab góc dưới trái
+    expect(screen.queryByTestId('sidebar-room-actions-panel')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('sidebar-room-actions-toggle'));
+    const actionsPanel = await screen.findByTestId('sidebar-room-actions-panel');
+    expect(actionsPanel).toBeInTheDocument();
+
+    // Kiểm tra đóng bằng phím Esc trả focus về nút mở rồi mở lại để tạo phòng mới
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('sidebar-room-actions-panel')).not.toBeInTheDocument();
+    expect(screen.getByTestId('sidebar-room-actions-toggle')).toHaveFocus();
+
+    await user.click(screen.getByTestId('sidebar-room-actions-toggle'));
+    await screen.findByTestId('sidebar-room-actions-panel');
+
+    // Tạo phòng mới và tự động điều hướng vào phòng vừa tạo (panel tự đóng)
     await user.type(screen.getByLabelText(/Tạo phòng mới/i), 'Phòng Sprint Mới');
     await user.click(screen.getByRole('button', { name: /^Tạo$/i }));
 
@@ -251,6 +265,7 @@ describe('SmartSchedule Web · Luồng mở rộng (Đăng ký, Tạo phòng, M�
         '/groups/cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       );
     });
+    expect(screen.queryByTestId('sidebar-room-actions-panel')).not.toBeInTheDocument();
     expect(await screen.findByTestId('chat-room-title')).toHaveTextContent(
       'Phòng Sprint Mới',
     );

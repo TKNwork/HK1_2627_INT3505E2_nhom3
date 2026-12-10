@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { formatReminderETag } from '../api/client.js';
 import { computeReminderSchedule } from '../utils/reminderFormat.js';
+import { AlertTriangleIcon } from './Icons.jsx';
 
 /**
  * Hộp thoại xác nhận hủy lịch dùng phần tử <dialog> chuẩn của trình duyệt (showModal()).
@@ -105,9 +106,14 @@ export default function ReminderCancelDialog({ reminder, onClose, onConfirm }) {
     >
       {reminder && schedule && (
         <div className="confirm-dialog-body">
-          <h1 id={titleId} className="confirm-dialog-title">
-            Xác nhận hủy lịch nhắc?
-          </h1>
+          <div className="confirm-dialog-header">
+            <span className="confirm-dialog-icon" aria-hidden="true">
+              <AlertTriangleIcon size={20} />
+            </span>
+            <h1 id={titleId} className="confirm-dialog-title">
+              Xác nhận hủy lịch nhắc?
+            </h1>
+          </div>
 
           <p id={descId} className="confirm-dialog-desc">
             Lịch <strong>{reminder.title}</strong> ({schedule.meetingDateTime} ·{' '}

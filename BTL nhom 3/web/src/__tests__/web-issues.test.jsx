@@ -706,6 +706,7 @@ describe('SmartSchedule Web · Kiểm thử các Issue #22, #23, #24, #25', () =
     await user.click(screen.getByRole('button', { name: /^Đăng nhập$/i }));
 
     expect(await screen.findByTestId('empty-groups')).toBeInTheDocument();
+    await user.click(screen.getByTestId('sidebar-room-actions-toggle'));
     await user.type(screen.getByLabelText(/Mở phòng theo Group ID/i), groupId);
     await user.click(screen.getByRole('button', { name: /^Mở$/i }));
 

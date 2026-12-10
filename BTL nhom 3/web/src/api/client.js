@@ -19,6 +19,11 @@ export const ANALYSIS_RUN_OUTCOMES = Object.freeze([
   'no_action',
 ]);
 export const REMINDER_STATUSES = Object.freeze(['active', 'cancelled']);
+export const CALENDAR_CATEGORIES = Object.freeze(['personal', 'meeting', 'deadline']);
+export const CALENDAR_PRIORITIES = Object.freeze(['high', 'medium', 'low']);
+export const CALENDAR_ORIGINS = Object.freeze(['ai', 'manual']);
+const PLAIN_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const PLAIN_TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export function formatReminderETag(version) {
   const numericVersion = Number(version);
@@ -248,6 +253,106 @@ export function normalizeReminder(data) {
   };
 }
 
+export function normalizeCalendarEvent(data) {
+  if (!data || typeof data !== 'object') {
+    throw new ApiRequestError({
+      status: 502,
+      code: 'INVALID_RESPONSE',
+      message: 'Dữ liệu lịch cá nhân từ máy chủ không đúng định dạng JSON.',
+    });
+  }
+
+  const id = typeof data.id === 'string' ? data.id.trim() : '';
+  const title = typeof data.title === 'string' ? data.title.trim() : '';
+  const date = typeof data.date === 'string' ? data.date.trim() : '';
+  const time = typeof data.time === 'string' ? data.time.trim() : '';
+  const timezone = typeof data.timezone === 'string' ? data.timezone.trim() : '';
+  const category = typeof data.category === 'string' ? data.category.trim() : '';
+  const priority = typeof data.priority === 'string' ? data.priority.trim() : '';
+  const leadMinutes = Number(data.leadMinutes);
+
+  if (
+    !id ||
+    !title ||
+    !PLAIN_DATE_PATTERN.test(date) ||
+    !PLAIN_TIME_PATTERN.test(time) ||
+    !timezone ||
+    !CALENDAR_CATEGORIES.includes(category) ||
+    !CALENDAR_PRIORITIES.includes(priority) ||
+    typeof data.done !== 'boolean' ||
+    !Number.isInteger(leadMinutes) ||
+    leadMinutes < 0
+  ) {
+    throw new ApiRequestError({
+      status: 502,
+      code: 'INVALID_RESPONSE',
+      message: 'Sự kiện lịch cá nhân từ máy chủ thiếu trường bắt buộc hoặc sai định dạng.',
+    });
+  }
+
+  return {
+    id,
+    source: 'manual',
+    title,
+    date,
+    time,
+    timezone,
+    category,
+    priority,
+    done: data.done,
+    location:
+      typeof data.location === 'string' && data.location.trim().length > 0
+        ? data.location.trim()
+        : null,
+    note:
+      typeof data.note === 'string' && data.note.trim().length > 0
+        ? data.note.trim()
+        : null,
+    leadMinutes,
+    groupId:
+      typeof data.groupId === 'string' && data.groupId.trim().length > 0
+        ? data.groupId.trim()
+        : null,
+    groupName:
+      typeof data.groupName === 'string' && data.groupName.trim().length > 0
+        ? data.groupName.trim()
+        : null,
+    createdAt: typeof data.createdAt === 'string' ? data.createdAt : null,
+    updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : null,
+  };
+}
+
+export function normalizeCalendarRoomReminder(data) {
+  const base = normalizeReminder(data);
+  const groupName = typeof data.groupName === 'string' ? data.groupName.trim() : '';
+  const myRole = data.myRole === 'owner' || data.myRole === 'member' ? data.myRole : null;
+  const origin = typeof data.origin === 'string' ? data.origin.trim() : '';
+
+  if (!groupName || !myRole || !CALENDAR_ORIGINS.includes(origin)) {
+    throw new ApiRequestError({
+      status: 502,
+      code: 'INVALID_RESPONSE',
+      message: 'Dữ liệu lịch chung trên bảng lịch thiếu groupName, myRole hoặc origin hợp lệ.',
+    });
+  }
+
+  const evidenceMessageIds = Array.isArray(data.evidenceMessageIds)
+    ? data.evidenceMessageIds.filter((item) => typeof item === 'string' && item.trim().length > 0)
+    : [];
+
+  return {
+    ...base,
+    groupName,
+    myRole,
+    origin,
+    analysisRunId:
+      typeof data.analysisRunId === 'string' && data.analysisRunId.trim().length > 0
+        ? data.analysisRunId.trim()
+        : null,
+    evidenceMessageIds,
+  };
+}
+
 export function hasAiMention(text) {
   if (typeof text !== 'string') return false;
   return AI_MENTION_PATTERN.test(text);
@@ -349,6 +454,7 @@ export function saveStoredSession(session) {
         tokenType: session.tokenType || 'Bearer',
         expiresIn: session.expiresIn || 900,
         user: session.user,
+        ...(session.isDemo ? { isDemo: true } : {}),
       }),
     );
   } catch {
@@ -798,5 +904,288 @@ export const coreApi = {
       ifMatch,
       httpStatus,
     };
+  },
+
+  async createReminder(
+    token,
+    groupId,
+    { title, startsAt, timezone = 'Asia/Ho_Chi_Minh', location = null, leadMinutes = 15 } = {},
+    { signal = undefined } = {},
+  ) {
+    const normalizedGroupId = typeof groupId === 'string' ? groupId.trim() : '';
+    const normalizedTitle = typeof title === 'string' ? title.trim() : '';
+    const normalizedStartsAt = typeof startsAt === 'string' ? startsAt.trim() : '';
+    const normalizedTimezone = typeof timezone === 'string' ? timezone.trim() : '';
+    const normalizedLead = Number(leadMinutes);
+
+    if (!normalizedGroupId) {
+      throw new ApiRequestError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Vui lòng chọn nhóm chat để tạo lịch chung.',
+      });
+    }
+    if (!normalizedTitle) {
+      throw new ApiRequestError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Vui lòng nhập tiêu đề lịch nhắc.',
+      });
+    }
+    if (!hasExplicitDateTimeOffset(normalizedStartsAt)) {
+      throw new ApiRequestError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Thời điểm bắt đầu (startsAt) phải có định dạng RFC 3339 kèm offset múi giờ.',
+      });
+    }
+    if (!normalizedTimezone) {
+      throw new ApiRequestError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Vui lòng chọn múi giờ IANA hợp lệ.',
+      });
+    }
+    if (!Number.isInteger(normalizedLead) || normalizedLead < 0) {
+      throw new ApiRequestError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Thời gian nhắc trước phải là số nguyên không âm.',
+      });
+    }
+
+    const body = {
+      title: normalizedTitle,
+      startsAt: normalizedStartsAt,
+      timezone: normalizedTimezone,
+      leadMinutes: normalizedLead,
+    };
+    if (typeof location === 'string' && location.trim().length > 0) {
+      body.location = location.trim();
+    }
+
+    const { status: httpStatus, headers, data } = await apiRequestWithResponse(
+      `/groups/${encodeURIComponent(normalizedGroupId)}/reminders`,
+      {
+        method: 'POST',
+        token,
+        body,
+        signal,
+      },
+    );
+
+    const reminder = normalizeReminder(data);
+    const etag = headers.get('etag')?.trim() || null;
+    const etagVersion = parseReminderETag(etag);
+
+    return {
+      reminder,
+      etag,
+      etagVersion,
+      httpStatus,
+    };
+  },
+
+  // Lịch cá nhân & lịch tổng hợp của user
+  async getMyCalendar(
+    token,
+    { from, to, source, groupId } = {},
+    { signal = undefined } = {},
+  ) {
+    const data = await apiRequest(
+      `/me/calendar${buildQuery({ from, to, source, groupId })}`,
+      { token, signal },
+    );
+
+    const personalEvents = Array.isArray(data?.personalEvents)
+      ? data.personalEvents.map((item) => normalizeCalendarEvent(item))
+      : [];
+    const roomReminders = Array.isArray(data?.roomReminders)
+      ? data.roomReminders.map((item) => normalizeCalendarRoomReminder(item))
+      : [];
+
+    return {
+      personalEvents,
+      roomReminders,
+    };
+  },
+
+  async listMyCalendarEvents(
+    token,
+    { from, to, category, done, cursor, limit = 50 } = {},
+    { signal = undefined } = {},
+  ) {
+    const data = await apiRequest(
+      `/me/calendar-events${buildQuery({ from, to, category, done, cursor, limit })}`,
+      { token, signal },
+    );
+
+    const rawItems = Array.isArray(data?.items) ? data.items : [];
+    return {
+      items: rawItems.map((item) => normalizeCalendarEvent(item)),
+      nextCursor:
+        typeof data?.nextCursor === 'string' && data.nextCursor.trim().length > 0
+          ? data.nextCursor.trim()
+          : null,
+    };
+  },
+
+  async createCalendarEvent(
+    token,
+    {
+      title,
+      date,
+      time = '09:00',
+      timezone = 'Asia/Ho_Chi_Minh',
+      category = 'personal',
+      priority = 'medium',
+      location = null,
+      note = null,
+      leadMinutes = 15,
+      groupId = null,
+    } = {},
+  ) {
+    const normalizedTitle = typeof title === 'string' ? title.trim() : '';
+    const normalizedDate = typeof date === 'string' ? date.trim() : '';
+    const normalizedTime = typeof time === 'string' ? time.trim() : '';
+    const normalizedTimezone = typeof timezone === 'string' ? timezone.trim() : '';
+
+    if (!normalizedTitle) {
+      throw new ApiRequestError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Vui lòng nhập tên công việc.',
+      });
+    }
+    if (!PLAIN_DATE_PATTERN.test(normalizedDate)) {
+      throw new ApiRequestError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Ngày lịch phải theo định dạng YYYY-MM-DD.',
+      });
+    }
+    if (!PLAIN_TIME_PATTERN.test(normalizedTime)) {
+      throw new ApiRequestError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Giờ bắt đầu phải theo định dạng HH:MM.',
+      });
+    }
+
+    const body = {
+      title: normalizedTitle,
+      date: normalizedDate,
+      time: normalizedTime,
+      timezone: normalizedTimezone || 'Asia/Ho_Chi_Minh',
+      category,
+      priority,
+      leadMinutes: Number.isInteger(Number(leadMinutes)) ? Number(leadMinutes) : 15,
+      location: typeof location === 'string' && location.trim() ? location.trim() : null,
+      note: typeof note === 'string' && note.trim() ? note.trim() : null,
+      groupId: typeof groupId === 'string' && groupId.trim() ? groupId.trim() : null,
+    };
+
+    const data = await apiRequest('/me/calendar-events', {
+      method: 'POST',
+      token,
+      body,
+    });
+    return normalizeCalendarEvent(data);
+  },
+
+  async updateCalendarEvent(token, eventId, patch = {}) {
+    const normalizedEventId = typeof eventId === 'string' ? eventId.trim() : '';
+    if (!normalizedEventId) {
+      throw new ApiRequestError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Thiếu eventId để cập nhật sự kiện lịch.',
+      });
+    }
+    if (!patch || typeof patch !== 'object' || Object.keys(patch).length === 0) {
+      throw new ApiRequestError({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+        message: 'Cần ít nhất một trường để cập nhật lịch.',
+      });
+    }
+
+    const body = {};
+    if ('title' in patch) {
+      const normalizedTitle = typeof patch.title === 'string' ? patch.title.trim() : '';
+      if (!normalizedTitle) {
+        throw new ApiRequestError({
+          status: 422,
+          code: 'VALIDATION_ERROR',
+          message: 'Tên công việc không được để trống.',
+        });
+      }
+      body.title = normalizedTitle;
+    }
+    if ('date' in patch) {
+      const normalizedDate = typeof patch.date === 'string' ? patch.date.trim() : '';
+      if (!PLAIN_DATE_PATTERN.test(normalizedDate)) {
+        throw new ApiRequestError({
+          status: 422,
+          code: 'VALIDATION_ERROR',
+          message: 'Ngày lịch phải theo định dạng YYYY-MM-DD.',
+        });
+      }
+      body.date = normalizedDate;
+    }
+    if ('time' in patch) {
+      const normalizedTime = typeof patch.time === 'string' ? patch.time.trim() : '';
+      if (!PLAIN_TIME_PATTERN.test(normalizedTime)) {
+        throw new ApiRequestError({
+          status: 422,
+          code: 'VALIDATION_ERROR',
+          message: 'Giờ bắt đầu phải theo định dạng HH:MM.',
+        });
+      }
+      body.time = normalizedTime;
+    }
+    if ('timezone' in patch) body.timezone = patch.timezone;
+    if ('category' in patch) body.category = patch.category;
+    if ('priority' in patch) body.priority = patch.priority;
+    if ('done' in patch) body.done = Boolean(patch.done);
+    if ('leadMinutes' in patch) body.leadMinutes = Number(patch.leadMinutes);
+    if ('location' in patch) {
+      body.location =
+        typeof patch.location === 'string' && patch.location.trim()
+          ? patch.location.trim()
+          : null;
+    }
+    if ('note' in patch) {
+      body.note =
+        typeof patch.note === 'string' && patch.note.trim() ? patch.note.trim() : null;
+    }
+    if ('groupId' in patch) {
+      body.groupId =
+        typeof patch.groupId === 'string' && patch.groupId.trim() ? patch.groupId.trim() : null;
+    }
+
+    const data = await apiRequest(`/me/calendar-events/${encodeURIComponent(normalizedEventId)}`, {
+      method: 'PATCH',
+      token,
+      body,
+    });
+    return normalizeCalendarEvent(data);
+  },
+
+  deleteCalendarEvent(token, eventId) {
+    const normalizedEventId = typeof eventId === 'string' ? eventId.trim() : '';
+    if (!normalizedEventId) {
+      return Promise.reject(
+        new ApiRequestError({
+          status: 422,
+          code: 'VALIDATION_ERROR',
+          message: 'Thiếu eventId để xóa sự kiện lịch.',
+        }),
+      );
+    }
+    return apiRequest(`/me/calendar-events/${encodeURIComponent(normalizedEventId)}`, {
+      method: 'DELETE',
+      token,
+    });
   },
 };

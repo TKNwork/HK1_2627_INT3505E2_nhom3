@@ -14,8 +14,8 @@ def check(base):
     with urlopen(base + "/openapi.json", timeout=10) as response:
         live = json.load(response)
     expected = {path: ops for path, ops in source["paths"].items() if not path.startswith("/admin/")}
-    assert sum(map(len, expected.values())) == 17
-    assert sum(map(len, source["paths"].values())) == 21
+    assert sum(map(len, expected.values())) == 23
+    assert sum(map(len, source["paths"].values())) == 27
     assert live["paths"] == expected and live["components"] == source["components"]
     assert live["servers"] == source["servers"]
     rows = {}
@@ -29,7 +29,7 @@ def check(base):
             key = method.upper(), path
             assert rows[key] == set(op["responses"]), (key, rows[key], list(op["responses"]))
             print(*key, op["operationId"], "live" if path in expected else "admin")
-    assert len(rows) == 21
+    assert len(rows) == 27
 
 
 if __name__ == "__main__":

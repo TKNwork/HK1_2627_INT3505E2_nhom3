@@ -30,6 +30,7 @@ tags:
 - name: Phòng chat
 - name: Phân tích AI
 - name: Lịch nhắc
+- name: Lịch cá nhân
 paths:
   /users:
     post:
@@ -1354,7 +1355,588 @@ paths:
                 code: INTERNAL_ERROR
                 message: Core Service gặp lỗi khi xử lý yêu cầu.
                 requestId: req-01HZX9
+  /me/calendar:
+    get:
+      operationId: getMyCalendar
+      tags:
+      - Lịch cá nhân
+      summary: Xem bảng lịch tổng hợp của tài khoản hiện tại
+      description: Chỉ user. Trả về lịch cá nhân tự tạo (personalEvents) và lịch chung/AI từ các phòng đã tham gia (roomReminders). Hỗ trợ lọc theo from, to (YYYY-MM-DD), source và groupId.
+      parameters:
+      - name: from
+        in: query
+        required: false
+        description: Ngày bắt đầu (YYYY-MM-DD), có bao gồm.
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: false
+        description: Ngày kết thúc (YYYY-MM-DD), có bao gồm.
+        schema:
+          type: string
+          format: date
+      - name: source
+        in: query
+        required: false
+        description: Lọc theo nguồn lịch (all, manual, ai, room).
+        schema:
+          type: string
+          enum:
+          - all
+          - manual
+          - ai
+          - room
+      - name: groupId
+        in: query
+        required: false
+        description: Giới hạn lịch theo một phòng đã tham gia.
+        schema: *id008
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserCalendar'
+        '400':
+          description: Tham số truy vấn không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INVALID_QUERY
+                message: Tham số truy vấn không hợp lệ.
+                requestId: req-01HZX9
+        '401':
+          description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: UNAUTHENTICATED
+                message: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+                requestId: req-01HZX9
+        '403':
+          description: Cần vai trò user và tư cách thành viên nếu lọc theo phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: Cần vai trò user và tư cách thành viên trong phòng.
+                requestId: req-01HZX9
+        '404':
+          description: Không tìm thấy phòng được lọc.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: Không tìm thấy phòng.
+                requestId: req-01HZX9
+        '500':
+          description: Core Service gặp lỗi khi xử lý yêu cầu.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INTERNAL_ERROR
+                message: Core Service gặp lỗi khi xử lý yêu cầu.
+                requestId: req-01HZX9
+  /me/calendar-events:
+    get:
+      operationId: listMyCalendarEvents
+      tags:
+      - Lịch cá nhân
+      summary: Liệt kê các sự kiện lịch cá nhân tự tạo
+      description: Chỉ user. Sắp theo ngày, giờ tăng dần rồi ID tăng dần.
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: category
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - personal
+          - meeting
+          - deadline
+      - name: done
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: cursor
+        in: query
+        required: false
+        schema: *id004
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarEventPage'
+        '400':
+          description: Tham số truy vấn không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INVALID_QUERY
+                message: Tham số truy vấn không hợp lệ.
+                requestId: req-01HZX9
+        '401':
+          description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: UNAUTHENTICATED
+                message: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+                requestId: req-01HZX9
+        '403':
+          description: Cần vai trò user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: Cần vai trò user để truy cập phòng.
+                requestId: req-01HZX9
+        '500':
+          description: Core Service gặp lỗi khi xử lý yêu cầu.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INTERNAL_ERROR
+                message: Core Service gặp lỗi khi xử lý yêu cầu.
+                requestId: req-01HZX9
+    post:
+      operationId: createMyCalendarEvent
+      tags:
+      - Lịch cá nhân
+      summary: Tự tạo tay một lịch cá nhân
+      description: Chỉ user. Cho phép gắn thêm groupId nếu là thành viên của phòng đó.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - title
+              - date
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                date:
+                  type: string
+                  format: date
+                time:
+                  type: string
+                  pattern: ^([01]\d|2[0-3]):([0-5]\d)$
+                timezone: *id004
+                category:
+                  type: string
+                  enum:
+                  - personal
+                  - meeting
+                  - deadline
+                priority:
+                  type: string
+                  enum:
+                  - high
+                  - medium
+                  - low
+                location:
+                  anyOf:
+                  - type: string
+                    maxLength: 200
+                  - type: 'null'
+                note:
+                  anyOf:
+                  - type: string
+                    maxLength: 1000
+                  - type: 'null'
+                leadMinutes:
+                  type: integer
+                  minimum: 0
+                  maximum: 10080
+                groupId:
+                  anyOf:
+                  - *id008
+                  - type: 'null'
+              additionalProperties: false
+      responses:
+        '201':
+          description: Tạo thành công.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarEvent'
+        '401':
+          description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: UNAUTHENTICATED
+                message: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+                requestId: req-01HZX9
+        '403':
+          description: Cần vai trò user và tư cách thành viên nếu gắn phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: Cần tư cách thành viên trong phòng.
+                requestId: req-01HZX9
+        '404':
+          description: Không tìm thấy phòng gắn kèm.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: Không tìm thấy phòng.
+                requestId: req-01HZX9
+        '422':
+          description: Dữ liệu đầu vào không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: VALIDATION_ERROR
+                message: Dữ liệu đầu vào không hợp lệ.
+                requestId: req-01HZX9
+        '500':
+          description: Core Service gặp lỗi khi xử lý yêu cầu.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INTERNAL_ERROR
+                message: Core Service gặp lỗi khi xử lý yêu cầu.
+                requestId: req-01HZX9
+  /me/calendar-events/{eventId}:
+    patch:
+      operationId: updateMyCalendarEvent
+      tags:
+      - Lịch cá nhân
+      summary: Cập nhật hoặc đánh dấu hoàn thành lịch cá nhân
+      description: Chỉ chủ sở hữu sự kiện lịch cá nhân.
+      parameters:
+      - name: eventId
+        in: path
+        required: true
+        description: ID sự kiện lịch cá nhân.
+        schema: *id008
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                date:
+                  type: string
+                  format: date
+                time:
+                  type: string
+                  pattern: ^([01]\d|2[0-3]):([0-5]\d)$
+                timezone: *id004
+                category:
+                  type: string
+                  enum:
+                  - personal
+                  - meeting
+                  - deadline
+                priority:
+                  type: string
+                  enum:
+                  - high
+                  - medium
+                  - low
+                done:
+                  type: boolean
+                location:
+                  anyOf:
+                  - type: string
+                    maxLength: 200
+                  - type: 'null'
+                note:
+                  anyOf:
+                  - type: string
+                    maxLength: 1000
+                  - type: 'null'
+                leadMinutes:
+                  type: integer
+                  minimum: 0
+                  maximum: 10080
+                groupId:
+                  anyOf:
+                  - *id008
+                  - type: 'null'
+              additionalProperties: false
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarEvent'
+        '401':
+          description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: UNAUTHENTICATED
+                message: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+                requestId: req-01HZX9
+        '403':
+          description: Cần vai trò user và tư cách thành viên nếu gắn phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: Cần tư cách thành viên trong phòng.
+                requestId: req-01HZX9
+        '404':
+          description: Không tìm thấy sự kiện lịch hoặc phòng gắn kèm.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: Không tìm thấy sự kiện lịch.
+                requestId: req-01HZX9
+        '422':
+          description: Dữ liệu đầu vào không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: VALIDATION_ERROR
+                message: Dữ liệu đầu vào không hợp lệ.
+                requestId: req-01HZX9
+        '500':
+          description: Core Service gặp lỗi khi xử lý yêu cầu.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INTERNAL_ERROR
+                message: Core Service gặp lỗi khi xử lý yêu cầu.
+                requestId: req-01HZX9
+    delete:
+      operationId: deleteMyCalendarEvent
+      tags:
+      - Lịch cá nhân
+      summary: Xóa sự kiện lịch cá nhân
+      description: Chỉ chủ sở hữu sự kiện lịch cá nhân.
+      parameters:
+      - name: eventId
+        in: path
+        required: true
+        description: ID sự kiện lịch cá nhân.
+        schema: *id008
+      responses:
+        '204':
+          description: Đã xóa sự kiện lịch.
+        '401':
+          description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: UNAUTHENTICATED
+                message: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+                requestId: req-01HZX9
+        '403':
+          description: Cần vai trò user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: Cần vai trò user để truy cập phòng.
+                requestId: req-01HZX9
+        '404':
+          description: Không tìm thấy sự kiện lịch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: Không tìm thấy sự kiện lịch.
+                requestId: req-01HZX9
+        '500':
+          description: Core Service gặp lỗi khi xử lý yêu cầu.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INTERNAL_ERROR
+                message: Core Service gặp lỗi khi xử lý yêu cầu.
+                requestId: req-01HZX9
   /groups/{groupId}/reminders:
+    post:
+      operationId: createReminder
+      tags:
+      - Lịch nhắc
+      summary: Tạo tay lịch nhắc chung cho phòng
+      description: Chỉ thành viên của phòng. Tạo lịch nhắc thủ công và phát sự kiện reminder.created tới Notification Service.
+      parameters:
+      - name: groupId
+        in: path
+        required: true
+        description: ID tài nguyên.
+        schema: *id008
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - title
+              - startsAt
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                startsAt:
+                  type: string
+                  format: date-time
+                timezone: *id004
+                location:
+                  anyOf:
+                  - type: string
+                    maxLength: 200
+                  - type: 'null'
+                leadMinutes:
+                  type: integer
+                  minimum: 0
+                  maximum: 10080
+              additionalProperties: false
+      responses:
+        '201':
+          description: Tạo thành công.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reminder'
+          headers:
+            ETag:
+              description: ETag mạnh của phiên bản lịch vừa tạo.
+              schema:
+                type: string
+                pattern: ^"v[1-9][0-9]*"$
+        '401':
+          description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: UNAUTHENTICATED
+                message: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+                requestId: req-01HZX9
+        '403':
+          description: Cần vai trò user và tư cách thành viên trong phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: Cần vai trò user và tư cách thành viên trong phòng.
+                requestId: req-01HZX9
+        '404':
+          description: Không tìm thấy phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: Không tìm thấy phòng.
+                requestId: req-01HZX9
+        '422':
+          description: Dữ liệu đầu vào không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: VALIDATION_ERROR
+                message: Dữ liệu đầu vào không hợp lệ.
+                requestId: req-01HZX9
+        '500':
+          description: Core Service gặp lỗi khi xử lý yêu cầu.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INTERNAL_ERROR
+                message: Core Service gặp lỗi khi xử lý yêu cầu.
+                requestId: req-01HZX9
     get:
       operationId: listReminders
       tags:
@@ -1872,4 +2454,150 @@ components:
           anyOf:
           - *id004
           - type: 'null'
+      additionalProperties: false
+    CalendarEvent:
+      type: object
+      required:
+      - id
+      - source
+      - title
+      - date
+      - time
+      - timezone
+      - category
+      - priority
+      - done
+      - location
+      - note
+      - leadMinutes
+      - groupId
+      - groupName
+      - createdAt
+      - updatedAt
+      properties:
+        id: *id008
+        source:
+          type: string
+          enum:
+          - manual
+        title: *id004
+        date:
+          type: string
+          format: date
+        time:
+          type: string
+          pattern: ^([01]\d|2[0-3]):([0-5]\d)$
+        timezone: *id004
+        category:
+          type: string
+          enum:
+          - personal
+          - meeting
+          - deadline
+        priority:
+          type: string
+          enum:
+          - high
+          - medium
+          - low
+        done:
+          type: boolean
+        location:
+          anyOf:
+          - type: string
+          - type: 'null'
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+        leadMinutes:
+          type: integer
+          minimum: 0
+        groupId:
+          anyOf:
+          - *id008
+          - type: 'null'
+        groupName:
+          anyOf:
+          - type: string
+          - type: 'null'
+        createdAt: *id010
+        updatedAt: *id010
+      additionalProperties: false
+    CalendarEventPage:
+      type: object
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CalendarEvent'
+        nextCursor:
+          anyOf:
+          - *id004
+          - type: 'null'
+      additionalProperties: false
+    CalendarRoomReminder:
+      type: object
+      required:
+      - id
+      - groupId
+      - groupName
+      - myRole
+      - title
+      - startsAt
+      - timezone
+      - location
+      - leadMinutes
+      - status
+      - version
+      - origin
+      - analysisRunId
+      - evidenceMessageIds
+      properties:
+        id: *id008
+        groupId: *id008
+        groupName: *id004
+        myRole: *id011
+        title: *id004
+        startsAt: *id010
+        timezone: *id004
+        location:
+          anyOf:
+          - type: string
+          - type: 'null'
+        leadMinutes:
+          type: integer
+          minimum: 0
+        status: *id014
+        version: *id012
+        origin:
+          type: string
+          enum:
+          - ai
+          - manual
+        analysisRunId:
+          anyOf:
+          - *id008
+          - type: 'null'
+        evidenceMessageIds:
+          type: array
+          items: *id008
+      additionalProperties: false
+    UserCalendar:
+      type: object
+      required:
+      - personalEvents
+      - roomReminders
+      properties:
+        personalEvents:
+          type: array
+          items:
+            $ref: '#/components/schemas/CalendarEvent'
+        roomReminders:
+          type: array
+          items:
+            $ref: '#/components/schemas/CalendarRoomReminder'
       additionalProperties: false
