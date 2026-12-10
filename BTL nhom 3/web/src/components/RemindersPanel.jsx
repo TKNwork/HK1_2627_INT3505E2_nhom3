@@ -11,6 +11,7 @@ import {
   AlertTriangleIcon,
   BellIcon,
   CalendarClockIcon,
+  CalendarDaysIcon,
   CheckCircleIcon,
   ClockIcon,
   EditIcon,
@@ -79,6 +80,7 @@ export default function RemindersPanel({
   onDismissConflict,
   onDismissNotice,
   onDismissError,
+  onOpenCalendarDate = null,
 }) {
   const filterSelectId = useId();
   const headingId = useId();
@@ -589,6 +591,17 @@ export default function RemindersPanel({
                     <span className="version-badge" data-testid="reminder-version">
                       v{reminder.version}
                     </span>
+                    {onOpenCalendarDate && (
+                      <button
+                        type="button"
+                        className="link-btn icon-inline-btn"
+                        onClick={() => onOpenCalendarDate(reminder)}
+                        data-testid={`reminder-open-calendar-${reminder.id}`}
+                      >
+                        <CalendarDaysIcon size={12} />
+                        <span>Xem trên bảng lịch</span>
+                      </button>
+                    )}
                   </div>
 
                   {isOwner && !isCancelled && (

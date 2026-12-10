@@ -4,9 +4,10 @@ import json
 import re
 from typing import Annotated, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, Query, Response
-from pydantic import AwareDatetime, BeforeValidator
+from pydantic import AwareDatetime, BeforeValidator, Field, field_validator
 
 from .auth import room_user, signing_key
 from .database import database
@@ -71,6 +72,56 @@ def list_reminders(groupId: str, status: Literal["active", "cancelled"] | None =
         position = encode_cursor(page[-1]["starts_at"], page[-1]["id"])
         next_cursor = position + "." + signature(group, status, start, end, position)
     return {"items": [reminder_response(row) for row in page], "nextCursor": next_cursor}
+
+
+class CreateReminderInput(RequestBody):
+    title: str = Field(min_length=1, max_length=200)
+    startsAt: ReminderBound
+    timezone: str = Field(default="Asia/Ho_Chi_Minh", min_length=1)
+    location: str | None = Field(default=None, max_length=200)
+    leadMinutes: int = Field(default=15, ge=0, le=10080)
+
+    @field_validator("title")
+    @classmethod
+    def _clean_title(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Tiêu đề lịch nhắc không được để trống.")
+        return cleaned
+
+    @field_validator("timezone")
+    @classmethod
+    def _clean_timezone(cls, value: str) -> str:
+        cleaned = value.strip()
+        try:
+            ZoneInfo(cleaned)
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError("timezone phải là tên múi giờ IANA hợp lệ.") from exc
+        return cleaned
+
+    @field_validator("location")
+    @classmethod
+    def _clean_location(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+@router.post("/groups/{groupId}/reminders", status_code=201, operation_id="createReminder")
+def create_reminder(groupId: str, body: CreateReminderInput, response: Response,
+                    user_id=Depends(room_user), connection=Depends(database)):
+    group = group_id_from_path(groupId)
+    require_membership(connection, group, user_id)
+    saved = connection.execute(
+        """INSERT INTO reminders
+               (group_id, analysis_run_id, created_by, title, starts_at, timezone, location, lead_minutes)
+           VALUES (%s, NULL, %s, %s, %s, %s, %s, %s)
+           RETURNING *""",
+        (group, user_id, body.title, body.startsAt, body.timezone, body.location, body.leadMinutes),
+    ).fetchone()
+    response.headers["ETag"] = f'"v{saved["version"]}"'
+    return reminder_response(saved)
 
 
 class Reschedule(RequestBody):

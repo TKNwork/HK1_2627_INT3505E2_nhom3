@@ -2,7 +2,7 @@
 
 Đặc tả các API HTTP của **Core Service** cho Design Review tuần 12. Web React gọi API qua Gateway. Phiên bản hiện tại dùng tiền tố `/api/v1`.
 
-OpenAPI tham chiếu tại [docs/api/openapi.yaml](api/openapi.yaml). Bản đặc tả có **21 thao tác**, gồm **17 thao tác trong phạm vi MVP** và **4 thao tác Admin ngoài MVP** theo project brief. Tài liệu dùng tên trường JSON trong OpenAPI, ví dụ `text`, `sentAt`, `startsAt` và `leadMinutes`.
+OpenAPI tham chiếu tại [docs/api/openapi.yaml](api/openapi.yaml). Bản đặc tả có **27 thao tác**, gồm **23 thao tác trong phạm vi MVP mở rộng** và **4 thao tác Admin ngoài MVP** theo project brief. Tài liệu dùng tên trường JSON trong OpenAPI, ví dụ `text`, `sentAt`, `startsAt` và `leadMinutes`.
 
 ## Quy ước đọc hợp đồng
 
@@ -69,8 +69,19 @@ GET kết quả trả header `X-Request-ID` của run để tra log lỗi AI. GE
 
 | Chức năng | Method và URL path | Parameters | Request body | Phản hồi thành công | Mã lỗi HTTP |
 |---|---|---|---|---|---|
+| Tạo tay lịch nhắc chung cho phòng | `POST /api/v1/groups/{groupId}/reminders` | `groupId` (path) | `{title: string, startsAt: date-time, timezone?: string, location?: string hoặc null, leadMinutes?: integer ≥ 0}` | `201` · `Reminder` · Header `ETag` | `401`, `403`, `404`, `422`, `500` |
 | Xem lịch nhắc của phòng | `GET /api/v1/groups/{groupId}/reminders` | `groupId` (path), `status`? (query), `from`? (query), `to`? (query), `cursor`? (query), `limit`? (query) | — | `200` · `ReminderPage` | `400`, `401`, `403`, `404`, `500` |
 | Đổi giờ hoặc hủy lịch nhắc | `PATCH /api/v1/groups/{groupId}/reminders/{reminderId}` | `groupId` (path), `reminderId` (path), `If-Match` (header) | `{startsAt: date-time} hoặc {status: cancelled}` | `200` · `Reminder` · Header `ETag` | `401`, `403`, `404`, `412`, `422`, `428`, `500` |
+
+## Lịch cá nhân
+
+| Chức năng | Method và URL path | Parameters | Request body | Phản hồi thành công | Mã lỗi HTTP |
+|---|---|---|---|---|---|
+| Xem bảng lịch tổng hợp của user | `GET /api/v1/me/calendar` | `from`? (date), `to`? (date), `source`? (`all`/`manual`/`ai`/`room`), `groupId`? (uuid) | — | `200` · `UserCalendar` | `400`, `401`, `403`, `404`, `500` |
+| Liệt kê lịch cá nhân tự tạo | `GET /api/v1/me/calendar-events` | `from`? (date), `to`? (date), `category`? (query), `done`? (bool), `cursor`? (query), `limit`? (query) | — | `200` · `CalendarEventPage` | `400`, `401`, `403`, `500` |
+| Tự tạo tay lịch cá nhân | `POST /api/v1/me/calendar-events` | — | `{title: string, date: date, time?: HH:MM, timezone?: string, category?: personal/meeting/deadline, priority?: high/medium/low, location?: string hoặc null, note?: string hoặc null, leadMinutes?: integer ≥ 0, groupId?: uuid hoặc null}` | `201` · `CalendarEvent` | `401`, `403`, `404`, `422`, `500` |
+| Sửa hoặc đánh dấu hoàn thành lịch cá nhân | `PATCH /api/v1/me/calendar-events/{eventId}` | `eventId` (path) | Các trường tùy chọn của lịch cá nhân (ít nhất 1 trường) | `200` · `CalendarEvent` | `401`, `403`, `404`, `422`, `500` |
+| Xóa lịch cá nhân | `DELETE /api/v1/me/calendar-events/{eventId}` | `eventId` (path) | — | `204` · body rỗng | `401`, `403`, `404`, `500` |
 
 ## Cách dùng tham số và header
 
@@ -105,6 +116,10 @@ Chủ phòng chỉ có thể đổi giờ hoặc hủy khi lịch còn active. G
 | `MembershipPage` | `{items: Membership[], nextCursor: string tối thiểu 1 ký tự hoặc null}` |
 | `MessagePage` | `{items: Message[], nextCursor: string tối thiểu 1 ký tự hoặc null}` |
 | `ReminderPage` | `{items: Reminder[], nextCursor: string tối thiểu 1 ký tự hoặc null}` |
+| `CalendarEvent` | `{id: uuid, source: manual, title: string, date: date, time: HH:MM, timezone: string, category: personal / meeting / deadline, priority: high / medium / low, done: boolean, location: string hoặc null, note: string hoặc null, leadMinutes: integer ≥ 0, groupId: uuid hoặc null, groupName: string hoặc null, createdAt: date-time, updatedAt: date-time}` |
+| `CalendarEventPage` | `{items: CalendarEvent[], nextCursor: string tối thiểu 1 ký tự hoặc null}` |
+| `CalendarRoomReminder` | `{id: uuid, groupId: uuid, groupName: string, myRole: owner / member, title: string, startsAt: date-time, timezone: string, location: string hoặc null, leadMinutes: integer ≥ 0, status: active / cancelled, version: integer ≥ 1, origin: ai / manual, analysisRunId: uuid hoặc null, evidenceMessageIds: uuid[]}` |
+| `UserCalendar` | `{personalEvents: CalendarEvent[], roomReminders: CalendarRoomReminder[]}` |
 
 Trong `Group`, `inviteCode` chỉ xuất hiện với chủ phòng. API danh sách thành viên trả thêm `displayName` trong mỗi `Membership`.
 

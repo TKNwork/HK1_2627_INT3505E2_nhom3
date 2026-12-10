@@ -6,7 +6,12 @@ import {
 } from './api/client.js';
 import { useRoomReminders } from './hooks/useRoomReminders.js';
 import { useUserCalendar } from './hooks/useUserCalendar.js';
-import { formatVietnameseDayMonth, getTodayPlainDate } from './utils/calendarDate.js';
+import {
+  extractDateKeyFromReminder,
+  formatVietnameseDayMonth,
+  getTodayPlainDate,
+  isValidPlainDateIso,
+} from './utils/calendarDate.js';
 import { getViewerTimeZone, scrollToTargetElement } from './utils/reminderFormat.js';
 import {
   DEMO_CALENDAR_USERS,
@@ -66,6 +71,7 @@ export default function App({
 
   const [selectedGroupId, setSelectedGroupId] = useState(() => parseGroupIdFromPath());
   const [activeView, setActiveView] = useState(() => parseViewFromPath());
+  const [calendarFocusDate, setCalendarFocusDate] = useState(null);
   const [groupDetail, setGroupDetail] = useState(null);
   const [roomError, setRoomError] = useState(null);
 
@@ -181,18 +187,23 @@ export default function App({
     itemsByDate: calendarItemsByDate,
     allItems: calendarAllItems,
     todayItems: calendarTodayItems,
-    loadingReminders: loadingCalendarReminders,
+    loadingCalendar,
+    mutating: calendarMutating,
+    calendarError,
     syncWarning: calendarSyncWarning,
-    reloadRoomReminders: reloadCalendarRoomReminders,
+    reloadCalendar,
     addTask: addCalendarTask,
+    updateTask: updateCalendarTask,
     toggleTaskDone: toggleCalendarTaskDone,
     deleteTask: deleteCalendarTask,
+    createRoomReminder: createCalendarRoomReminder,
+    rescheduleRoomReminder: rescheduleCalendarRoomReminder,
+    cancelRoomReminder: cancelCalendarRoomReminder,
     resetDemoTasks: resetDemoCalendarTasks,
   } = useUserCalendar({
     user: verifyingSession ? null : session?.user || null,
     token: verifyingSession || isDemoSession ? null : session?.accessToken || null,
     isDemo: isDemoSession,
-    groups,
     active: activeView === 'calendar',
     todayIso,
     onSessionExpired: handleSessionExpired,
@@ -250,6 +261,7 @@ export default function App({
   const navigateToGroup = useCallback((nextGroupId) => {
     const normalized = nextGroupId || null;
     setActiveView('rooms');
+    setCalendarFocusDate(null);
     setSelectedGroupId(normalized);
     setEvidenceJumpRequest(null);
     setHighlightedReminderId(null);
@@ -259,8 +271,13 @@ export default function App({
     }
   }, []);
 
-  const navigateToCalendar = useCallback(() => {
+  const navigateToCalendar = useCallback((targetDateIso = null) => {
+    const safeDate =
+      typeof targetDateIso === 'string' && isValidPlainDateIso(targetDateIso)
+        ? targetDateIso
+        : null;
     setActiveView('calendar');
+    setCalendarFocusDate(safeDate);
     setSelectedGroupId(null);
     setEvidenceJumpRequest(null);
     setHighlightedReminderId(null);
@@ -731,21 +748,32 @@ export default function App({
         {activeView === 'calendar' ? (
           <UserCalendarPanel
             user={session.user}
+            token={isDemoSession ? null : session.accessToken}
             isDemo={isDemoSession}
             demoUsers={DEMO_CALENDAR_USERS}
             onSwitchDemoUser={handleSwitchDemoUser}
+            groups={groups}
             todayIso={todayIso}
+            initialDate={calendarFocusDate}
             viewerTimeZone={viewerTimeZone}
+            analysisPollIntervalMs={analysisPollIntervalMs}
             itemsByDate={calendarItemsByDate}
             allItems={calendarAllItems}
-            loadingReminders={loadingCalendarReminders}
+            loadingReminders={loadingCalendar}
+            mutating={calendarMutating}
+            calendarError={calendarError}
             syncWarning={calendarSyncWarning}
-            onReloadRoomReminders={reloadCalendarRoomReminders}
+            onReloadRoomReminders={reloadCalendar}
             onAddTask={addCalendarTask}
+            onUpdateTask={updateCalendarTask}
             onToggleTaskDone={toggleCalendarTaskDone}
             onDeleteTask={deleteCalendarTask}
+            onCreateRoomReminder={createCalendarRoomReminder}
+            onRescheduleRoomReminder={rescheduleCalendarRoomReminder}
+            onCancelRoomReminder={cancelCalendarRoomReminder}
             onResetDemoTasks={resetDemoCalendarTasks}
             onOpenGroup={isDemoSession ? null : navigateToGroup}
+            onSessionExpired={handleSessionExpired}
           />
         ) : (
           <>
@@ -810,6 +838,10 @@ export default function App({
                   onDismissConflict={dismissReminderConflict}
                   onDismissNotice={dismissReminderNotice}
                   onDismissError={dismissReminderError}
+                  onOpenCalendarDate={(reminder) => {
+                    const wall = extractDateKeyFromReminder(reminder);
+                    navigateToCalendar(wall.valid ? wall.date : null);
+                  }}
                 />
 
                 <MembersPanel

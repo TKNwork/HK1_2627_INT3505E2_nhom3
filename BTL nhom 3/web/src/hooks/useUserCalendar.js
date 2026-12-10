@@ -10,17 +10,62 @@ import {
   sortCalendarItems,
 } from '../utils/userCalendarStorage.js';
 
+function mapPersonalEvent(event) {
+  return {
+    ...event,
+    source: 'manual',
+    leadLabel: formatLeadMinutesLabel(event.leadMinutes),
+  };
+}
+
+function mapRoomReminderItem(reminder) {
+  const wall = extractDateKeyFromReminder(reminder);
+  if (!wall.valid) return null;
+  const origin = reminder.origin === 'manual' ? 'manual' : 'ai';
+  const groupName = reminder.groupName || `Phòng ${reminder.groupId}`;
+  return {
+    id: `reminder:${reminder.id}`,
+    reminderId: reminder.id,
+    groupId: reminder.groupId,
+    groupName,
+    myRole: reminder.myRole || 'member',
+    source: 'room_reminder',
+    origin,
+    analysisRunId: reminder.analysisRunId || null,
+    evidenceMessageIds: Array.isArray(reminder.evidenceMessageIds)
+      ? reminder.evidenceMessageIds
+      : [],
+    date: wall.date,
+    time: wall.time,
+    title: reminder.title,
+    category: origin === 'ai' ? 'ai_room_reminder' : 'room_reminder',
+    priority: reminder.status === 'cancelled' ? 'low' : 'high',
+    done: false,
+    status: reminder.status,
+    startsAt: reminder.startsAt,
+    timezone: reminder.timezone,
+    leadMinutes: reminder.leadMinutes,
+    leadLabel: formatLeadMinutesLabel(reminder.leadMinutes),
+    location: reminder.location || null,
+    note:
+      origin === 'ai'
+        ? `Lịch AI từ ${groupName}`
+        : `Lịch phòng tự tạo · ${groupName}`,
+    version: reminder.version,
+    reminderVersion: reminder.version,
+  };
+}
+
 /**
  * Quản lý bảng lịch cá nhân cho từng user:
- * - Lưu trữ công việc cá nhân tách biệt theo user.id trong localStorage.
- * - Khi ở phiên thật (không phải Demo Mode) và màn hình lịch đang mở (active === true),
- *   tự động đồng bộ thêm lịch nhắc chung từ các phòng user tham gia qua GET /groups/:id/reminders.
+ * - Demo Mode (isDemo = true): lưu trữ tách biệt theo user.id trong localStorage, không gọi backend.
+ * - Phiên thật (isDemo = false): lưu trữ và đồng bộ hoàn toàn qua Core API
+ *   (GET /me/calendar, POST/PATCH/DELETE /me/calendar-events, POST/PATCH /groups/:id/reminders).
  */
 export function useUserCalendar({
   user = null,
   token = null,
   isDemo = false,
-  groups = [],
   active = false,
   todayIso,
   onSessionExpired,
@@ -29,13 +74,21 @@ export function useUserCalendar({
 
   const [personalTasks, setPersonalTasks] = useState([]);
   const [roomReminderItems, setRoomReminderItems] = useState([]);
-  const [loadingReminders, setLoadingReminders] = useState(false);
+  const [loadingCalendar, setLoadingCalendar] = useState(false);
+  const [mutating, setMutating] = useState(false);
+  const [calendarError, setCalendarError] = useState(null);
   const [syncWarning, setSyncWarning] = useState(null);
 
   const requestSeqRef = useRef(0);
   const activeControllerRef = useRef(null);
   const userRef = useRef(user);
   userRef.current = user;
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  const isDemoRef = useRef(isDemo);
+  isDemoRef.current = isDemo;
+  const personalTasksRef = useRef(personalTasks);
+  personalTasksRef.current = personalTasks;
   const onSessionExpiredRef = useRef(onSessionExpired);
   onSessionExpiredRef.current = onSessionExpired;
 
@@ -48,29 +101,35 @@ export function useUserCalendar({
 
   useEffect(() => () => abortActiveSync(), [abortActiveSync]);
 
-  // Nạp bảng lịch cá nhân riêng biệt mỗi khi đổi user hoặc đăng xuất
+  // Nạp lại trạng thái khi đổi user, đăng xuất hoặc chuyển chế độ Demo/Thật
   useEffect(() => {
     abortActiveSync();
     requestSeqRef.current += 1;
     setRoomReminderItems([]);
-    setLoadingReminders(false);
+    setLoadingCalendar(false);
+    setMutating(false);
+    setCalendarError(null);
     setSyncWarning(null);
 
-    if (!user?.id) {
+    if (!user?.id || (!isDemo && !token)) {
       setPersonalTasks([]);
       return;
     }
 
-    setPersonalTasks(loadUserCalendarTasks(user, todayIso));
-  }, [user?.id, todayIso, abortActiveSync]);
+    if (isDemo) {
+      setPersonalTasks(loadUserCalendarTasks(user, todayIso));
+    } else {
+      setPersonalTasks([]);
+    }
+  }, [user?.id, isDemo, token, todayIso, abortActiveSync]);
 
-  const syncRoomReminders = useCallback(async () => {
-    if (!active || isDemo || !token || !userId || !Array.isArray(groups) || groups.length === 0) {
+  const syncCalendar = useCallback(async () => {
+    const activeToken = tokenRef.current;
+    const currentUser = userRef.current;
+    if (isDemoRef.current || !activeToken || !currentUser?.id) {
       abortActiveSync();
-      setRoomReminderItems([]);
-      setLoadingReminders(false);
-      setSyncWarning(null);
-      return;
+      setLoadingCalendar(false);
+      return null;
     }
 
     abortActiveSync();
@@ -78,147 +137,308 @@ export function useUserCalendar({
     const controller = new AbortController();
     activeControllerRef.current = controller;
 
-    setLoadingReminders(true);
+    setLoadingCalendar(true);
+    setCalendarError(null);
     setSyncWarning(null);
 
     try {
-      const results = await Promise.allSettled(
-        groups.map(async (group) => {
-          const page = await coreApi.listReminders(
-            token,
-            group.id,
-            { limit: 50 },
-            { signal: controller.signal },
-          );
-          return { group, items: page?.items || [] };
-        }),
+      const payload = await coreApi.getMyCalendar(
+        activeToken,
+        {},
+        { signal: controller.signal },
       );
 
-      if (requestSeqRef.current !== seq) return;
+      if (requestSeqRef.current !== seq) return null;
 
-      let expiredErr = null;
-      let failedRoomsCount = 0;
-      const mapped = [];
+      const nextPersonal = sortCalendarItems(
+        (payload?.personalEvents || []).map(mapPersonalEvent),
+      );
+      const nextReminders = sortCalendarItems(
+        (payload?.roomReminders || []).map(mapRoomReminderItem).filter(Boolean),
+      );
 
-      results.forEach((result) => {
-        if (result.status === 'rejected') {
-          if (isAbortError(result.reason)) return;
-          if (result.reason?.status === 401 && !expiredErr) {
-            expiredErr = result.reason;
-          } else {
-            failedRoomsCount += 1;
-          }
-          return;
-        }
-
-        const { group, items } = result.value;
-        items.forEach((reminder) => {
-          const wall = extractDateKeyFromReminder(reminder);
-          if (!wall.valid) return;
-          mapped.push({
-            id: `reminder:${reminder.id}`,
-            reminderId: reminder.id,
-            groupId: reminder.groupId || group.id,
-            groupName: group.name || `Phòng ${group.id}`,
-            source: 'room_reminder',
-            date: wall.date,
-            time: wall.time,
-            title: reminder.title,
-            category: 'room_reminder',
-            priority: reminder.status === 'cancelled' ? 'low' : 'high',
-            done: false,
-            status: reminder.status,
-            timezone: reminder.timezone,
-            leadMinutes: reminder.leadMinutes,
-            leadLabel: formatLeadMinutesLabel(reminder.leadMinutes),
-            location: reminder.location || null,
-            note: `Lịch chung từ ${group.name || group.id}`,
-            reminderVersion: reminder.version,
-          });
-        });
+      setPersonalTasks(nextPersonal);
+      setRoomReminderItems(nextReminders);
+      return { personalTasks: nextPersonal, roomReminderItems: nextReminders };
+    } catch (err) {
+      if (isAbortError(err) || requestSeqRef.current !== seq) {
+        return null;
+      }
+      if (err?.status === 401) {
+        onSessionExpiredRef.current?.(err.message);
+        return null;
+      }
+      setCalendarError({
+        status: err?.status || 0,
+        code: err?.code || 'ERROR',
+        message: err?.message || 'Không thể tải dữ liệu lịch từ máy chủ.',
+        requestId: err?.requestId || null,
       });
-
-      if (expiredErr) {
-        onSessionExpiredRef.current?.(expiredErr.message);
-        return;
-      }
-
-      setRoomReminderItems(sortCalendarItems(mapped));
-      if (failedRoomsCount > 0) {
-        setSyncWarning(
-          `Không thể đồng bộ lịch chung từ ${failedRoomsCount} phòng (vẫn hiển thị đầy đủ công việc cá nhân).`,
-        );
-      }
+      return null;
     } finally {
       if (activeControllerRef.current === controller) {
         activeControllerRef.current = null;
       }
       if (requestSeqRef.current === seq) {
-        setLoadingReminders(false);
+        setLoadingCalendar(false);
       }
     }
-  }, [active, isDemo, token, userId, groups, abortActiveSync]);
+  }, [abortActiveSync]);
 
-  // Chỉ tải lịch chung của các phòng khi người dùng thực sự mở màn hình Bảng lịch ở phiên thật
+  // Chỉ gọi GET /api/v1/me/calendar khi người dùng thực sự mở màn hình Bảng lịch ở phiên thật
   useEffect(() => {
-    if (!active || isDemo || !token || !userId || groups.length === 0) {
+    if (!active || isDemo || !token || !userId) {
       abortActiveSync();
-      setRoomReminderItems([]);
-      setLoadingReminders(false);
+      setLoadingCalendar(false);
       if (!active || isDemo) {
+        setCalendarError(null);
         setSyncWarning(null);
       }
       return undefined;
     }
 
-    void syncRoomReminders();
+    void syncCalendar();
     return () => {
       abortActiveSync();
     };
-  }, [active, isDemo, token, userId, groups, syncRoomReminders, abortActiveSync]);
+  }, [active, isDemo, token, userId, syncCalendar, abortActiveSync]);
 
-  const addTask = useCallback(
-    (input) => {
-      const currentUser = userRef.current;
-      if (!currentUser?.id) return null;
+  const addTask = useCallback(async (input) => {
+    const currentUser = userRef.current;
+    if (!currentUser?.id) return null;
+
+    if (isDemoRef.current) {
       const newTask = createPersonalTaskInput(input);
       if (!newTask.title || !newTask.date) return null;
-
       setPersonalTasks((prev) => {
         const next = sortCalendarItems([...prev, newTask]);
         saveUserCalendarTasks(currentUser.id, next);
         return next;
       });
       return newTask;
+    }
+
+    const activeToken = tokenRef.current;
+    if (!activeToken) return null;
+
+    setMutating(true);
+    try {
+      const created = await coreApi.createCalendarEvent(activeToken, input);
+      const mapped = mapPersonalEvent(created);
+      setPersonalTasks((prev) => sortCalendarItems([...prev, mapped]));
+      return mapped;
+    } catch (err) {
+      if (err?.status === 401) {
+        onSessionExpiredRef.current?.(err.message);
+        return null;
+      }
+      throw err;
+    } finally {
+      setMutating(false);
+    }
+  }, []);
+
+  const updateTask = useCallback(async (taskId, patch) => {
+    const currentUser = userRef.current;
+    if (!currentUser?.id || !taskId) return null;
+
+    if (isDemoRef.current) {
+      let updatedItem = null;
+      setPersonalTasks((prev) => {
+        const next = sortCalendarItems(
+          prev.map((task) => {
+            if (task.id !== taskId) return task;
+            updatedItem = {
+              ...task,
+              ...patch,
+              title: typeof patch.title === 'string' ? patch.title.trim() || task.title : task.title,
+              location:
+                'location' in patch
+                  ? typeof patch.location === 'string' && patch.location.trim()
+                    ? patch.location.trim()
+                    : null
+                  : task.location,
+              note:
+                'note' in patch
+                  ? typeof patch.note === 'string' && patch.note.trim()
+                    ? patch.note.trim()
+                    : null
+                  : task.note,
+            };
+            return updatedItem;
+          }),
+        );
+        saveUserCalendarTasks(currentUser.id, next);
+        return next;
+      });
+      return updatedItem;
+    }
+
+    const activeToken = tokenRef.current;
+    if (!activeToken) return null;
+
+    setMutating(true);
+    try {
+      const updated = await coreApi.updateCalendarEvent(activeToken, taskId, patch);
+      const mapped = mapPersonalEvent(updated);
+      setPersonalTasks((prev) =>
+        sortCalendarItems(prev.map((task) => (task.id === taskId ? mapped : task))),
+      );
+      return mapped;
+    } catch (err) {
+      if (err?.status === 401) {
+        onSessionExpiredRef.current?.(err.message);
+        return null;
+      }
+      throw err;
+    } finally {
+      setMutating(false);
+    }
+  }, []);
+
+  const toggleTaskDone = useCallback(async (taskId) => {
+    const currentUser = userRef.current;
+    if (!currentUser?.id || !taskId) return;
+
+    if (isDemoRef.current) {
+      setPersonalTasks((prev) => {
+        const next = prev.map((task) =>
+          task.id === taskId ? { ...task, done: !task.done } : task,
+        );
+        saveUserCalendarTasks(currentUser.id, next);
+        return next;
+      });
+      return;
+    }
+
+    const current = personalTasksRef.current.find((item) => item.id === taskId);
+    if (!current) return;
+    await updateTask(taskId, { done: !current.done });
+  }, [updateTask]);
+
+  const deleteTask = useCallback(async (taskId) => {
+    const currentUser = userRef.current;
+    if (!currentUser?.id || !taskId) return;
+
+    if (isDemoRef.current) {
+      setPersonalTasks((prev) => {
+        const next = prev.filter((task) => task.id !== taskId);
+        saveUserCalendarTasks(currentUser.id, next);
+        return next;
+      });
+      return;
+    }
+
+    const activeToken = tokenRef.current;
+    if (!activeToken) return;
+
+    setMutating(true);
+    try {
+      await coreApi.deleteCalendarEvent(activeToken, taskId);
+      setPersonalTasks((prev) => prev.filter((task) => task.id !== taskId));
+    } catch (err) {
+      if (err?.status === 401) {
+        onSessionExpiredRef.current?.(err.message);
+        return;
+      }
+      throw err;
+    } finally {
+      setMutating(false);
+    }
+  }, []);
+
+  const createRoomReminder = useCallback(
+    async (groupId, payload) => {
+      const activeToken = tokenRef.current;
+      if (isDemoRef.current || !activeToken) return null;
+
+      setMutating(true);
+      try {
+        const result = await coreApi.createReminder(activeToken, groupId, payload);
+        const synced = await syncCalendar();
+        const createdItem =
+          synced?.roomReminderItems?.find(
+            (item) => item.reminderId === result.reminder.id,
+          ) || null;
+        return { reminder: result.reminder, calendarItem: createdItem };
+      } catch (err) {
+        if (err?.status === 401) {
+          onSessionExpiredRef.current?.(err.message);
+          return null;
+        }
+        throw err;
+      } finally {
+        setMutating(false);
+      }
     },
-    [],
+    [syncCalendar],
   );
 
-  const toggleTaskDone = useCallback((taskId) => {
-    const currentUser = userRef.current;
-    if (!currentUser?.id || !taskId) return;
-    setPersonalTasks((prev) => {
-      const next = prev.map((task) =>
-        task.id === taskId ? { ...task, done: !task.done } : task,
-      );
-      saveUserCalendarTasks(currentUser.id, next);
-      return next;
-    });
-  }, []);
+  const rescheduleRoomReminder = useCallback(
+    async (reminderItem, startsAt) => {
+      const activeToken = tokenRef.current;
+      if (isDemoRef.current || !activeToken || !reminderItem?.reminderId) return null;
 
-  const deleteTask = useCallback((taskId) => {
-    const currentUser = userRef.current;
-    if (!currentUser?.id || !taskId) return;
-    setPersonalTasks((prev) => {
-      const next = prev.filter((task) => task.id !== taskId);
-      saveUserCalendarTasks(currentUser.id, next);
-      return next;
-    });
-  }, []);
+      setMutating(true);
+      try {
+        const result = await coreApi.updateReminder(
+          activeToken,
+          reminderItem.groupId,
+          reminderItem.reminderId,
+          { version: reminderItem.version, startsAt },
+        );
+        await syncCalendar();
+        return result;
+      } catch (err) {
+        if (err?.status === 401) {
+          onSessionExpiredRef.current?.(err.message);
+          return null;
+        }
+        if (err?.status === 412) {
+          await syncCalendar();
+        }
+        throw err;
+      } finally {
+        setMutating(false);
+      }
+    },
+    [syncCalendar],
+  );
+
+  const cancelRoomReminder = useCallback(
+    async (reminderItem) => {
+      const activeToken = tokenRef.current;
+      if (isDemoRef.current || !activeToken || !reminderItem?.reminderId) return null;
+
+      setMutating(true);
+      try {
+        const result = await coreApi.updateReminder(
+          activeToken,
+          reminderItem.groupId,
+          reminderItem.reminderId,
+          { version: reminderItem.version, status: 'cancelled' },
+        );
+        await syncCalendar();
+        return result;
+      } catch (err) {
+        if (err?.status === 401) {
+          onSessionExpiredRef.current?.(err.message);
+          return null;
+        }
+        if (err?.status === 412) {
+          await syncCalendar();
+        }
+        throw err;
+      } finally {
+        setMutating(false);
+      }
+    },
+    [syncCalendar],
+  );
 
   const resetDemoTasks = useCallback(() => {
     const currentUser = userRef.current;
-    if (!currentUser?.id) return [];
+    if (!currentUser?.id || !isDemoRef.current) return [];
     const seeded = resetUserCalendarTasks(currentUser, todayIso);
     setPersonalTasks(seeded);
     return seeded;
@@ -254,12 +474,20 @@ export function useUserCalendar({
     allItems,
     itemsByDate,
     todayItems,
-    loadingReminders,
+    loadingCalendar,
+    loadingReminders: loadingCalendar,
+    mutating,
+    calendarError,
     syncWarning,
-    reloadRoomReminders: syncRoomReminders,
+    reloadCalendar: syncCalendar,
+    reloadRoomReminders: syncCalendar,
     addTask,
+    updateTask,
     toggleTaskDone,
     deleteTask,
+    createRoomReminder,
+    rescheduleRoomReminder,
+    cancelRoomReminder,
     resetDemoTasks,
   };
 }

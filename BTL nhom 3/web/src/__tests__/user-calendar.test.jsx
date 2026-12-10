@@ -336,7 +336,7 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
     );
   });
 
-  it('phiên thật từ Core API tự đồng bộ lịch nhắc các phòng vào Bảng lịch cá nhân và điều hướng về phòng', async () => {
+  it('phiên thật từ Core API đồng bộ GET /me/calendar, ẩn nút lịch mẫu, hỗ trợ tự tạo tay lịch cá nhân/nhóm và điều hướng về phòng', async () => {
     const ownerUser = {
       id: '11111111-1111-4111-8111-111111111111',
       displayName: 'Chủ phòng demo',
@@ -351,10 +351,53 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
       inviteCode: 'invite-nhom3',
     };
     const reminderDateIso = addDaysPlainDate(todayIso, 2);
+    const manualRoomDateIso = addDaysPlainDate(todayIso, 3);
+    const reminderId = '99999999-9999-4999-8999-999999999999';
+    const manualRoomReminderId = '88888888-8888-4888-8888-888888888888';
 
-    const fetchSpy = vi.fn(async (input) => {
+    let personalEventsDb = [
+      {
+        id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+        source: 'manual',
+        title: 'Việc lưu sẵn trên PostgreSQL',
+        date: todayIso,
+        time: '08:00',
+        timezone: 'Asia/Ho_Chi_Minh',
+        category: 'personal',
+        priority: 'medium',
+        done: false,
+        location: null,
+        note: 'Từ backend thật',
+        leadMinutes: 15,
+        groupId: null,
+        groupName: null,
+        createdAt: '2026-12-11T00:00:00Z',
+        updatedAt: '2026-12-11T00:00:00Z',
+      },
+    ];
+    let roomRemindersDb = [
+      {
+        id: reminderId,
+        groupId: groupA.id,
+        groupName: groupA.name,
+        myRole: 'owner',
+        title: 'Họp chốt kiến trúc từ @AI',
+        startsAt: `${reminderDateIso}T10:30:00+07:00`,
+        timezone: 'Asia/Ho_Chi_Minh',
+        location: 'Phòng 402 · E3',
+        leadMinutes: 15,
+        status: 'active',
+        version: 1,
+        origin: 'ai',
+        analysisRunId: '77777777-7777-4777-8777-777777777777',
+        evidenceMessageIds: ['22222222-2222-4222-8222-222222222222'],
+      },
+    ];
+
+    const fetchSpy = vi.fn(async (input, init = {}) => {
       const url = new URL(typeof input === 'string' ? input : input.url, 'http://localhost');
       const path = url.pathname.slice('/api/v1'.length);
+      const method = (init.method || 'GET').toUpperCase();
 
       if (path === '/sessions') {
         return new Response(
@@ -373,26 +416,78 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
-      if (path === `/groups/${groupA.id}/reminders`) {
+      if (path === '/me/calendar' && method === 'GET') {
         return new Response(
           JSON.stringify({
-            items: [
-              {
-                id: '99999999-9999-4999-8999-999999999999',
-                groupId: groupA.id,
-                title: 'Họp chốt kiến trúc từ @AI',
-                startsAt: `${reminderDateIso}T10:30:00+07:00`,
-                timezone: 'Asia/Ho_Chi_Minh',
-                location: 'Phòng 402 · E3',
-                leadMinutes: 15,
-                status: 'active',
-                version: 1,
-              },
-            ],
-            nextCursor: null,
+            personalEvents: personalEventsDb,
+            roomReminders: roomRemindersDb,
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
+      }
+      if (path === '/me/calendar-events' && method === 'POST') {
+        const body = JSON.parse(init.body);
+        const created = {
+          id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+          source: 'manual',
+          ...body,
+          done: false,
+          groupName: body.groupId ? groupA.name : null,
+          createdAt: '2026-12-11T01:00:00Z',
+          updatedAt: '2026-12-11T01:00:00Z',
+        };
+        personalEventsDb = [...personalEventsDb, created];
+        return new Response(JSON.stringify(created), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (path.startsWith('/me/calendar-events/') && method === 'PATCH') {
+        const eventId = path.split('/').pop();
+        const patch = JSON.parse(init.body);
+        personalEventsDb = personalEventsDb.map((ev) =>
+          ev.id === eventId ? { ...ev, ...patch } : ev,
+        );
+        const updated = personalEventsDb.find((ev) => ev.id === eventId);
+        return new Response(JSON.stringify(updated), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (path === `/groups/${groupA.id}/reminders` && method === 'POST') {
+        const body = JSON.parse(init.body);
+        const created = {
+          id: manualRoomReminderId,
+          groupId: groupA.id,
+          title: body.title,
+          startsAt: body.startsAt,
+          timezone: body.timezone,
+          location: body.location ?? null,
+          leadMinutes: body.leadMinutes,
+          status: 'active',
+          version: 1,
+        };
+        roomRemindersDb = [
+          ...roomRemindersDb,
+          {
+            ...created,
+            groupName: groupA.name,
+            myRole: 'owner',
+            origin: 'manual',
+            analysisRunId: null,
+            evidenceMessageIds: [],
+          },
+        ];
+        return new Response(JSON.stringify(created), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json', ETag: '"v1"' },
+        });
+      }
+      if (path === `/groups/${groupA.id}/reminders` && method === 'GET') {
+        return new Response(JSON.stringify({ items: roomRemindersDb, nextCursor: null }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
       }
       if (path === `/groups/${groupA.id}`) {
         return new Response(JSON.stringify(groupA), {
@@ -409,8 +504,8 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
       if (path === `/groups/${groupA.id}/messages`) {
         return new Response(JSON.stringify({ items: [], nextCursor: null }), {
           status: 200,
-          headers: { 'Content-Type': 'application/json' } },
-        );
+          headers: { 'Content-Type': 'application/json' },
+        });
       }
       return new Response(JSON.stringify({ code: 'NOT_FOUND', message: 'Not found', requestId: 'r1' }), {
         status: 404,
@@ -427,23 +522,258 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
     await user.click(screen.getByRole('button', { name: 'Đăng nhập' }));
 
     await screen.findByTestId('authenticated-app');
-    // Chưa mở Bảng lịch thì không tự gọi /reminders
+    // Chưa mở Bảng lịch thì không tự gọi /me/calendar hay /reminders
     expect(
-      fetchSpy.mock.calls.some(([arg]) => String(arg).includes('/reminders')),
+      fetchSpy.mock.calls.some(([arg]) => String(arg).includes('/me/calendar') || String(arg).includes('/reminders')),
     ).toBe(false);
 
     await user.click(screen.getByTestId('nav-my-calendar'));
     await screen.findByTestId('user-calendar-panel');
 
+    // Không hiện nút "Khôi phục lịch mẫu" ở phiên backend thật
+    expect(screen.queryByTestId('calendar-reset-demo-btn')).not.toBeInTheDocument();
+
+    // Hiển thị việc cá nhân lưu trên PostgreSQL
+    expect(
+      await within(screen.getByTestId('calendar-agenda-list')).findByText('Việc lưu sẵn trên PostgreSQL'),
+    ).toBeInTheDocument();
+
+    // Tạo tay lịch cá nhân qua POST /me/calendar-events và sửa lại qua PATCH
+    await user.click(screen.getByTestId('calendar-hero-create-btn'));
+    await user.type(screen.getByTestId('calendar-task-title-input'), 'Tự tạo tay từ backend');
+    await user.click(screen.getByTestId('calendar-task-submit-btn'));
+    expect(
+      await within(screen.getByTestId('calendar-agenda-list')).findByText('Tự tạo tay từ backend'),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('calendar-task-edit-ffffffff-ffff-4fff-8fff-ffffffffffff'));
+    const editTitleInput = within(
+      screen.getByTestId('calendar-edit-task-form-ffffffff-ffff-4fff-8fff-ffffffffffff'),
+    ).getByTestId('calendar-task-title-input');
+    await user.clear(editTitleInput);
+    await user.type(editTitleInput, 'Đã sửa qua API thật');
+    await user.click(
+      within(
+        screen.getByTestId('calendar-edit-task-form-ffffffff-ffff-4fff-8fff-ffffffffffff'),
+      ).getByTestId('calendar-task-submit-btn'),
+    );
+    expect(
+      await within(screen.getByTestId('calendar-agenda-list')).findByText('Đã sửa qua API thật'),
+    ).toBeInTheDocument();
+
+    // Tạo tay lịch chung cho nhóm chat qua POST /groups/:id/reminders
+    await user.click(screen.getByTestId('calendar-hero-create-btn'));
+    await user.click(screen.getByTestId('calendar-task-scope-room'));
+    await user.type(screen.getByTestId('calendar-task-title-input'), 'Họp nhóm tự tạo tay');
+    fireEvent.change(screen.getByTestId('calendar-task-date-input'), {
+      target: { value: manualRoomDateIso },
+    });
+    fireEvent.change(screen.getByTestId('calendar-task-time-input'), {
+      target: { value: '15:00' },
+    });
+    await user.click(screen.getByTestId('calendar-task-submit-btn'));
+
+    expect(
+      await within(screen.getByTestId('calendar-agenda-list')).findByText('Họp nhóm tự tạo tay'),
+    ).toBeInTheDocument();
+
+    // Xem ngày có Lịch AI và mở phòng chat
     await user.click(screen.getByTestId(`calendar-day-${reminderDateIso}`));
     const agendaList = await screen.findByTestId('calendar-agenda-list');
     expect(
       await within(agendaList).findByText('Họp chốt kiến trúc từ @AI'),
     ).toBeInTheDocument();
     expect(within(agendaList).getByText('Phòng 402 · E3')).toBeInTheDocument();
+    expect(within(agendaList).getByText('Lịch AI')).toBeInTheDocument();
 
     // Bấm "Mở phòng chat ->" từ thẻ lịch phòng
     await user.click(screen.getByTestId(`calendar-open-group-${groupA.id}`));
     expect(await screen.findByTestId('chat-room-title')).toHaveTextContent('Phòng Đồ Án Nhóm 3');
+  });
+
+  it('tích hợp Lịch AI dựa vào nhóm chat ngay trên Bảng lịch (cả nhánh scheduled và needs_clarification)', async () => {
+    const ownerUser = {
+      id: '11111111-1111-4111-8111-111111111111',
+      displayName: 'Chủ phòng demo',
+      email: 'owner@smartschedule.example.com',
+      systemRole: 'user',
+      status: 'active',
+    };
+    const groupA = {
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      name: 'Phòng Đồ Án Nhóm 3',
+      myRole: 'owner',
+      inviteCode: 'invite-nhom3',
+    };
+    const aiDateIso = addDaysPlainDate(todayIso, 4);
+    const aiReminderId = '66666666-6666-4666-8666-666666666666';
+    const clarifyRunId = '55555555-5555-4555-8555-555555555555';
+    const scheduledRunId = '44444444-4444-4444-8444-444444444444';
+
+    let messagesDb = [
+      {
+        id: '11111111-2222-4333-8444-000000000001',
+        groupId: groupA.id,
+        senderType: 'user',
+        senderId: ownerUser.id,
+        text: 'Tuần này mình họp lúc 9h hay 10h?',
+        replyToId: null,
+        seq: 1,
+        sentAt: '2026-12-11T08:00:00Z',
+      },
+    ];
+    let roomRemindersDb = [];
+    let runCounter = 0;
+
+    const fetchSpy = vi.fn(async (input, init = {}) => {
+      const url = new URL(typeof input === 'string' ? input : input.url, 'http://localhost');
+      const path = url.pathname.slice('/api/v1'.length);
+      const method = (init.method || 'GET').toUpperCase();
+
+      if (path === '/sessions') {
+        return new Response(
+          JSON.stringify({
+            accessToken: 'real-jwt-token',
+            tokenType: 'Bearer',
+            expiresIn: 900,
+            user: ownerUser,
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (path === '/me/groups') {
+        return new Response(
+          JSON.stringify({ items: [groupA], nextCursor: null }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (path === '/me/calendar') {
+        return new Response(
+          JSON.stringify({ personalEvents: [], roomReminders: roomRemindersDb }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (path === `/groups/${groupA.id}/messages` && method === 'GET') {
+        return new Response(JSON.stringify({ items: messagesDb, nextCursor: null }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (path === `/groups/${groupA.id}/messages` && method === 'POST') {
+        const body = JSON.parse(init.body);
+        const created = {
+          id: '11111111-2222-4333-8444-000000000002',
+          groupId: groupA.id,
+          senderType: 'user',
+          senderId: ownerUser.id,
+          text: body.text,
+          replyToId: body.replyToId || null,
+          seq: messagesDb.length + 1,
+          sentAt: '2026-12-11T08:05:00Z',
+        };
+        messagesDb = [...messagesDb, created];
+        return new Response(JSON.stringify(created), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (path === `/groups/${groupA.id}/analysis-runs` && method === 'POST') {
+        runCounter += 1;
+        const runId = runCounter === 1 ? clarifyRunId : scheduledRunId;
+        return new Response(JSON.stringify({ id: runId, status: 'queued' }), {
+          status: 202,
+          headers: {
+            'Content-Type': 'application/json',
+            Location: `/api/v1/groups/${groupA.id}/analysis-runs/${runId}`,
+          },
+        });
+      }
+      if (path === `/groups/${groupA.id}/analysis-runs/${clarifyRunId}`) {
+        return new Response(
+          JSON.stringify({
+            id: clarifyRunId,
+            status: 'completed',
+            outcome: 'needs_clarification',
+            evidenceMessageIds: [messagesDb[0].id],
+            reminderId: null,
+            question: 'Nhóm chọn họp lúc 9h hay 10h?',
+            errorCode: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (path === `/groups/${groupA.id}/analysis-runs/${scheduledRunId}`) {
+        roomRemindersDb = [
+          {
+            id: aiReminderId,
+            groupId: groupA.id,
+            groupName: groupA.name,
+            myRole: 'owner',
+            title: 'Họp nhóm từ phân tích AI',
+            startsAt: `${aiDateIso}T10:00:00+07:00`,
+            timezone: 'Asia/Ho_Chi_Minh',
+            location: 'Phòng 304',
+            leadMinutes: 15,
+            status: 'active',
+            version: 1,
+            origin: 'ai',
+            analysisRunId: scheduledRunId,
+            evidenceMessageIds: [messagesDb[0].id, messagesDb[1].id],
+          },
+        ];
+        return new Response(
+          JSON.stringify({
+            id: scheduledRunId,
+            status: 'completed',
+            outcome: 'scheduled',
+            evidenceMessageIds: [messagesDb[0].id, messagesDb[1].id],
+            reminderId: aiReminderId,
+            question: null,
+            errorCode: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const user = userEvent.setup();
+    render(<App analysisPollIntervalMs={10} />);
+
+    await user.click(screen.getByRole('button', { name: 'Chủ phòng demo' }));
+    await user.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+    await screen.findByTestId('authenticated-app');
+
+    await user.click(screen.getByTestId('nav-my-calendar'));
+    await screen.findByTestId('user-calendar-panel');
+
+    await user.click(screen.getByTestId('calendar-toggle-ai-panel-btn'));
+    const aiPanel = await screen.findByTestId('calendar-ai-panel');
+    expect(
+      await within(aiPanel).findByText('Tuần này mình họp lúc 9h hay 10h?'),
+    ).toBeInTheDocument();
+
+    // Lần 1: phân tích hội thoại hiện tại -> AI hỏi lại (needs_clarification)
+    await user.click(screen.getByTestId('calendar-ai-run-btn'));
+    expect(await screen.findByTestId('calendar-ai-clarification-box')).toHaveTextContent(
+      'Nhóm chọn họp lúc 9h hay 10h?',
+    );
+
+    // Lần 2: trả lời chốt giờ ngay trong bảng lịch -> AI chốt lịch (scheduled) & tự nhảy tới ngày lịch AI
+    await user.type(
+      screen.getByTestId('calendar-ai-message-input'),
+      `Chốt họp lúc 10h ngày ${aiDateIso.slice(8, 10)}/${aiDateIso.slice(5, 7)} tại phòng 304`,
+    );
+    await user.click(screen.getByTestId('calendar-ai-send-run-btn'));
+
+    expect(await screen.findByTestId('calendar-ai-result-scheduled')).toBeInTheDocument();
+    expect(screen.getByTestId('calendar-selected-date')).toHaveTextContent(
+      formatVietnameseFullDate(aiDateIso),
+    );
+    const agendaList = await screen.findByTestId('calendar-agenda-list');
+    expect(await within(agendaList).findByText('Họp nhóm từ phân tích AI')).toBeInTheDocument();
+    expect(within(agendaList).getByText('2 tin căn cứ')).toBeInTheDocument();
   });
 });
