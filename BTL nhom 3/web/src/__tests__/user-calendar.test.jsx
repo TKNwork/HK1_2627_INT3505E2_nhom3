@@ -1,8 +1,10 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App, { parseGroupIdFromPath, parseViewFromPath } from '../App.jsx';
+import { coreApi } from '../api/client.js';
+import { useUserCalendar } from '../hooks/useUserCalendar.js';
 import {
   addDaysPlainDate,
   addMonthsPlainDate,
@@ -97,9 +99,46 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     clearCalendarMemoryFallback();
     window.sessionStorage.clear();
+  });
+
+  it('bỏ qua kết quả lưu lịch của phiên cũ khi phiên mới đang lưu', async () => {
+    let resolvePrevious;
+    let resolveCurrent;
+    const previousResponse = new Promise((resolve) => { resolvePrevious = resolve; });
+    const currentResponse = new Promise((resolve) => { resolveCurrent = resolve; });
+    vi.spyOn(coreApi, 'createCalendarEvent')
+      .mockReturnValueOnce(previousResponse)
+      .mockReturnValueOnce(currentResponse);
+
+    const previous = { user: { id: 'first' }, token: 'first-token', todayIso };
+    const current = { user: { id: 'second' }, token: 'second-token', todayIso };
+    const { result, rerender } = renderHook(useUserCalendar, { initialProps: previous });
+
+    let pendingPrevious;
+    act(() => { pendingPrevious = result.current.addTask({ title: 'Lịch thứ nhất' }); });
+    rerender(current);
+
+    let pendingCurrent;
+    act(() => { pendingCurrent = result.current.addTask({ title: 'Lịch thứ hai' }); });
+    expect(result.current.mutating).toBe(true);
+
+    await act(async () => {
+      resolvePrevious({ id: 'old-event', title: 'Lịch thứ nhất' });
+      expect(await pendingPrevious).toBeNull();
+    });
+    expect(result.current.personalTasks).toEqual([]);
+    expect(result.current.mutating).toBe(true);
+
+    await act(async () => {
+      resolveCurrent({ id: 'new-event', title: 'Lịch thứ hai' });
+      expect(await pendingCurrent).toMatchObject({ id: 'new-event' });
+    });
+    expect(result.current.personalTasks.map(({ id }) => id)).toEqual(['new-event']);
+    expect(result.current.mutating).toBe(false);
   });
 
   it('vào Demo Mode không gọi backend, hiển thị đúng hôm nay là ngày gì và các công việc hôm nay', async () => {
@@ -624,6 +663,7 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
     ];
     let roomRemindersDb = [];
     let runCounter = 0;
+    let clarificationReads = 0;
 
     const fetchSpy = vi.fn(async (input, init = {}) => {
       const url = new URL(typeof input === 'string' ? input : input.url, 'http://localhost');
@@ -689,14 +729,22 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
         });
       }
       if (path === `/groups/${groupA.id}/analysis-runs/${clarifyRunId}`) {
+        clarificationReads += 1;
+        if (clarificationReads === 2) {
+          return new Response(JSON.stringify({ message: 'Tạm thời không đọc được kết quả.' }), {
+            status: 503,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        const processing = clarificationReads === 1;
         return new Response(
           JSON.stringify({
             id: clarifyRunId,
-            status: 'completed',
-            outcome: 'needs_clarification',
-            evidenceMessageIds: [messagesDb[0].id],
+            status: processing ? 'processing' : 'completed',
+            outcome: processing ? null : 'needs_clarification',
+            evidenceMessageIds: processing ? [] : [messagesDb[0].id],
             reminderId: null,
-            question: 'Nhóm chọn họp lúc 9h hay 10h?',
+            question: processing ? null : 'Nhóm chọn họp lúc 9h hay 10h?',
             errorCode: null,
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -757,9 +805,14 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
 
     // Lần 1: phân tích hội thoại hiện tại -> AI hỏi lại (needs_clarification)
     await user.click(screen.getByTestId('calendar-ai-run-btn'));
+    const retryCheck = await screen.findByRole('button', { name: 'Kiểm tra lại kết quả' });
+    expect(screen.getByTestId('calendar-ai-run-btn')).toBeDisabled();
+    await user.click(retryCheck);
     expect(await screen.findByTestId('calendar-ai-clarification-box')).toHaveTextContent(
       'Nhóm chọn họp lúc 9h hay 10h?',
     );
+    expect(clarificationReads).toBe(3);
+    expect(runCounter).toBe(1);
 
     // Lần 2: trả lời chốt giờ ngay trong bảng lịch -> AI chốt lịch (scheduled) & tự nhảy tới ngày lịch AI
     await user.type(

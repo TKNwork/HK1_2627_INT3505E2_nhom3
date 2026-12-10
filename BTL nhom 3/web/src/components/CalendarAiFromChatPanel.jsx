@@ -59,6 +59,7 @@ export default function CalendarAiFromChatPanel({
   const [runState, setRunState] = useState(null); // { status, outcome, question, errorCode, reminderId, evidenceMessageIds, location, groupId }
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState(null);
+  const [pollError, setPollError] = useState(null);
 
   const groupSelectId = useId();
   const quickInputId = useId();
@@ -173,6 +174,7 @@ export default function CalendarAiFromChatPanel({
     setReplyToMessageId(null);
     setRunState(null);
     setActionError(null);
+    setPollError(null);
     if (!isDemo && token && selectedGroupId) {
       void loadRoomMessages(selectedGroupId);
     } else {
@@ -184,6 +186,7 @@ export default function CalendarAiFromChatPanel({
     async (originGroupId, location, triggerMessageId) => {
       stopPolling();
       if (!token || !location) return;
+      setPollError(null);
 
       const controller = new AbortController();
       pollControllerRef.current = controller;
@@ -192,10 +195,13 @@ export default function CalendarAiFromChatPanel({
         const snapshot = await coreApi.getAnalysisRunByLocation(token, location, {
           signal: controller.signal,
         });
-        if (!mountedRef.current || selectedGroupIdRef.current !== originGroupId) return;
+        if (controller.signal.aborted || !mountedRef.current || selectedGroupIdRef.current !== originGroupId) {
+          return;
+        }
 
         const nextSnapshot = {
           ...snapshot,
+          location,
           groupId: originGroupId,
           triggerMessageId,
         };
@@ -224,14 +230,19 @@ export default function CalendarAiFromChatPanel({
           }
         }
       } catch (err) {
-        if (isAbortError(err) || !mountedRef.current || selectedGroupIdRef.current !== originGroupId) {
+        if (
+          isAbortError(err)
+          || controller.signal.aborted
+          || !mountedRef.current
+          || selectedGroupIdRef.current !== originGroupId
+        ) {
           return;
         }
         if (err?.status === 401) {
           onSessionExpiredRef.current?.(err.message);
           return;
         }
-        setActionError(err?.message || 'Lỗi khi kiểm tra kết quả phân tích AI.');
+        setPollError(err?.message || 'Lỗi khi kiểm tra kết quả phân tích AI.');
       } finally {
         if (pollControllerRef.current === controller) {
           pollControllerRef.current = null;
@@ -488,7 +499,27 @@ export default function CalendarAiFromChatPanel({
             </div>
           )}
 
-          {runState && (runState.status === 'queued' || runState.status === 'processing') && (
+          {pollError && runState?.location && (
+            <div className="banner banner-error" role="alert">
+              <div className="banner-row">
+                <AlertCircleIcon size={15} className="banner-icon" />
+                <div>{pollError}</div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-xs"
+                onClick={() => void pollAnalysisRun(
+                  runState.groupId,
+                  runState.location,
+                  runState.triggerMessageId,
+                )}
+              >
+                Kiểm tra lại kết quả
+              </button>
+            </div>
+          )}
+
+          {!pollError && runState && (runState.status === 'queued' || runState.status === 'processing') && (
             <div
               className="banner banner-info"
               role="status"

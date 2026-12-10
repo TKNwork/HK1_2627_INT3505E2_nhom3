@@ -203,6 +203,38 @@ export function useUserCalendar({
     };
   }, [active, isDemo, token, userId, syncCalendar, abortActiveSync]);
 
+  const runMutation = useCallback(async (request, applyResult, reloadOnConflict = false) => {
+    const activeToken = tokenRef.current;
+    const activeUserId = userRef.current?.id;
+    if (isDemoRef.current || !activeToken || !activeUserId) return null;
+
+    const isCurrentSession = () =>
+      !isDemoRef.current &&
+      userRef.current?.id === activeUserId &&
+      tokenRef.current === activeToken;
+
+    setMutating(true);
+    try {
+      const response = await request(activeToken);
+      if (!isCurrentSession()) return null;
+      const result = await applyResult(response);
+      return isCurrentSession() ? result : null;
+    } catch (err) {
+      if (!isCurrentSession()) return null;
+      if (err?.status === 401) {
+        onSessionExpiredRef.current?.(err.message);
+        return null;
+      }
+      if (reloadOnConflict && err?.status === 412) {
+        await syncCalendar();
+        if (!isCurrentSession()) return null;
+      }
+      throw err;
+    } finally {
+      if (isCurrentSession()) setMutating(false);
+    }
+  }, [syncCalendar]);
+
   const addTask = useCallback(async (input) => {
     const currentUser = userRef.current;
     if (!currentUser?.id) return null;
@@ -218,25 +250,15 @@ export function useUserCalendar({
       return newTask;
     }
 
-    const activeToken = tokenRef.current;
-    if (!activeToken) return null;
-
-    setMutating(true);
-    try {
-      const created = await coreApi.createCalendarEvent(activeToken, input);
-      const mapped = mapPersonalEvent(created);
-      setPersonalTasks((prev) => sortCalendarItems([...prev, mapped]));
-      return mapped;
-    } catch (err) {
-      if (err?.status === 401) {
-        onSessionExpiredRef.current?.(err.message);
-        return null;
-      }
-      throw err;
-    } finally {
-      setMutating(false);
-    }
-  }, []);
+    return runMutation(
+      (activeToken) => coreApi.createCalendarEvent(activeToken, input),
+      (created) => {
+        const mapped = mapPersonalEvent(created);
+        setPersonalTasks((prev) => sortCalendarItems([...prev, mapped]));
+        return mapped;
+      },
+    );
+  }, [runMutation]);
 
   const updateTask = useCallback(async (taskId, patch) => {
     const currentUser = userRef.current;
@@ -274,27 +296,17 @@ export function useUserCalendar({
       return updatedItem;
     }
 
-    const activeToken = tokenRef.current;
-    if (!activeToken) return null;
-
-    setMutating(true);
-    try {
-      const updated = await coreApi.updateCalendarEvent(activeToken, taskId, patch);
-      const mapped = mapPersonalEvent(updated);
-      setPersonalTasks((prev) =>
-        sortCalendarItems(prev.map((task) => (task.id === taskId ? mapped : task))),
-      );
-      return mapped;
-    } catch (err) {
-      if (err?.status === 401) {
-        onSessionExpiredRef.current?.(err.message);
-        return null;
-      }
-      throw err;
-    } finally {
-      setMutating(false);
-    }
-  }, []);
+    return runMutation(
+      (activeToken) => coreApi.updateCalendarEvent(activeToken, taskId, patch),
+      (updated) => {
+        const mapped = mapPersonalEvent(updated);
+        setPersonalTasks((prev) =>
+          sortCalendarItems(prev.map((task) => (task.id === taskId ? mapped : task))),
+        );
+        return mapped;
+      },
+    );
+  }, [runMutation]);
 
   const toggleTaskDone = useCallback(async (taskId) => {
     const currentUser = userRef.current;
@@ -329,111 +341,54 @@ export function useUserCalendar({
       return;
     }
 
-    const activeToken = tokenRef.current;
-    if (!activeToken) return;
-
-    setMutating(true);
-    try {
-      await coreApi.deleteCalendarEvent(activeToken, taskId);
-      setPersonalTasks((prev) => prev.filter((task) => task.id !== taskId));
-    } catch (err) {
-      if (err?.status === 401) {
-        onSessionExpiredRef.current?.(err.message);
-        return;
-      }
-      throw err;
-    } finally {
-      setMutating(false);
-    }
-  }, []);
+    await runMutation(
+      (activeToken) => coreApi.deleteCalendarEvent(activeToken, taskId),
+      () => setPersonalTasks((prev) => prev.filter((task) => task.id !== taskId)),
+    );
+  }, [runMutation]);
 
   const createRoomReminder = useCallback(
-    async (groupId, payload) => {
-      const activeToken = tokenRef.current;
-      if (isDemoRef.current || !activeToken) return null;
-
-      setMutating(true);
-      try {
-        const result = await coreApi.createReminder(activeToken, groupId, payload);
+    (groupId, payload) => runMutation(
+      (activeToken) => coreApi.createReminder(activeToken, groupId, payload),
+      async (result) => {
         const synced = await syncCalendar();
-        const createdItem =
-          synced?.roomReminderItems?.find(
-            (item) => item.reminderId === result.reminder.id,
-          ) || null;
-        return { reminder: result.reminder, calendarItem: createdItem };
-      } catch (err) {
-        if (err?.status === 401) {
-          onSessionExpiredRef.current?.(err.message);
-          return null;
-        }
-        throw err;
-      } finally {
-        setMutating(false);
-      }
+        const calendarItem = synced?.roomReminderItems?.find(
+          (item) => item.reminderId === result.reminder.id,
+        ) || null;
+        return { reminder: result.reminder, calendarItem };
+      },
+    ),
+    [runMutation, syncCalendar],
+  );
+
+  const updateRoomReminder = useCallback(
+    (reminderItem, patch) => {
+      if (!reminderItem?.reminderId) return null;
+      return runMutation(
+        (activeToken) => coreApi.updateReminder(
+          activeToken,
+          reminderItem.groupId,
+          reminderItem.reminderId,
+          { version: reminderItem.version, ...patch },
+        ),
+        async (result) => {
+          await syncCalendar();
+          return result;
+        },
+        true,
+      );
     },
-    [syncCalendar],
+    [runMutation, syncCalendar],
   );
 
   const rescheduleRoomReminder = useCallback(
-    async (reminderItem, startsAt) => {
-      const activeToken = tokenRef.current;
-      if (isDemoRef.current || !activeToken || !reminderItem?.reminderId) return null;
-
-      setMutating(true);
-      try {
-        const result = await coreApi.updateReminder(
-          activeToken,
-          reminderItem.groupId,
-          reminderItem.reminderId,
-          { version: reminderItem.version, startsAt },
-        );
-        await syncCalendar();
-        return result;
-      } catch (err) {
-        if (err?.status === 401) {
-          onSessionExpiredRef.current?.(err.message);
-          return null;
-        }
-        if (err?.status === 412) {
-          await syncCalendar();
-        }
-        throw err;
-      } finally {
-        setMutating(false);
-      }
-    },
-    [syncCalendar],
+    (reminderItem, startsAt) => updateRoomReminder(reminderItem, { startsAt }),
+    [updateRoomReminder],
   );
 
   const cancelRoomReminder = useCallback(
-    async (reminderItem) => {
-      const activeToken = tokenRef.current;
-      if (isDemoRef.current || !activeToken || !reminderItem?.reminderId) return null;
-
-      setMutating(true);
-      try {
-        const result = await coreApi.updateReminder(
-          activeToken,
-          reminderItem.groupId,
-          reminderItem.reminderId,
-          { version: reminderItem.version, status: 'cancelled' },
-        );
-        await syncCalendar();
-        return result;
-      } catch (err) {
-        if (err?.status === 401) {
-          onSessionExpiredRef.current?.(err.message);
-          return null;
-        }
-        if (err?.status === 412) {
-          await syncCalendar();
-        }
-        throw err;
-      } finally {
-        setMutating(false);
-      }
-    },
-    [syncCalendar],
+    (reminderItem) => updateRoomReminder(reminderItem, { status: 'cancelled' }),
+    [updateRoomReminder],
   );
 
   const resetDemoTasks = useCallback(() => {
