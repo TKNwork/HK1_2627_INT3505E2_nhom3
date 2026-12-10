@@ -12,6 +12,19 @@ import {
 import { scrollToTargetElement } from '../utils/reminderFormat.js';
 import AnalysisRunStatusBanner from './AnalysisRunStatusBanner.jsx';
 import EvidenceReferences from './EvidenceReferences.jsx';
+import {
+  AlertCircleIcon,
+  CalendarDaysIcon,
+  CrosshairIcon,
+  MessageSquareIcon,
+  RefreshCwIcon,
+  ReplyIcon,
+  SendIcon,
+  SparklesIcon,
+  XIcon,
+  getAvatarInitials,
+  getAvatarTone,
+} from './Icons.jsx';
 
 const MAX_CLARIFICATION_SYNC_PAGES = 10;
 const MAX_EVIDENCE_SCAN_PAGES = 10;
@@ -134,6 +147,8 @@ export default function ChatPanel({
   onAnalysisRunCompleted,
   onEvidenceContextChange,
   onJumpToReminder,
+  onOpenCalendar = null,
+  isDemo = false,
   analysisPollIntervalMs = DEFAULT_ANALYSIS_POLL_INTERVAL_MS,
   analysisRequestTimeoutMs = 0,
   onSessionExpired,
@@ -638,7 +653,7 @@ export default function ChatPanel({
     setPendingFocusMessageId(null);
     setSyncingClarification(false);
 
-    if (!groupId) {
+    if (!groupId || isDemo) {
       loadRequestSeqRef.current += 1;
       setMessages([]);
       setNextCursor(null);
@@ -651,7 +666,7 @@ export default function ChatPanel({
     setNextCursor(null);
     fetchInitialMessages(groupId, pageLimit);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groupId, token, pageLimit]);
+  }, [groupId, token, pageLimit, isDemo]);
 
   const focusOriginalMessage = useCallback(async (targetId) => {
     if (!targetId) return;
@@ -1158,21 +1173,59 @@ export default function ChatPanel({
     });
   }
 
-  if (!groupId) {
+  if (!groupId || isDemo) {
     return (
       <section className="chat-panel empty-chat-state" aria-label="Khu vực hội thoại">
         <div className="empty-card">
-          <h2>Chọn một phòng chat để bắt đầu</h2>
+          <div className="empty-icon-badge" aria-hidden="true">
+            <MessageSquareIcon size={24} />
+            <span className="empty-icon-spark">
+              <SparklesIcon size={12} />
+            </span>
+          </div>
+          <h2>
+            {isDemo && groupId
+              ? `${groupDetail?.name || 'Phòng chat'} (Chế độ Demo ngoại tuyến)`
+              : 'Chọn một phòng chat để bắt đầu'}
+          </h2>
           <p className="muted">
-            Danh sách phòng bên trái hiển thị các phòng của tài khoản hiện tại. Bạn có thể chọn
-            phòng sẵn có, tạo phòng mới hoặc tham gia bằng mã mời.
+            {isDemo && groupId
+              ? 'Phòng này đang ở chế độ xem thử ngoại tuyến nên chưa tải tin nhắn từ máy chủ. Bạn có thể mở Bảng lịch của tôi để xem lịch từng ngày và đổi user.'
+              : 'Danh sách phòng bên trái hiển thị các phòng của tài khoản hiện tại. Bạn có thể chọn phòng sẵn có, tạo phòng mới hoặc tham gia bằng mã mời.'}
           </p>
+          <div className="empty-hints" aria-hidden="true">
+            <span className="empty-hint-chip">
+              <MessageSquareIcon size={13} />
+              <span>Trao đổi &amp; trả lời theo chuỗi</span>
+            </span>
+            <span className="empty-hint-chip">
+              <SparklesIcon size={13} />
+              <span>Gọi @AI để chốt lịch nhắc</span>
+            </span>
+          </div>
+          {onOpenCalendar && (
+            <div className="empty-calendar-cta">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={onOpenCalendar}
+                data-testid="empty-open-calendar-btn"
+              >
+                <CalendarDaysIcon size={15} />
+                <span>Mở bảng lịch của tôi</span>
+              </button>
+            </div>
+          )}
         </div>
       </section>
     );
   }
 
   const effectiveError = chatError || roomError;
+  const roomName = groupDetail?.name || `Phòng ${groupId}`;
+  const roomTone = getAvatarTone(groupId || roomName);
+  const roomInitials = getAvatarInitials(roomName);
+  const hasBanners = Boolean(effectiveError) || aiOperations.length > 0 || handoffs.length > 0;
   const submitLabel = sending
     ? 'Đang gửi...'
     : draftHasAiMention
@@ -1190,17 +1243,31 @@ export default function ChatPanel({
       data-completed-run-id={completedAnalysisRun?.runId || ''}
     >
       <header className="chat-header">
-        <div>
-          <h2 data-testid="chat-room-title">
-            {groupDetail?.name || `Phòng ${groupId}`}
-          </h2>
-          <div className="chat-subtitle">
-            <span>Group ID: {groupId}</span>
-            {groupDetail?.myRole && (
-              <span className="dot-sep">
-                Vai trò: {groupDetail.myRole === 'owner' ? 'Chủ phòng' : 'Thành viên'}
-              </span>
-            )}
+        <div className="chat-header-identity">
+          <span className={`room-avatar room-avatar-lg avatar-${roomTone}`} aria-hidden="true">
+            {roomInitials}
+          </span>
+          <div className="chat-header-main">
+            <div className="chat-title-row">
+              <h2 data-testid="chat-room-title">{roomName}</h2>
+              {groupDetail?.myRole && (
+                <span
+                  className={
+                    groupDetail.myRole === 'owner' ? 'role-pill owner' : 'role-pill member'
+                  }
+                >
+                  {groupDetail.myRole === 'owner' ? 'Chủ phòng' : 'Thành viên'}
+                </span>
+              )}
+            </div>
+            <div className="chat-subtitle">
+              <span>Group ID: {groupId}</span>
+              {groupDetail?.myRole && (
+                <span className="dot-sep">
+                  Vai trò: {groupDetail.myRole === 'owner' ? 'Chủ phòng' : 'Thành viên'}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1225,127 +1292,150 @@ export default function ChatPanel({
             disabled={loadingInitial || loadingMore}
             data-testid="refresh-messages"
           >
-            {loadingMore ? 'Đang đồng bộ...' : 'Làm mới tin nhắn'}
+            <RefreshCwIcon size={13} className={loadingMore ? 'spin-icon' : ''} />
+            <span>{loadingMore ? 'Đang đồng bộ...' : 'Làm mới tin nhắn'}</span>
           </button>
         </div>
       </header>
 
-      {effectiveError && (
-        <div className="banner banner-error" role="alert" data-testid="chat-error-banner">
-          <div className="banner-title">
-            {effectiveError.status === 403
-              ? `Không có quyền truy cập phòng (403 · ${effectiveError.code})`
-              : `Lỗi ${effectiveError.status || ''} (${effectiveError.code})`}
-          </div>
-          <div>{effectiveError.message}</div>
-          {effectiveError.requestId && (
-            <div className="banner-meta">Mã yêu cầu: {effectiveError.requestId}</div>
+      {hasBanners && (
+        <div className="chat-banners-stack">
+          {effectiveError && (
+            <div className="banner banner-error" role="alert" data-testid="chat-error-banner">
+              <div className="banner-title banner-title-row">
+                <AlertCircleIcon size={15} />
+                <span>
+                  {effectiveError.status === 403
+                    ? `Không có quyền truy cập phòng (403 · ${effectiveError.code})`
+                    : `Lỗi ${effectiveError.status || ''} (${effectiveError.code})`}
+                </span>
+              </div>
+              <div>{effectiveError.message}</div>
+              {effectiveError.requestId && (
+                <div className="banner-meta">Mã yêu cầu: {effectiveError.requestId}</div>
+              )}
+            </div>
           )}
+
+          {aiOperations.map((aiState) =>
+            aiState.phase !== 'error' ? (
+              <div
+                key={aiState.operation.payload.triggerMessageId}
+                className="banner banner-info ai-run-banner"
+                role="progressbar"
+                aria-label="Đang gửi yêu cầu phân tích AI"
+                data-testid="ai-run-pending"
+              >
+                <div className="banner-title ai-run-title-row">
+                  <span className="polling-dot" aria-hidden="true" />
+                  <span>
+                    {aiState.phase === 'retrying'
+                      ? `Đang thử gọi lại @AI (lần ${aiState.attemptCount})...`
+                      : 'Đang tạo lần phân tích @AI...'}
+                  </span>
+                </div>
+                <div className="banner-meta">
+                  Tin kích hoạt: {aiState.triggerSeq ? `#${aiState.triggerSeq} · ` : ''}
+                  <code>{aiState.operation.payload.triggerMessageId}</code>
+                  {aiState.operation.payload.focusMessageId && (
+                    <>
+                      {' · '}Ngữ cảnh:{' '}
+                      <code>{aiState.operation.payload.focusMessageId}</code>
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div
+                key={aiState.operation.payload.triggerMessageId}
+                className="banner banner-error ai-run-banner"
+                role="alert"
+                data-testid="ai-run-error"
+                data-idempotency-key={aiState.operation.idempotencyKey}
+                data-trigger-message-id={aiState.operation.payload.triggerMessageId}
+                data-focus-message-id={aiState.operation.payload.focusMessageId || ''}
+              >
+                <div className="banner-title banner-title-row">
+                  <AlertCircleIcon size={15} />
+                  <span>
+                    Chưa tạo được lần phân tích @AI (
+                    {aiState.error.status ? aiState.error.status : 'Mạng'} · {aiState.error.code})
+                  </span>
+                </div>
+                <div>{aiState.error.message}</div>
+                <div className="banner-meta">
+                  Tin nhắn đã được lưu (
+                  {aiState.triggerSeq ? `#${aiState.triggerSeq} · ` : ''}
+                  <code>{aiState.operation.payload.triggerMessageId}</code>).
+                  {aiState.retryable
+                    ? ' Bấm thử lại sẽ gửi lại đúng khóa và payload ban đầu để tránh tạo run trùng.'
+                    : ''}
+                </div>
+                {aiState.error.requestId && (
+                  <div className="banner-meta">Mã yêu cầu: {aiState.error.requestId}</div>
+                )}
+                <div className="ai-run-actions">
+                  {aiState.retryable && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() =>
+                        handleRetryAnalysisRun(groupId, aiState.operation.payload.triggerMessageId)
+                      }
+                      data-testid="retry-analysis-run-btn"
+                    >
+                      <RefreshCwIcon size={13} />
+                      <span>Thử gọi lại @AI</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() =>
+                      updateAiOperation(groupId, aiState.operation.payload.triggerMessageId, null)
+                    }
+                    data-testid="dismiss-ai-run-btn"
+                  >
+                    <XIcon size={13} />
+                    <span>Đóng</span>
+                  </button>
+                </div>
+              </div>
+            ),
+          )}
+
+          {handoffs.map((run) => (
+            <TrackedAnalysisRun
+              key={run.groupId + '/' + (run.runId || run.id)}
+              handoff={run}
+              messages={messages}
+              reminders={reminders}
+              options={{
+                groupId,
+                token,
+                currentUserId: currentUser?.id,
+                pollIntervalMs: analysisPollIntervalMs,
+                requestTimeoutMs: analysisRequestTimeoutMs,
+                onAnalysisRunUpdated,
+                onAnalysisRunCompleted: handleTrackedRunCompleted,
+                onSessionExpired,
+              }}
+              bannerProps={{
+                syncingClarification,
+                messagesById,
+                resolvedEvidenceById,
+                resolvingEvidenceIds,
+                unavailableEvidenceIds,
+                resolveSenderLabel,
+                onJumpToReminder,
+                onInspectEvidenceMessage: inspectEvidenceMessage,
+                onJumpToMessage: focusOriginalMessage,
+                onReloadMessagesForClarification: () => syncLatestMessagesForClarification(groupId),
+              }}
+            />
+          ))}
         </div>
       )}
-
-      {aiOperations.map((aiState) =>
-        aiState.phase !== 'error' ? (
-          <div
-            key={aiState.operation.payload.triggerMessageId}
-            className="banner banner-info ai-run-banner"
-            role="progressbar"
-            aria-label="Đang gửi yêu cầu phân tích AI"
-            data-testid="ai-run-pending"
-          >
-            <div className="banner-title">
-              {aiState.phase === 'retrying'
-                ? `Đang thử gọi lại @AI (lần ${aiState.attemptCount})...`
-                : 'Đang tạo lần phân tích @AI...'}
-            </div>
-            <div className="banner-meta">
-              Tin kích hoạt: {aiState.triggerSeq ? `#${aiState.triggerSeq} · ` : ''}
-              <code>{aiState.operation.payload.triggerMessageId}</code>
-              {aiState.operation.payload.focusMessageId && (
-                <>
-                  {' · '}Ngữ cảnh:{' '}
-                  <code>{aiState.operation.payload.focusMessageId}</code>
-                </>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div
-            key={aiState.operation.payload.triggerMessageId}
-            className="banner banner-error ai-run-banner"
-            role="alert"
-            data-testid="ai-run-error"
-            data-idempotency-key={aiState.operation.idempotencyKey}
-            data-trigger-message-id={aiState.operation.payload.triggerMessageId}
-            data-focus-message-id={aiState.operation.payload.focusMessageId || ''}
-          >
-            <div className="banner-title">
-              Chưa tạo được lần phân tích @AI (
-              {aiState.error.status ? aiState.error.status : 'Mạng'} · {aiState.error.code})
-            </div>
-            <div>{aiState.error.message}</div>
-            <div className="banner-meta">
-              Tin nhắn đã được lưu (
-              {aiState.triggerSeq ? `#${aiState.triggerSeq} · ` : ''}
-              <code>{aiState.operation.payload.triggerMessageId}</code>).
-              {aiState.retryable
-                ? ' Bấm thử lại sẽ gửi lại đúng khóa và payload ban đầu để tránh tạo run trùng.'
-                : ''}
-            </div>
-            {aiState.error.requestId && (
-              <div className="banner-meta">Mã yêu cầu: {aiState.error.requestId}</div>
-            )}
-            <div className="ai-run-actions">
-              {aiState.retryable && (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() =>
-                    handleRetryAnalysisRun(groupId, aiState.operation.payload.triggerMessageId)
-                  }
-                  data-testid="retry-analysis-run-btn"
-                >
-                  Thử gọi lại @AI
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() =>
-                  updateAiOperation(groupId, aiState.operation.payload.triggerMessageId, null)
-                }
-                data-testid="dismiss-ai-run-btn"
-              >
-                Đóng
-              </button>
-            </div>
-          </div>
-        ),
-      )}
-
-      {handoffs.map(run => (
-        <TrackedAnalysisRun
-          key={run.groupId + '/' + (run.runId || run.id)}
-          handoff={run}
-          messages={messages}
-          reminders={reminders}
-          options={{
-            groupId, token, currentUserId: currentUser?.id,
-            pollIntervalMs: analysisPollIntervalMs,
-            requestTimeoutMs: analysisRequestTimeoutMs,
-            onAnalysisRunUpdated,
-            onAnalysisRunCompleted: handleTrackedRunCompleted,
-            onSessionExpired,
-          }}
-          bannerProps={{
-            syncingClarification, messagesById, resolvedEvidenceById,
-            resolvingEvidenceIds, unavailableEvidenceIds, resolveSenderLabel, onJumpToReminder,
-            onInspectEvidenceMessage: inspectEvidenceMessage,
-            onJumpToMessage: focusOriginalMessage,
-            onReloadMessagesForClarification: () => syncLatestMessagesForClarification(groupId),
-          }}
-        />
-      ))}
 
       <div className="messages-viewport" data-testid="messages-list">
         {loadingInitial ? (
@@ -1365,6 +1455,8 @@ export default function ChatPanel({
             const clarificationRun = clarificationRunsByMessage.get(msg.id);
             const isMatchedClarification = Boolean(clarificationRun);
             const clarificationEvidenceIds = clarificationRun?.evidenceMessageIds || [];
+            const senderLabel = resolveSenderLabel(msg);
+            const senderTone = isAi ? 'teal' : getAvatarTone(msg.senderId || senderLabel);
 
             return (
               <article
@@ -1387,7 +1479,13 @@ export default function ChatPanel({
                   .join(' ')}
               >
                 <div className="message-meta">
-                  <strong className="sender-name">{resolveSenderLabel(msg)}</strong>
+                  <span
+                    className={`msg-avatar ${isAi ? 'msg-avatar-ai' : `avatar-${senderTone}`}`}
+                    aria-hidden="true"
+                  >
+                    {isAi ? <SparklesIcon size={12} /> : getAvatarInitials(senderLabel)}
+                  </span>
+                  <strong className="sender-name">{senderLabel}</strong>
                   <span className="seq-tag">#{msg.seq}</span>
                   {isAi && (
                     <span
@@ -1398,7 +1496,8 @@ export default function ChatPanel({
                           : `ai-badge-${msg.id}`
                       }
                     >
-                      {isMatchedClarification ? 'Câu hỏi làm rõ' : 'Phản hồi @AI'}
+                      <SparklesIcon size={11} />
+                      <span>{isMatchedClarification ? 'Câu hỏi làm rõ' : 'Phản hồi @AI'}</span>
                     </span>
                   )}
                   {isEvidenceReferenced && (
@@ -1457,7 +1556,7 @@ export default function ChatPanel({
                   {!isAi && (
                     <button
                       type="button"
-                      className={`link-btn${isFocusTarget ? ' link-btn-active' : ''}`}
+                      className={`link-btn icon-inline-btn${isFocusTarget ? ' link-btn-active' : ''}`}
                       onClick={() => handleToggleFocusTarget(msg)}
                       aria-pressed={isFocusTarget}
                       aria-label={
@@ -1467,17 +1566,19 @@ export default function ChatPanel({
                       }
                       data-testid={`focus-btn-${msg.id}`}
                     >
-                      {isFocusTarget ? 'Bỏ ngữ cảnh @AI' : 'Chọn ngữ cảnh @AI'}
+                      <CrosshairIcon size={12} />
+                      <span>{isFocusTarget ? 'Bỏ ngữ cảnh @AI' : 'Chọn ngữ cảnh @AI'}</span>
                     </button>
                   )}
                   <button
                     type="button"
-                    className="link-btn"
+                    className="link-btn icon-inline-btn"
                     onClick={() => setGroupEntry(setReplyTargetByGroup, groupId, msg)}
                     aria-label={`Trả lời tin #${msg.seq}`}
                     data-testid={`reply-btn-${msg.id}`}
                   >
-                    Trả lời
+                    <ReplyIcon size={12} />
+                    <span>Trả lời</span>
                   </button>
                 </div>
               </article>
@@ -1503,14 +1604,19 @@ export default function ChatPanel({
       </div>
 
       {sendError && (
-        <div className="banner banner-error" role="alert" data-testid="send-message-error">
-          <strong>
-            Lỗi gửi tin ({sendError.status} · {sendError.code}):
-          </strong>{' '}
-          {sendError.message}
-          {sendError.requestId && (
-            <div className="banner-meta">Mã yêu cầu: {sendError.requestId}</div>
-          )}
+        <div className="banner banner-error composer-error-banner" role="alert" data-testid="send-message-error">
+          <div className="banner-row">
+            <AlertCircleIcon size={15} className="banner-icon" />
+            <div>
+              <strong>
+                Lỗi gửi tin ({sendError.status} · {sendError.code}):
+              </strong>{' '}
+              {sendError.message}
+              {sendError.requestId && (
+                <div className="banner-meta">Mã yêu cầu: {sendError.requestId}</div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
@@ -1518,8 +1624,11 @@ export default function ChatPanel({
         {replyTarget && (
           <div className="replying-banner" data-testid="active-reply-banner">
             <div className="replying-info">
-              <strong>Đang trả lời #{replyTarget.seq}</strong> ({resolveSenderLabel(replyTarget)}):{' '}
-              <span>{replyTarget.text}</span>
+              <ReplyIcon size={14} className="inline-banner-icon" />
+              <div>
+                <strong>Đang trả lời #{replyTarget.seq}</strong> ({resolveSenderLabel(replyTarget)}):{' '}
+                <span>{replyTarget.text}</span>
+              </div>
             </div>
             <button
               type="button"
@@ -1534,8 +1643,11 @@ export default function ChatPanel({
         {focusTarget && (
           <div className="focusing-banner" data-testid="active-focus-banner">
             <div className="replying-info">
-              <strong>Ngữ cảnh @AI · #{focusTarget.seq}</strong> (
-              {resolveSenderLabel(focusTarget)}): <span>{focusTarget.text}</span>
+              <CrosshairIcon size={14} className="inline-banner-icon" />
+              <div>
+                <strong>Ngữ cảnh @AI · #{focusTarget.seq}</strong> (
+                {resolveSenderLabel(focusTarget)}): <span>{focusTarget.text}</span>
+              </div>
             </div>
             <button
               type="button"
@@ -1550,8 +1662,11 @@ export default function ChatPanel({
 
         {draftHasAiMention && (
           <div className="composer-ai-hint" data-testid="ai-trigger-hint">
-            Tin nhắn có <code>@AI</code>: sau khi Core lưu tin thành công, hệ thống sẽ tạo lần phân
-            tích tự động{focusTarget ? ` với ngữ cảnh #${focusTarget.seq}` : ''}.
+            <SparklesIcon size={14} />
+            <span>
+              Tin nhắn có <code>@AI</code>: sau khi Core lưu tin thành công, hệ thống sẽ tạo lần phân
+              tích tự động{focusTarget ? ` với ngữ cảnh #${focusTarget.seq}` : ''}.
+            </span>
           </div>
         )}
 
@@ -1566,11 +1681,12 @@ export default function ChatPanel({
           />
           <button
             type="submit"
-            className="btn btn-primary"
+            className="btn btn-primary composer-send-btn"
             disabled={sending || !draftText.trim()}
             data-testid="send-message-submit"
           >
-            {submitLabel}
+            {draftHasAiMention ? <SparklesIcon size={15} /> : <SendIcon size={15} />}
+            <span>{submitLabel}</span>
           </button>
         </div>
       </form>

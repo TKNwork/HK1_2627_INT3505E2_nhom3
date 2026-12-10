@@ -5,16 +5,38 @@ import {
   saveStoredSession,
 } from './api/client.js';
 import { useRoomReminders } from './hooks/useRoomReminders.js';
-import { scrollToTargetElement } from './utils/reminderFormat.js';
+import { useUserCalendar } from './hooks/useUserCalendar.js';
+import { formatVietnameseDayMonth, getTodayPlainDate } from './utils/calendarDate.js';
+import { getViewerTimeZone, scrollToTargetElement } from './utils/reminderFormat.js';
+import {
+  DEMO_CALENDAR_USERS,
+  createDemoSession,
+  getDemoGroupsForUser,
+} from './utils/userCalendarStorage.js';
 import AuthScreen from './components/AuthScreen.jsx';
 import RoomSidebar from './components/RoomSidebar.jsx';
 import ChatPanel, { resolveMessageSenderLabel } from './components/ChatPanel.jsx';
 import RemindersPanel from './components/RemindersPanel.jsx';
 import MembersPanel from './components/MembersPanel.jsx';
+import UserCalendarPanel from './components/UserCalendarPanel.jsx';
+import {
+  BrandLogoIcon,
+  CalendarDaysIcon,
+  CopyIcon,
+  InfoIcon,
+  LogOutIcon,
+  RefreshCwIcon,
+  getAvatarInitials,
+  getAvatarTone,
+} from './components/Icons.jsx';
 
 export function parseGroupIdFromPath(pathname = window.location.pathname) {
   const match = /^\/groups\/([^/]+)\/?$/.exec(pathname || '');
   return match ? decodeURIComponent(match[1]) : null;
+}
+
+export function parseViewFromPath(pathname = window.location.pathname) {
+  return /^\/calendar\/?$/.test(pathname || '') ? 'calendar' : 'rooms';
 }
 
 function mergeUniqueById(existing, incoming) {
@@ -43,8 +65,13 @@ export default function App({
   const [groupsError, setGroupsError] = useState(null);
 
   const [selectedGroupId, setSelectedGroupId] = useState(() => parseGroupIdFromPath());
+  const [activeView, setActiveView] = useState(() => parseViewFromPath());
   const [groupDetail, setGroupDetail] = useState(null);
   const [roomError, setRoomError] = useState(null);
+
+  const viewerTimeZone = useMemo(() => getViewerTimeZone(), []);
+  const todayIso = useMemo(() => getTodayPlainDate(viewerTimeZone).iso, [viewerTimeZone]);
+  const isDemoSession = Boolean(session?.isDemo);
 
   const [members, setMembers] = useState([]);
   const [membersNextCursor, setMembersNextCursor] = useState(null);
@@ -95,6 +122,7 @@ export default function App({
     setCompletedAnalysisRunByGroup({});
     setEvidenceJumpRequest(null);
     setHighlightedReminderId(null);
+    setActiveView('rooms');
     if (notice) {
       setSessionNotice(notice);
     }
@@ -142,10 +170,31 @@ export default function App({
     dismissReminderNotice,
     dismissReminderError,
   } = useRoomReminders({
-    token: verifyingSession ? null : session?.accessToken || null,
+    token: verifyingSession || isDemoSession ? null : session?.accessToken || null,
     groupId: selectedGroupId,
     currentUserId: session?.user?.id,
     roomError,
+    onSessionExpired: handleSessionExpired,
+  });
+
+  const {
+    itemsByDate: calendarItemsByDate,
+    allItems: calendarAllItems,
+    todayItems: calendarTodayItems,
+    loadingReminders: loadingCalendarReminders,
+    syncWarning: calendarSyncWarning,
+    reloadRoomReminders: reloadCalendarRoomReminders,
+    addTask: addCalendarTask,
+    toggleTaskDone: toggleCalendarTaskDone,
+    deleteTask: deleteCalendarTask,
+    resetDemoTasks: resetDemoCalendarTasks,
+  } = useUserCalendar({
+    user: verifyingSession ? null : session?.user || null,
+    token: verifyingSession || isDemoSession ? null : session?.accessToken || null,
+    isDemo: isDemoSession,
+    groups,
+    active: activeView === 'calendar',
+    todayIso,
     onSessionExpired: handleSessionExpired,
   });
 
@@ -192,6 +241,7 @@ export default function App({
   useEffect(() => {
     function onPopState() {
       setSelectedGroupId(parseGroupIdFromPath(window.location.pathname));
+      setActiveView(parseViewFromPath(window.location.pathname));
     }
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -199,6 +249,7 @@ export default function App({
 
   const navigateToGroup = useCallback((nextGroupId) => {
     const normalized = nextGroupId || null;
+    setActiveView('rooms');
     setSelectedGroupId(normalized);
     setEvidenceJumpRequest(null);
     setHighlightedReminderId(null);
@@ -208,12 +259,26 @@ export default function App({
     }
   }, []);
 
+  const navigateToCalendar = useCallback(() => {
+    setActiveView('calendar');
+    setSelectedGroupId(null);
+    setEvidenceJumpRequest(null);
+    setHighlightedReminderId(null);
+    if (window.location.pathname !== '/calendar') {
+      window.history.pushState({}, '', '/calendar');
+    }
+  }, []);
+
   // Kiểm tra phiên lưu sẵn khi tải lại trang
   useEffect(() => {
     let cancelled = false;
     async function verifyInitialSession() {
       const initial = loadStoredSession();
       if (!initial?.accessToken) {
+        setVerifyingSession(false);
+        return;
+      }
+      if (initial.isDemo) {
         setVerifyingSession(false);
         return;
       }
@@ -243,6 +308,13 @@ export default function App({
   const fetchMyGroups = useCallback(
     async (activeToken, { cursor = null, append = false } = {}) => {
       if (!activeToken) return;
+      if (isDemoSession) {
+        setGroups(getDemoGroupsForUser(session?.user?.id));
+        setGroupsNextCursor(null);
+        setGroupsError(null);
+        setLoadingGroups(false);
+        return;
+      }
       setLoadingGroups(true);
       setGroupsError(null);
       try {
@@ -264,14 +336,20 @@ export default function App({
         setLoadingGroups(false);
       }
     },
-    [handleSessionExpired],
+    [handleSessionExpired, isDemoSession, session?.user?.id],
   );
 
   // Tải danh sách phòng ngay khi có accessToken
   useEffect(() => {
     if (!session?.accessToken || verifyingSession) return;
+    if (isDemoSession) {
+      setGroups(getDemoGroupsForUser(session.user?.id));
+      setGroupsNextCursor(null);
+      setGroupsError(null);
+      return;
+    }
     fetchMyGroups(session.accessToken);
-  }, [session?.accessToken, verifyingSession, fetchMyGroups]);
+  }, [session?.accessToken, session?.user?.id, verifyingSession, isDemoSession, fetchMyGroups]);
 
   const fetchMembers = useCallback(
     async (activeToken, activeGroupId, { cursor = null, append = false } = {}) => {
@@ -326,6 +404,13 @@ export default function App({
       setGroupDetail(fallbackFromList);
       setRoomError(null);
 
+      if (isDemoSession) {
+        setMembers([]);
+        setMembersNextCursor(null);
+        setMembersError(null);
+        return;
+      }
+
       try {
         const detail = await coreApi.getGroup(session.accessToken, selectedGroupId);
         if (cancelled) return;
@@ -354,7 +439,7 @@ export default function App({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.accessToken, verifyingSession, selectedGroupId, fetchMembers, handleSessionExpired]);
+  }, [session?.accessToken, verifyingSession, selectedGroupId, isDemoSession, fetchMembers, handleSessionExpired]);
 
   const membersByUserId = useMemo(() => {
     const map = new Map();
@@ -432,7 +517,36 @@ export default function App({
     setSession(newSession);
   }
 
+  const handleStartDemoMode = useCallback(
+    (userId = DEMO_CALENDAR_USERS[0].id) => {
+      const demoSession = createDemoSession(userId);
+      setSessionNotice(null);
+      setHeaderNotice(
+        `Đang xem bảng lịch của "${demoSession.user.displayName}" (chế độ Demo ngoại tuyến).`,
+      );
+      saveStoredSession(demoSession);
+      setSession(demoSession);
+      setGroups(getDemoGroupsForUser(demoSession.user.id));
+      setGroupsNextCursor(null);
+      setGroupsError(null);
+      setGroupDetail(null);
+      setRoomError(null);
+      setMembers([]);
+      setMembersNextCursor(null);
+      navigateToCalendar();
+    },
+    [navigateToCalendar],
+  );
+
+  const handleSwitchDemoUser = useCallback(
+    (userId) => {
+      handleStartDemoMode(userId);
+    },
+    [handleStartDemoMode],
+  );
+
   async function handleManualRefreshSession() {
+    if (isDemoSession) return;
     setHeaderNotice(null);
     try {
       const refreshed = await coreApi.refreshSession();
@@ -445,10 +559,12 @@ export default function App({
   }
 
   async function handleLogout() {
-    try {
-      await coreApi.deleteCurrentSession();
-    } catch {
-      // Vẫn xóa phiên cục bộ ngay cả khi cookie đã hết hạn hoặc bị thu hồi trước đó
+    if (!isDemoSession) {
+      try {
+        await coreApi.deleteCurrentSession();
+      } catch {
+        // Vẫn xóa phiên cục bộ ngay cả khi cookie đã hết hạn hoặc bị thu hồi trước đó
+      }
     }
     navigateToGroup(null);
     clearAuthState('Đã đăng xuất khỏi phiên làm việc.');
@@ -470,7 +586,12 @@ export default function App({
   if (verifyingSession) {
     return (
       <main className="loading-screen">
-        <p>Đang kiểm tra phiên đăng nhập...</p>
+        <div className="loading-card" role="status" aria-live="polite">
+          <span className="brand-mark" aria-hidden="true">
+            <BrandLogoIcon size={22} />
+          </span>
+          <p>Đang kiểm tra phiên đăng nhập...</p>
+        </div>
       </main>
     );
   }
@@ -480,6 +601,7 @@ export default function App({
       <main>
         <AuthScreen
           onAuthenticated={handleAuthenticated}
+          onStartDemoMode={handleStartDemoMode}
           sessionNotice={sessionNotice}
         />
       </main>
@@ -488,6 +610,8 @@ export default function App({
 
   const evidenceContextForActiveRoom =
     chatEvidenceContext.groupId === selectedGroupId ? chatEvidenceContext : null;
+  const userAvatarTone = getAvatarTone(session.user.id || session.user.email);
+  const userAvatarInitials = getAvatarInitials(session.user.displayName || session.user.email);
 
   return (
     <div className="app-layout" data-testid="authenticated-app">
@@ -498,39 +622,71 @@ export default function App({
             className="brand-home-btn"
             onClick={() => navigateToGroup(null)}
           >
-            SmartSchedule
+            <span className="brand-mark" aria-hidden="true">
+              <BrandLogoIcon size={18} />
+            </span>
+            <span>SmartSchedule</span>
           </button>
           <span className="topbar-tag">Web · Tuần 14</span>
         </div>
 
         <div className="topbar-user">
-          <div className="user-summary">
-            <strong data-testid="current-user-name">{session.user.displayName}</strong>
-            <span className="muted small">{session.user.email}</span>
-            <div className="user-id-line">
-              <span>User ID:</span>
-              <code data-testid="current-user-id">{session.user.id}</code>
-              <button type="button" className="link-btn" onClick={handleCopyMyId}>
-                Chép
-              </button>
+          <div className="user-identity">
+            <span
+              className={`avatar avatar-md avatar-${userAvatarTone}`}
+              aria-hidden="true"
+            >
+              {userAvatarInitials}
+            </span>
+            <div className="user-summary">
+              <div className="user-primary-line">
+                <strong data-testid="current-user-name">{session.user.displayName}</strong>
+                <span className="muted small">{session.user.email}</span>
+              </div>
+              <div className="user-id-line">
+                <span>User ID:</span>
+                <code data-testid="current-user-id">{session.user.id}</code>
+                <button type="button" className="link-btn icon-inline-btn" onClick={handleCopyMyId}>
+                  <CopyIcon size={12} />
+                  <span>Chép</span>
+                </button>
+              </div>
             </div>
           </div>
 
           <div className="topbar-actions">
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={handleManualRefreshSession}
+              className={
+                activeView === 'calendar'
+                  ? 'btn btn-primary btn-sm'
+                  : 'btn btn-secondary btn-sm'
+              }
+              onClick={navigateToCalendar}
+              aria-current={activeView === 'calendar' ? 'page' : undefined}
+              data-testid="topbar-calendar-btn"
             >
-              Làm mới phiên
+              <CalendarDaysIcon size={14} />
+              <span>Bảng lịch</span>
             </button>
+            {!isDemoSession && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleManualRefreshSession}
+              >
+                <RefreshCwIcon size={14} />
+                <span>Làm mới phiên</span>
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-danger btn-sm"
               onClick={handleLogout}
               data-testid="logout-btn"
             >
-              Đăng xuất
+              <LogOutIcon size={14} />
+              <span>Đăng xuất</span>
             </button>
           </div>
         </div>
@@ -538,7 +694,8 @@ export default function App({
 
       {headerNotice && (
         <div className="topbar-notice" role="status">
-          {headerNotice}
+          <InfoIcon size={15} />
+          <span>{headerNotice}</span>
         </div>
       )}
 
@@ -550,6 +707,11 @@ export default function App({
           loadingGroups={loadingGroups}
           groupsError={groupsError}
           selectedGroupId={selectedGroupId}
+          activeView={activeView}
+          onOpenCalendar={navigateToCalendar}
+          todayTaskCount={calendarTodayItems.length}
+          todayShortLabel={formatVietnameseDayMonth(todayIso)}
+          isDemo={isDemoSession}
           onSelectGroup={navigateToGroup}
           onRefreshGroups={() => fetchMyGroups(session.accessToken)}
           onLoadMoreGroups={() =>
@@ -566,85 +728,110 @@ export default function App({
           onSessionExpired={handleSessionExpired}
         />
 
-        <ChatPanel
-          token={session.accessToken}
-          currentUser={session.user}
-          groupId={selectedGroupId}
-          groupDetail={groupDetail}
-          members={members}
-          roomError={roomError}
-          latestAnalysisRun={
-            selectedGroupId ? latestAnalysisRunByGroup[selectedGroupId] || null : null
-          }
-          completedAnalysisRun={
-            selectedGroupId ? completedAnalysisRunByGroup[selectedGroupId] || null : null
-          }
-          reminders={reminders}
-          reminderEvidenceIds={reminderEvidenceIds}
-          evidenceJumpRequest={evidenceJumpRequest}
-          analysisPollIntervalMs={analysisPollIntervalMs}
-          onAnalysisRunCreated={handleAnalysisRunCreated}
-          onAnalysisRunUpdated={handleAnalysisRunUpdated}
-          onAnalysisRunCompleted={handleAnalysisRunCompleted}
-          onEvidenceContextChange={setChatEvidenceContext}
-          onJumpToReminder={handleJumpToReminder}
-          onSessionExpired={handleSessionExpired}
-        />
-
-        {selectedGroupId && !roomError && (
-          <aside className="room-side-column" aria-label="Lịch chung và thành viên phòng">
-            <RemindersPanel
-              groupId={selectedGroupId}
-              myRole={groupDetail?.myRole || null}
-              reminders={reminders}
-              nextCursor={remindersNextCursor}
-              statusFilter={reminderStatusFilter}
-              loading={loadingReminders}
-              loadingMore={loadingMoreReminders}
-              error={remindersError}
-              mutatingById={reminderMutatingById}
-              mutationNoticeById={reminderMutationNoticeById}
-              mutationErrorById={reminderMutationErrorById}
-              conflictById={reminderConflictById}
-              matchedReminderId={matchedReminderId}
-              missingMatchedReminderId={missingMatchedReminderId}
-              highlightedReminderId={highlightedReminderId}
-              reminderEvidenceById={reminderEvidenceById}
-              messagesById={evidenceContextForActiveRoom?.messagesById || null}
-              resolvedEvidenceById={evidenceContextForActiveRoom?.resolvedEvidenceById || null}
-              resolvingEvidenceIds={evidenceContextForActiveRoom?.resolvingEvidenceIds || null}
-              unavailableEvidenceIds={evidenceContextForActiveRoom?.unavailableEvidenceIds || null}
-              resolveSenderLabel={resolveSenderLabel}
-              onChangeStatusFilter={setReminderStatusFilter}
-              onReloadReminders={reloadReminders}
-              onLoadMoreReminders={loadMoreReminders}
-              onInspectEvidenceMessage={handleInspectEvidenceFromReminders}
-              onRescheduleReminder={rescheduleReminder}
-              onCancelReminder={cancelReminder}
-              onRetryConflictReload={retryConflictReload}
-              onDismissConflict={dismissReminderConflict}
-              onDismissNotice={dismissReminderNotice}
-              onDismissError={dismissReminderError}
-            />
-
-            <MembersPanel
+        {activeView === 'calendar' ? (
+          <UserCalendarPanel
+            user={session.user}
+            isDemo={isDemoSession}
+            demoUsers={DEMO_CALENDAR_USERS}
+            onSwitchDemoUser={handleSwitchDemoUser}
+            todayIso={todayIso}
+            viewerTimeZone={viewerTimeZone}
+            itemsByDate={calendarItemsByDate}
+            allItems={calendarAllItems}
+            loadingReminders={loadingCalendarReminders}
+            syncWarning={calendarSyncWarning}
+            onReloadRoomReminders={reloadCalendarRoomReminders}
+            onAddTask={addCalendarTask}
+            onToggleTaskDone={toggleCalendarTaskDone}
+            onDeleteTask={deleteCalendarTask}
+            onResetDemoTasks={resetDemoCalendarTasks}
+            onOpenGroup={isDemoSession ? null : navigateToGroup}
+          />
+        ) : (
+          <>
+            <ChatPanel
               token={session.accessToken}
+              currentUser={session.user}
               groupId={selectedGroupId}
               groupDetail={groupDetail}
               members={members}
-              membersNextCursor={membersNextCursor}
-              loadingMembers={loadingMembers}
-              membersError={membersError}
-              onReloadMembers={() => fetchMembers(session.accessToken, selectedGroupId)}
-              onLoadMoreMembers={() =>
-                fetchMembers(session.accessToken, selectedGroupId, {
-                  cursor: membersNextCursor,
-                  append: true,
-                })
+              roomError={roomError}
+              latestAnalysisRun={
+                selectedGroupId ? latestAnalysisRunByGroup[selectedGroupId] || null : null
               }
+              completedAnalysisRun={
+                selectedGroupId ? completedAnalysisRunByGroup[selectedGroupId] || null : null
+              }
+              reminders={reminders}
+              reminderEvidenceIds={reminderEvidenceIds}
+              evidenceJumpRequest={evidenceJumpRequest}
+              analysisPollIntervalMs={analysisPollIntervalMs}
+              onAnalysisRunCreated={handleAnalysisRunCreated}
+              onAnalysisRunUpdated={handleAnalysisRunUpdated}
+              onAnalysisRunCompleted={handleAnalysisRunCompleted}
+              onEvidenceContextChange={setChatEvidenceContext}
+              onJumpToReminder={handleJumpToReminder}
+              onOpenCalendar={navigateToCalendar}
+              isDemo={isDemoSession}
               onSessionExpired={handleSessionExpired}
             />
-          </aside>
+
+            {selectedGroupId && !roomError && !isDemoSession && (
+              <aside className="room-side-column" aria-label="Lịch chung và thành viên phòng">
+                <RemindersPanel
+                  groupId={selectedGroupId}
+                  myRole={groupDetail?.myRole || null}
+                  reminders={reminders}
+                  nextCursor={remindersNextCursor}
+                  statusFilter={reminderStatusFilter}
+                  loading={loadingReminders}
+                  loadingMore={loadingMoreReminders}
+                  error={remindersError}
+                  mutatingById={reminderMutatingById}
+                  mutationNoticeById={reminderMutationNoticeById}
+                  mutationErrorById={reminderMutationErrorById}
+                  conflictById={reminderConflictById}
+                  matchedReminderId={matchedReminderId}
+                  missingMatchedReminderId={missingMatchedReminderId}
+                  highlightedReminderId={highlightedReminderId}
+                  reminderEvidenceById={reminderEvidenceById}
+                  messagesById={evidenceContextForActiveRoom?.messagesById || null}
+                  resolvedEvidenceById={evidenceContextForActiveRoom?.resolvedEvidenceById || null}
+                  resolvingEvidenceIds={evidenceContextForActiveRoom?.resolvingEvidenceIds || null}
+                  unavailableEvidenceIds={evidenceContextForActiveRoom?.unavailableEvidenceIds || null}
+                  resolveSenderLabel={resolveSenderLabel}
+                  onChangeStatusFilter={setReminderStatusFilter}
+                  onReloadReminders={reloadReminders}
+                  onLoadMoreReminders={loadMoreReminders}
+                  onInspectEvidenceMessage={handleInspectEvidenceFromReminders}
+                  onRescheduleReminder={rescheduleReminder}
+                  onCancelReminder={cancelReminder}
+                  onRetryConflictReload={retryConflictReload}
+                  onDismissConflict={dismissReminderConflict}
+                  onDismissNotice={dismissReminderNotice}
+                  onDismissError={dismissReminderError}
+                />
+
+                <MembersPanel
+                  token={session.accessToken}
+                  groupId={selectedGroupId}
+                  groupDetail={groupDetail}
+                  members={members}
+                  membersNextCursor={membersNextCursor}
+                  loadingMembers={loadingMembers}
+                  membersError={membersError}
+                  onReloadMembers={() => fetchMembers(session.accessToken, selectedGroupId)}
+                  onLoadMoreMembers={() =>
+                    fetchMembers(session.accessToken, selectedGroupId, {
+                      cursor: membersNextCursor,
+                      append: true,
+                    })
+                  }
+                  onSessionExpired={handleSessionExpired}
+                />
+              </aside>
+            )}
+          </>
         )}
       </main>
     </div>

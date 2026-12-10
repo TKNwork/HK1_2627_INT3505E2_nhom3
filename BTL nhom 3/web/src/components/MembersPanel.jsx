@@ -1,5 +1,17 @@
 import React, { useState } from 'react';
 import { coreApi } from '../api/client.js';
+import {
+  AlertCircleIcon,
+  CheckCircleIcon,
+  CopyIcon,
+  InfoIcon,
+  KeyRoundIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  UsersIcon,
+  getAvatarInitials,
+  getAvatarTone,
+} from './Icons.jsx';
 
 function formatAddMemberError(err) {
   switch (err.status) {
@@ -89,13 +101,17 @@ export default function MembersPanel({
       {isOwner && groupDetail?.inviteCode && (
         <div className="invite-box" data-testid="owner-invite-box">
           <div className="invite-box-header">
-            <strong>Mã mời phòng (Chủ phòng)</strong>
+            <div className="section-heading-with-icon">
+              <KeyRoundIcon size={15} />
+              <strong>Mã mời phòng (Chủ phòng)</strong>
+            </div>
             <button
               type="button"
               className="btn btn-secondary btn-xs"
               onClick={() => handleCopy('mã mời', groupDetail.inviteCode)}
             >
-              Sao chép
+              <CopyIcon size={12} />
+              <span>Sao chép</span>
             </button>
           </div>
           <code className="mono-code">{groupDetail.inviteCode}</code>
@@ -104,13 +120,19 @@ export default function MembersPanel({
 
       {copiedText && (
         <div className="banner banner-info" role="status">
-          {copiedText}
+          <div className="banner-row">
+            <InfoIcon size={15} className="banner-icon" />
+            <div>{copiedText}</div>
+          </div>
         </div>
       )}
 
       <div className="add-member-box">
         <div className="section-title-row">
-          <h3>Thêm thành viên bằng User ID</h3>
+          <div className="section-heading-with-icon">
+            <PlusIcon size={15} />
+            <h3>Thêm thành viên bằng User ID</h3>
+          </div>
           <span className={isOwner ? 'role-pill owner' : 'role-pill member'}>
             {isOwner ? 'Chủ phòng' : 'Thành viên'}
           </span>
@@ -140,13 +162,17 @@ export default function MembersPanel({
             disabled={submitting || !targetUserId.trim()}
             data-testid="add-member-submit"
           >
-            {submitting ? 'Đang thêm...' : 'Thêm vào phòng'}
+            <PlusIcon size={13} />
+            <span>{submitting ? 'Đang thêm...' : 'Thêm vào phòng'}</span>
           </button>
         </form>
 
         {addSuccess && (
           <div className="banner banner-success" role="status" data-testid="add-member-success">
-            {addSuccess}
+            <div className="banner-row">
+              <CheckCircleIcon size={15} className="banner-icon" />
+              <div>{addSuccess}</div>
+            </div>
           </div>
         )}
 
@@ -158,30 +184,44 @@ export default function MembersPanel({
             data-error-status={addError.status}
             data-error-code={addError.code}
           >
-            <div>{addError.message}</div>
-            {addError.requestId && (
-              <div className="banner-meta">Mã yêu cầu: {addError.requestId}</div>
-            )}
+            <div className="banner-row">
+              <AlertCircleIcon size={15} className="banner-icon" />
+              <div>
+                <div>{addError.message}</div>
+                {addError.requestId && (
+                  <div className="banner-meta">Mã yêu cầu: {addError.requestId}</div>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </div>
 
       <div className="members-list-section">
         <div className="section-title-row">
-          <h3>Thành viên ({members.length})</h3>
+          <div className="section-heading-with-icon">
+            <UsersIcon size={15} />
+            <h3>Thành viên ({members.length})</h3>
+          </div>
           <button
             type="button"
             className="btn btn-secondary btn-xs"
             onClick={onReloadMembers}
             disabled={loadingMembers}
           >
-            {loadingMembers ? '...' : 'Tải lại'}
+            <RefreshCwIcon size={12} className={loadingMembers ? 'spin-icon' : ''} />
+            <span>{loadingMembers ? '...' : 'Tải lại'}</span>
           </button>
         </div>
 
         {membersError && (
           <div className="banner banner-error" role="alert">
-            Lỗi tải thành viên ({membersError.status || membersError.code}): {membersError.message}
+            <div className="banner-row">
+              <AlertCircleIcon size={15} className="banner-icon" />
+              <div>
+                Lỗi tải thành viên ({membersError.status || membersError.code}): {membersError.message}
+              </div>
+            </div>
           </div>
         )}
 
@@ -189,30 +229,44 @@ export default function MembersPanel({
           <p className="empty-hint">Đang tải danh sách thành viên...</p>
         ) : (
           <ul className="members-list" data-testid="members-list">
-            {members.map((member) => (
-              <li key={member.id} className="member-item">
-                <div className="member-main">
-                  <strong>{member.displayName || 'Người dùng ứng dụng'}</strong>
-                  <span
-                    className={
-                      member.role === 'owner' ? 'role-pill owner' : 'role-pill member'
-                    }
-                  >
-                    {member.role === 'owner' ? 'Chủ phòng' : 'Thành viên'}
-                  </span>
-                </div>
-                <div className="member-sub">
-                  <code className="mono-small">{member.userId}</code>
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() => handleCopy('User ID', member.userId)}
-                  >
-                    Chép ID
-                  </button>
-                </div>
-              </li>
-            ))}
+            {members.map((member) => {
+              const memberName = member.displayName || 'Người dùng ứng dụng';
+              const memberTone = getAvatarTone(member.userId || memberName);
+              const memberInitials = getAvatarInitials(memberName);
+              return (
+                <li key={member.id} className="member-item">
+                  <div className="member-main">
+                    <div className="member-identity">
+                      <span
+                        className={`avatar avatar-sm avatar-${memberTone}`}
+                        aria-hidden="true"
+                      >
+                        {memberInitials}
+                      </span>
+                      <strong>{memberName}</strong>
+                    </div>
+                    <span
+                      className={
+                        member.role === 'owner' ? 'role-pill owner' : 'role-pill member'
+                      }
+                    >
+                      {member.role === 'owner' ? 'Chủ phòng' : 'Thành viên'}
+                    </span>
+                  </div>
+                  <div className="member-sub">
+                    <code className="mono-small">{member.userId}</code>
+                    <button
+                      type="button"
+                      className="link-btn icon-inline-btn"
+                      onClick={() => handleCopy('User ID', member.userId)}
+                    >
+                      <CopyIcon size={11} />
+                      <span>Chép ID</span>
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
 

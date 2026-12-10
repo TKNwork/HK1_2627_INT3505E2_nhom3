@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { ArrowUpRightIcon, MessageSquareIcon } from './Icons.jsx';
 
 /**
  * Hiển thị danh sách tin nhắn làm căn cứ (evidenceMessageIds) cho kết quả phân tích AI,
@@ -37,6 +38,7 @@ export default function EvidenceReferences({
       data-testid={testId}
     >
       <div className="evidence-box-header">
+        <MessageSquareIcon size={13} />
         <strong>{heading || `Tin làm căn cứ (${uniqueIds.length})`}</strong>
       </div>
 
@@ -110,7 +112,7 @@ export default function EvidenceReferences({
                 <div className="evidence-item-actions">
                   <button
                     type="button"
-                    className="link-btn evidence-inspect-btn"
+                    className="link-btn icon-inline-btn evidence-inspect-btn"
                     onClick={() => onInspectEvidenceMessage(id)}
                     aria-label={
                       resolvedMsg
@@ -121,11 +123,14 @@ export default function EvidenceReferences({
                     }
                     data-testid={`inspect-evidence-${id}`}
                   >
-                    {isInCurrentPage
-                      ? 'Xem trong hội thoại'
-                      : resolvedMsg
-                        ? 'Tải & xem trong hội thoại'
-                        : 'Tải tin căn cứ'}
+                    <span>
+                      {isInCurrentPage
+                        ? 'Xem trong hội thoại'
+                        : resolvedMsg
+                          ? 'Tải & xem trong hội thoại'
+                          : 'Tải tin căn cứ'}
+                    </span>
+                    <ArrowUpRightIcon size={12} />
                   </button>
                 </div>
               )}

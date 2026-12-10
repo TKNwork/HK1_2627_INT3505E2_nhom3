@@ -349,6 +349,7 @@ export function saveStoredSession(session) {
         tokenType: session.tokenType || 'Bearer',
         expiresIn: session.expiresIn || 900,
         user: session.user,
+        ...(session.isDemo ? { isDemo: true } : {}),
       }),
     );
   } catch {

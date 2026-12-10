@@ -1,6 +1,15 @@
 import React from 'react';
 import { computeReminderSchedule } from '../utils/reminderFormat.js';
 import EvidenceReferences from './EvidenceReferences.jsx';
+import {
+  AlertCircleIcon,
+  AlertTriangleIcon,
+  ArrowUpRightIcon,
+  CheckCircleIcon,
+  InfoIcon,
+  RefreshCwIcon,
+  XIcon,
+} from './Icons.jsx';
 
 function formatRunStatusLabel(status) {
   switch (status) {
@@ -147,12 +156,20 @@ export default function AnalysisRunStatusBanner({
       {...a11yProps}
     >
       <div className="banner-title ai-run-title-row">
-        {isPolling && (
+        {isPolling ? (
           <span
             className="polling-dot"
             aria-hidden="true"
             data-testid="ai-run-polling-indicator"
           />
+        ) : isRunFailed ? (
+          <AlertCircleIcon size={15} />
+        ) : isFetchError || isPaused ? (
+          <AlertTriangleIcon size={15} />
+        ) : run.outcome === 'no_action' ? (
+          <InfoIcon size={15} />
+        ) : (
+          <CheckCircleIcon size={15} />
         )}
         <span>{getBannerTitle(run)}</span>
       </div>
@@ -181,11 +198,12 @@ export default function AnalysisRunStatusBanner({
               {onJumpToReminder && (
                 <button
                   type="button"
-                  className="link-btn"
+                  className="link-btn icon-inline-btn"
                   onClick={() => onJumpToReminder(matchedReminder.id)}
                   data-testid="jump-to-matched-reminder-btn"
                 >
-                  Xem thẻ lịch
+                  <span>Xem thẻ lịch</span>
+                  <ArrowUpRightIcon size={12} />
                 </button>
               )}
             </div>
@@ -215,11 +233,12 @@ export default function AnalysisRunStatusBanner({
               {onJumpToMessage && (
                 <button
                   type="button"
-                  className="link-btn"
+                  className="link-btn icon-inline-btn"
                   onClick={() => onJumpToMessage(matchedClarificationMessage.id)}
                   data-testid="jump-to-clarification-msg-btn"
                 >
-                  Xem câu hỏi trong chat
+                  <span>Xem câu hỏi trong chat</span>
+                  <ArrowUpRightIcon size={12} />
                 </button>
               )}
             </div>
@@ -344,7 +363,8 @@ export default function AnalysisRunStatusBanner({
             onClick={onRetryCheck}
             data-testid="retry-poll-run-btn"
           >
-            Kiểm tra lại kết quả
+            <RefreshCwIcon size={13} />
+            <span>Kiểm tra lại kết quả</span>
           </button>
         )}
         {isPolling && (
@@ -364,7 +384,8 @@ export default function AnalysisRunStatusBanner({
             onClick={onDismiss}
             data-testid="dismiss-tracked-run-btn"
           >
-            Đóng
+            <XIcon size={13} />
+            <span>Đóng</span>
           </button>
         )}
       </div>

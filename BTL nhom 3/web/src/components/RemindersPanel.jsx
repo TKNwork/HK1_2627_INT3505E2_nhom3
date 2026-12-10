@@ -6,6 +6,20 @@ import {
 import EvidenceReferences from './EvidenceReferences.jsx';
 import ReminderCancelDialog from './ReminderCancelDialog.jsx';
 import ReminderEditForm from './ReminderEditForm.jsx';
+import {
+  AlertCircleIcon,
+  AlertTriangleIcon,
+  BellIcon,
+  CalendarClockIcon,
+  CheckCircleIcon,
+  ClockIcon,
+  EditIcon,
+  GlobeIcon,
+  MapPinIcon,
+  RefreshCwIcon,
+  SparklesIcon,
+  TrashIcon,
+} from './Icons.jsx';
 
 function formatStatusLabel(status) {
   return status === 'cancelled' ? 'Đã hủy' : 'Đang hoạt động';
@@ -132,7 +146,10 @@ export default function RemindersPanel({
         data-testid={`reminder-mutation-success-${reminderId}`}
         data-synced-version={String(notice.version)}
       >
-        <div>{notice.message}</div>
+        <div className="banner-row">
+          <CheckCircleIcon size={15} className="banner-icon" />
+          <div>{notice.message}</div>
+        </div>
         {notice.etag && (
           <div className="banner-meta">ETag mới: {notice.etag}</div>
         )}
@@ -173,8 +190,9 @@ export default function RemindersPanel({
           conflict.latestReminder ? String(conflict.latestReminder.version) : ''
         }
       >
-        <div className="banner-title">
-          Xung đột phiên bản (412 · {conflict.code || 'VERSION_MISMATCH'})
+        <div className="banner-title banner-title-row">
+          <AlertTriangleIcon size={15} />
+          <span>Xung đột phiên bản (412 · {conflict.code || 'VERSION_MISMATCH'})</span>
         </div>
         <div>{conflict.message}</div>
         {conflict.requestId && (
@@ -332,7 +350,10 @@ export default function RemindersPanel({
       data-my-role={myRole || ''}
     >
       <div className="section-title-row">
-        <h3 id={headingId}>Lịch chung của phòng ({reminders.length})</h3>
+        <div className="section-heading-with-icon">
+          <CalendarClockIcon size={16} />
+          <h3 id={headingId}>Lịch chung của phòng ({reminders.length})</h3>
+        </div>
         <button
           type="button"
           className="btn btn-secondary btn-xs"
@@ -340,7 +361,8 @@ export default function RemindersPanel({
           disabled={loading || loadingMore}
           data-testid="reload-reminders-btn"
         >
-          {loading ? '...' : 'Tải lại'}
+          <RefreshCwIcon size={12} className={loading ? 'spin-icon' : ''} />
+          <span>{loading ? '...' : 'Tải lại'}</span>
         </button>
       </div>
 
@@ -488,7 +510,8 @@ export default function RemindersPanel({
                           className="reminder-matched-pill"
                           data-testid="reminder-matched-badge"
                         >
-                          Khớp từ @AI
+                          <SparklesIcon size={11} />
+                          <span>Khớp từ @AI</span>
                         </span>
                       )}
                       <span
@@ -502,19 +525,28 @@ export default function RemindersPanel({
 
                   <dl className="reminder-details">
                     <div className="reminder-detail-row">
-                      <dt>Giờ họp</dt>
+                      <dt>
+                        <ClockIcon size={13} />
+                        <span>Giờ họp</span>
+                      </dt>
                       <dd data-testid="reminder-starts-at">
                         <time dateTime={schedule.startsAtIso}>{schedule.meetingDateTime}</time>
                       </dd>
                     </div>
 
                     <div className="reminder-detail-row">
-                      <dt>Múi giờ</dt>
+                      <dt>
+                        <GlobeIcon size={13} />
+                        <span>Múi giờ</span>
+                      </dt>
                       <dd data-testid="reminder-timezone">{schedule.timezoneLabel}</dd>
                     </div>
 
                     <div className="reminder-detail-row">
-                      <dt>Giờ nhắc</dt>
+                      <dt>
+                        <BellIcon size={13} />
+                        <span>Giờ nhắc</span>
+                      </dt>
                       <dd data-testid="reminder-remind-at">
                         {schedule.remindDateTime ? (
                           <>
@@ -541,7 +573,10 @@ export default function RemindersPanel({
 
                     {schedule.location !== null && (
                       <div className="reminder-detail-row">
-                        <dt>Địa điểm</dt>
+                        <dt>
+                          <MapPinIcon size={13} />
+                          <span>Địa điểm</span>
+                        </dt>
                         <dd data-testid="reminder-location">{schedule.location}</dd>
                       </div>
                     )}
@@ -551,7 +586,9 @@ export default function RemindersPanel({
                     <span>
                       ID: <code data-testid="reminder-id">{reminder.id}</code>
                     </span>
-                    <span data-testid="reminder-version">v{reminder.version}</span>
+                    <span className="version-badge" data-testid="reminder-version">
+                      v{reminder.version}
+                    </span>
                   </div>
 
                   {isOwner && !isCancelled && (
@@ -574,7 +611,8 @@ export default function RemindersPanel({
                         }}
                         data-testid={`reminder-edit-btn-${reminder.id}`}
                       >
-                        {isEditing ? 'Ẩn form đổi giờ' : 'Đổi giờ'}
+                        <EditIcon size={12} />
+                        <span>{isEditing ? 'Ẩn form đổi giờ' : 'Đổi giờ'}</span>
                       </button>
 
                       <button
@@ -588,7 +626,8 @@ export default function RemindersPanel({
                         }}
                         data-testid={`reminder-cancel-btn-${reminder.id}`}
                       >
-                        {mutatingAction === 'cancel' ? 'Đang hủy...' : 'Hủy lịch'}
+                        <TrashIcon size={12} />
+                        <span>{mutatingAction === 'cancel' ? 'Đang hủy...' : 'Hủy lịch'}</span>
                       </button>
                     </div>
                   )}
@@ -635,8 +674,9 @@ export default function RemindersPanel({
                       data-error-status={mutationError.status || 0}
                       data-error-code={mutationError.code || 'ERROR'}
                     >
-                      <div className="banner-title">
-                        {formatMutationErrorHeading(mutationError)}
+                      <div className="banner-title banner-title-row">
+                        <AlertCircleIcon size={15} />
+                        <span>{formatMutationErrorHeading(mutationError)}</span>
                       </div>
                       <div>{mutationError.message}</div>
                       <div className="banner-meta">

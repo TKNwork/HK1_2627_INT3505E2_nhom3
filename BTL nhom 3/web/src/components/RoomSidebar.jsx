@@ -1,5 +1,16 @@
 import React, { useState } from 'react';
 import { coreApi } from '../api/client.js';
+import {
+  AlertCircleIcon,
+  CalendarDaysIcon,
+  CheckCircleIcon,
+  HashIcon,
+  KeyRoundIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  getAvatarInitials,
+  getAvatarTone,
+} from './Icons.jsx';
 
 export default function RoomSidebar({
   token,
@@ -8,6 +19,11 @@ export default function RoomSidebar({
   loadingGroups,
   groupsError,
   selectedGroupId,
+  activeView = 'rooms',
+  onOpenCalendar = null,
+  todayTaskCount = 0,
+  todayShortLabel = '',
+  isDemo = false,
   onSelectGroup,
   onRefreshGroups,
   onLoadMoreGroups,
@@ -77,40 +93,88 @@ export default function RoomSidebar({
 
   return (
     <aside className="sidebar" aria-label="Danh sách phòng chat">
+      {onOpenCalendar && (
+        <div className="sidebar-nav-section">
+          <button
+            type="button"
+            className={
+              activeView === 'calendar'
+                ? 'sidebar-calendar-btn active'
+                : 'sidebar-calendar-btn'
+            }
+            onClick={onOpenCalendar}
+            aria-current={activeView === 'calendar' ? 'page' : undefined}
+            data-testid="nav-my-calendar"
+          >
+            <span className="sidebar-calendar-icon" aria-hidden="true">
+              <CalendarDaysIcon size={18} />
+            </span>
+            <span className="sidebar-calendar-body">
+              <strong>Bảng lịch của tôi</strong>
+              <span className="sidebar-calendar-sub">
+                {todayShortLabel ? `Hôm nay · ${todayShortLabel}` : 'Xem lịch theo ngày'}
+              </span>
+            </span>
+            <span className="count-pill" aria-hidden="true">
+              {todayTaskCount}
+            </span>
+          </button>
+        </div>
+      )}
+
       <div className="sidebar-header">
         <div>
-          <h2>Phòng của tôi</h2>
+          <div className="sidebar-title-row">
+            <h2>Phòng của tôi</h2>
+            <span className="count-pill" aria-hidden="true">
+              {groups.length}
+            </span>
+          </div>
           <p className="muted small">Chọn phòng để mở hội thoại</p>
         </div>
         <button
           type="button"
           className="btn btn-secondary btn-sm"
           onClick={onRefreshGroups}
-          disabled={loadingGroups}
-          title="Tải lại danh sách phòng từ GET /api/v1/me/groups"
+          disabled={loadingGroups || isDemo}
+          title={
+            isDemo
+              ? 'Chế độ Demo ngoại tuyến sử dụng danh sách phòng mẫu'
+              : 'Tải lại danh sách phòng từ GET /api/v1/me/groups'
+          }
         >
-          {loadingGroups ? 'Đang tải...' : 'Làm mới'}
+          <RefreshCwIcon size={13} className={loadingGroups ? 'spin-icon' : ''} />
+          <span>{loadingGroups ? 'Đang tải...' : 'Làm mới'}</span>
         </button>
       </div>
 
       {groupsError && (
         <div className="banner banner-error" role="alert" data-testid="groups-error">
-          <div>
-            <strong>Lỗi tải phòng ({groupsError.status || groupsError.code}):</strong>{' '}
-            {groupsError.message}
+          <div className="banner-row">
+            <AlertCircleIcon size={15} className="banner-icon" />
+            <div>
+              <strong>Lỗi tải phòng ({groupsError.status || groupsError.code}):</strong>{' '}
+              {groupsError.message}
+            </div>
           </div>
         </div>
       )}
 
       {actionError && (
         <div className="banner banner-error" role="alert">
-          {actionError}
+          <div className="banner-row">
+            <AlertCircleIcon size={15} className="banner-icon" />
+            <div>{actionError}</div>
+          </div>
         </div>
       )}
 
       {actionSuccess && (
         <div className="banner banner-success" role="status">
-          {actionSuccess}
+          <div className="banner-row">
+            <CheckCircleIcon size={15} className="banner-icon" />
+            <div>{actionSuccess}</div>
+          </div>
         </div>
       )}
 
@@ -125,6 +189,8 @@ export default function RoomSidebar({
           <ul className="room-list" data-testid="room-list">
             {groups.map((group) => {
               const isSelected = group.id === selectedGroupId;
+              const tone = getAvatarTone(group.id || group.name);
+              const initials = getAvatarInitials(group.name || 'P');
               return (
                 <li key={group.id}>
                   <button
@@ -134,17 +200,24 @@ export default function RoomSidebar({
                     aria-current={isSelected ? 'page' : undefined}
                     data-testid={`room-item-${group.id}`}
                   >
-                    <div className="room-item-top">
-                      <span className="room-name">{group.name}</span>
-                      <span
-                        className={
-                          group.myRole === 'owner' ? 'role-pill owner' : 'role-pill member'
-                        }
-                      >
-                        {group.myRole === 'owner' ? 'Chủ phòng' : 'Thành viên'}
-                      </span>
+                    <span className={`room-avatar avatar-${tone}`} aria-hidden="true">
+                      {initials}
+                    </span>
+                    <div className="room-item-body">
+                      <div className="room-item-top">
+                        <span className="room-name" title={group.name}>
+                          {group.name}
+                        </span>
+                        <span
+                          className={
+                            group.myRole === 'owner' ? 'role-pill owner' : 'role-pill member'
+                          }
+                        >
+                          {group.myRole === 'owner' ? 'Chủ phòng' : 'Thành viên'}
+                        </span>
+                      </div>
+                      <div className="room-item-meta">ID: {group.id}</div>
                     </div>
-                    <div className="room-item-meta">ID: {group.id}</div>
                   </button>
                 </li>
               );
@@ -166,9 +239,15 @@ export default function RoomSidebar({
       </div>
 
       <div className="sidebar-actions">
+        {isDemo && (
+          <p className="muted small">
+            Đang ở chế độ Demo ngoại tuyến. Thao tác tạo hoặc vào phòng qua API cần kết nối máy chủ.
+          </p>
+        )}
         <form onSubmit={handleCreateGroup} className="compact-form">
-          <label className="field-label" htmlFor="create-group-name">
-            Tạo phòng mới
+          <label className="field-label field-label-with-icon" htmlFor="create-group-name">
+            <PlusIcon size={13} />
+            <span>Tạo phòng mới</span>
           </label>
           <div className="inline-row">
             <input
@@ -176,12 +255,13 @@ export default function RoomSidebar({
               type="text"
               placeholder="Tên phòng nhóm..."
               value={newRoomName}
+              disabled={isDemo}
               onChange={(e) => setNewRoomName(e.target.value)}
             />
             <button
               type="submit"
               className="btn btn-primary btn-sm"
-              disabled={creating || !newRoomName.trim()}
+              disabled={isDemo || creating || !newRoomName.trim()}
             >
               {creating ? '...' : 'Tạo'}
             </button>
@@ -189,8 +269,9 @@ export default function RoomSidebar({
         </form>
 
         <form onSubmit={handleJoinByInvite} className="compact-form">
-          <label className="field-label" htmlFor="join-invite-code">
-            Tham gia bằng mã mời
+          <label className="field-label field-label-with-icon" htmlFor="join-invite-code">
+            <KeyRoundIcon size={13} />
+            <span>Tham gia bằng mã mời</span>
           </label>
           <div className="inline-row">
             <input
@@ -198,12 +279,13 @@ export default function RoomSidebar({
               type="text"
               placeholder="Nhập inviteCode..."
               value={inviteCode}
+              disabled={isDemo}
               onChange={(e) => setInviteCode(e.target.value)}
             />
             <button
               type="submit"
               className="btn btn-secondary btn-sm"
-              disabled={joining || !inviteCode.trim()}
+              disabled={isDemo || joining || !inviteCode.trim()}
             >
               {joining ? '...' : 'Vào'}
             </button>
@@ -211,8 +293,9 @@ export default function RoomSidebar({
         </form>
 
         <form onSubmit={handleOpenById} className="compact-form">
-          <label className="field-label" htmlFor="open-group-id">
-            Mở phòng theo Group ID
+          <label className="field-label field-label-with-icon" htmlFor="open-group-id">
+            <HashIcon size={13} />
+            <span>Mở phòng theo Group ID</span>
           </label>
           <div className="inline-row">
             <input
@@ -220,12 +303,13 @@ export default function RoomSidebar({
               type="text"
               placeholder="UUID phòng cần mở..."
               value={directGroupId}
+              disabled={isDemo}
               onChange={(e) => setDirectGroupId(e.target.value)}
             />
             <button
               type="submit"
               className="btn btn-secondary btn-sm"
-              disabled={!directGroupId.trim()}
+              disabled={isDemo || !directGroupId.trim()}
             >
               Mở
             </button>
