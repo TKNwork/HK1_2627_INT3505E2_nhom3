@@ -1,0 +1,228 @@
+{
+  "metadata": {
+    "startedAt": "2026-12-11T07:47:32.158056Z",
+    "finishedAt": "2026-12-11T07:47:48.882685Z",
+    "gitCommit": "a1d6b9b",
+    "gitBranch": "feat/t15-12-async-ai-latency",
+    "baseUrl": "http://127.0.0.1:8080",
+    "mode": "hybrid",
+    "phase": "cold",
+    "aiEngine": "hybrid",
+    "aiTimeoutSeconds": "75",
+    "ollamaModel": "qwen2.5:3b",
+    "ollamaTimeout": "60",
+    "ollamaBaseUrl": "http://host.docker.internal:11434/v1",
+    "cases": [
+      "resolved",
+      "clarify",
+      "no_action"
+    ],
+    "runsPerCase": 1,
+    "pollIntervalSeconds": 0.2,
+    "waitTimeoutSeconds": 90.0
+  },
+  "summary": {
+    "totalRuns": 3,
+    "completed": 3,
+    "failed": 0,
+    "timedOut": 0,
+    "outcomeMatched": 3,
+    "accept": {
+      "count": 3,
+      "min_ms": 20.48,
+      "avg_ms": 21.19,
+      "p95_ms": 21.69,
+      "max_ms": 21.73
+    },
+    "postAccept": {
+      "count": 3,
+      "min_ms": 1159.09,
+      "avg_ms": 5442.27,
+      "p95_ms": 12366.64,
+      "max_ms": 13562.34
+    },
+    "total": {
+      "count": 3,
+      "min_ms": 1180.82,
+      "avg_ms": 5463.46,
+      "p95_ms": 12387.22,
+      "max_ms": 13582.83
+    }
+  },
+  "byCase": {
+    "resolved": {
+      "runs": 1,
+      "completed": 1,
+      "failed": 0,
+      "timedOut": 0,
+      "accept": {
+        "count": 1,
+        "min_ms": 20.48,
+        "avg_ms": 20.48,
+        "p95_ms": 20.48,
+        "max_ms": 20.48
+      },
+      "postAccept": {
+        "count": 1,
+        "min_ms": 13562.34,
+        "avg_ms": 13562.34,
+        "p95_ms": 13562.34,
+        "max_ms": 13562.34
+      },
+      "total": {
+        "count": 1,
+        "min_ms": 13582.83,
+        "avg_ms": 13582.83,
+        "p95_ms": 13582.83,
+        "max_ms": 13582.83
+      }
+    },
+    "clarify": {
+      "runs": 1,
+      "completed": 1,
+      "failed": 0,
+      "timedOut": 0,
+      "accept": {
+        "count": 1,
+        "min_ms": 21.35,
+        "avg_ms": 21.35,
+        "p95_ms": 21.35,
+        "max_ms": 21.35
+      },
+      "postAccept": {
+        "count": 1,
+        "min_ms": 1605.37,
+        "avg_ms": 1605.37,
+        "p95_ms": 1605.37,
+        "max_ms": 1605.37
+      },
+      "total": {
+        "count": 1,
+        "min_ms": 1626.72,
+        "avg_ms": 1626.72,
+        "p95_ms": 1626.72,
+        "max_ms": 1626.72
+      }
+    },
+    "no_action": {
+      "runs": 1,
+      "completed": 1,
+      "failed": 0,
+      "timedOut": 0,
+      "accept": {
+        "count": 1,
+        "min_ms": 21.73,
+        "avg_ms": 21.73,
+        "p95_ms": 21.73,
+        "max_ms": 21.73
+      },
+      "postAccept": {
+        "count": 1,
+        "min_ms": 1159.09,
+        "avg_ms": 1159.09,
+        "p95_ms": 1159.09,
+        "max_ms": 1159.09
+      },
+      "total": {
+        "count": 1,
+        "min_ms": 1180.82,
+        "avg_ms": 1180.82,
+        "p95_ms": 1180.82,
+        "max_ms": 1180.82
+      }
+    }
+  },
+  "dockerLogs": {
+    "collected": true,
+    "skipped": false,
+    "reason": null,
+    "fallback_detected": false,
+    "containers": {
+      "ai": {
+        "container": "smartschedule-ai-1",
+        "ok": true,
+        "line_count": 8,
+        "fallback_mentions": 0,
+        "saved_path": "docs\\assets\\do-thoi-gian-ai-tuan-15\\hybrid-cold-ai.log"
+      },
+      "core": {
+        "container": "smartschedule-core-1",
+        "ok": true,
+        "line_count": 95,
+        "fallback_mentions": 0,
+        "saved_path": "docs\\assets\\do-thoi-gian-ai-tuan-15\\hybrid-cold-core.log"
+      }
+    }
+  },
+  "runs": [
+    {
+      "iteration": 1,
+      "case": "resolved",
+      "expectedOutcome": "scheduled",
+      "startedAt": "2026-12-11T07:47:32.279022Z",
+      "groupId": "a1c5da50-5215-422c-b11f-1a2f6f59f5ed",
+      "runId": "a46de9a7-188a-4afd-81fe-6e34aa609367",
+      "location": "/api/v1/groups/a1c5da50-5215-422c-b11f-1a2f6f59f5ed/analysis-runs/a46de9a7-188a-4afd-81fe-6e34aa609367",
+      "requestId": "bacfdb80-766c-4648-b79a-7b0a3314a610",
+      "acceptHttpStatus": 202,
+      "initialStatus": "queued",
+      "finalStatus": "completed",
+      "outcome": "scheduled",
+      "outcomeMatched": true,
+      "errorCode": null,
+      "reminderId": "a8275f09-d70e-4436-afc9-2d4a5b32bba0",
+      "hasQuestion": false,
+      "pollCount": 60,
+      "timedOut": false,
+      "acceptMs": 20.48,
+      "postAcceptMs": 13562.34,
+      "totalMs": 13582.83
+    },
+    {
+      "iteration": 1,
+      "case": "clarify",
+      "expectedOutcome": "needs_clarification",
+      "startedAt": "2026-12-11T07:47:45.971960Z",
+      "groupId": "ef94d3d5-a78f-44df-9043-8b4cb8c0ddc2",
+      "runId": "3c33a206-ca50-459c-9bca-929b92391c93",
+      "location": "/api/v1/groups/ef94d3d5-a78f-44df-9043-8b4cb8c0ddc2/analysis-runs/3c33a206-ca50-459c-9bca-929b92391c93",
+      "requestId": "b5b188c0-35c3-422a-80e4-ac403f3f8fb5",
+      "acceptHttpStatus": 202,
+      "initialStatus": "queued",
+      "finalStatus": "completed",
+      "outcome": "needs_clarification",
+      "outcomeMatched": true,
+      "errorCode": null,
+      "reminderId": null,
+      "hasQuestion": true,
+      "pollCount": 8,
+      "timedOut": false,
+      "acceptMs": 21.35,
+      "postAcceptMs": 1605.37,
+      "totalMs": 1626.72
+    },
+    {
+      "iteration": 1,
+      "case": "no_action",
+      "expectedOutcome": "no_action",
+      "startedAt": "2026-12-11T07:47:47.701822Z",
+      "groupId": "2cbc6b65-7c58-4e92-884c-348066565c1e",
+      "runId": "cff47d9d-e3d3-4230-8ac7-e181c93a4021",
+      "location": "/api/v1/groups/2cbc6b65-7c58-4e92-884c-348066565c1e/analysis-runs/cff47d9d-e3d3-4230-8ac7-e181c93a4021",
+      "requestId": "7c9edcb8-da5b-45f5-92bb-96c46ee7b36c",
+      "acceptHttpStatus": 202,
+      "initialStatus": "queued",
+      "finalStatus": "completed",
+      "outcome": "no_action",
+      "outcomeMatched": true,
+      "errorCode": null,
+      "reminderId": null,
+      "hasQuestion": false,
+      "pollCount": 6,
+      "timedOut": false,
+      "acceptMs": 21.73,
+      "postAcceptMs": 1159.09,
+      "totalMs": 1180.82
+    }
+  ]
+}
