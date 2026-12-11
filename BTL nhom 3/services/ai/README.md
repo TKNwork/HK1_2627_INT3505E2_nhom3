@@ -31,7 +31,28 @@ docker compose up -d --build --wait gateway ai
 
 Giữ thời gian chờ của Core lớn hơn thời gian chờ Ollama để AI còn thời gian trả kết quả dự phòng. Khi nghiệm thu qua Gateway, chạy `tests/smoke_analysis_outcomes.py --wait-timeout 90` từ môi trường có kết nối PostgreSQL của Core. Đối chiếu log `POST /v1/chat/completions` tại Ollama và log `Hybrid LLM fallback` của AI để xác nhận nhánh đã chạy.
 
-Xem [kết quả nghiệm thu tuần 15](../../docs/12-kiem-thu-ai-tuan-15.md) để đối chiếu số liệu mô hình, cold start và các ca tạo lịch sai đã xác minh.
+Xem [kết quả nghiệm thu tuần 15](../../docs/12-kiem-thu-ai-tuan-15.md) để đối chiếu số liệu mô hình, cold start, bảng so sánh 17 ca và các ca tạo lịch sai đã xác minh.
+
+### Chạy mẫu demo Hybrid và thử fallback cục bộ
+
+Từ thư mục `BTL nhom 3`:
+
+```powershell
+# Mẫu demo Hybrid (cần Ollama đang chạy qwen2.5:3b; lưu output tại outputs/hybrid_demo.result.json)
+$env:AI_ENGINE = 'hybrid'
+$env:OLLAMA_BASE_URL = 'http://localhost:11434/v1'
+$env:OLLAMA_MODEL = 'qwen2.5:3b'
+$env:OLLAMA_TIMEOUT = '60'
+python services/ai/run_demo.py --input services/ai/samples/hybrid_demo.request.json --output services/ai/outputs/hybrid_demo.result.json
+
+# Thử fallback tự động về bộ luật khi Ollama không kết nối được (cổng đóng 127.0.0.1:1)
+$env:AI_ENGINE = 'hybrid'
+$env:OLLAMA_BASE_URL = 'http://127.0.0.1:1/v1'
+$env:OLLAMA_TIMEOUT = '3'
+python -m pytest services/ai/tests/test_hybrid_ollama.py -k fallback -v
+```
+
+> Giữ mặc định `AI_ENGINE=rule` khi chạy hồi quy hoặc khởi động môi trường bảo vệ. Chỉ bật `AI_ENGINE=hybrid` cho kịch bản demo có kiểm soát (nạp sẵn `qwen2.5:3b` trước khi demo).
 
 ## Cấu trúc thư mục
 
@@ -39,11 +60,14 @@ Xem [kết quả nghiệm thu tuần 15](../../docs/12-kiem-thu-ai-tuan-15.md) �
 | --- | --- |
 | `main.py` | Ứng dụng FastAPI cung cấp `GET /health` và `POST /internal/analyze`, gọi `validate_pair` trước khi trả kết quả. |
 | `schemas.py` | Hợp đồng nội bộ Core–AI (`AnalyzeRequest`, `AnalyzeResult`, `ReminderDraft`, `validate_pair`) với `extra="forbid"`. |
-| `analyzer.py` | Bộ luật tiếng Việt trích xuất ngày, giờ, địa điểm, thời gian nhắc trước và phân loại 3 nhánh `outcome`. |
-| `evaluate_dataset.py` | Script chạy đánh giá độc lập trên `samples/vn_dataset.json`, tách lỗi phân loại và lỗi trích xuất trường. |
-| `run_demo.py` | CLI liệt kê và chạy thử từng ca (`AI-01`..`AI-17`) cho AI/Core/Web. |
-| `samples/` | Tập dữ liệu chuẩn hóa `vn_dataset.json` (17 ca) và các cặp JSON mẫu (`resolved`, `clarify`, `no_action`). |
-| `tests/` | Bộ kiểm thử tự động (`test_schema.py`, `test_vn_dataset.py`, `test_keep_details.py`, `test_clarify_rules.py`, `test_contract.py`, `test_evaluate_dataset.py`). |
+| `analyzer.py` | Bộ luật tiếng Việt trích xuất ngày, giờ, địa điểm, thời gian nhắc trước, phân loại 3 nhánh `outcome`, và bộ điều phối `AI_ENGINE=rule\|hybrid` kèm fallback tự động. |
+| `context_builder.py` | Tiền xử lý hội thoại cho nhánh Hybrid: lọc nhiễu, chuẩn hóa teencode, gợi ý ngày/giờ tương đối và ánh xạ Short-ID (`M01..M50`) chống ảo giác UUID. |
+| `llm_client.py` | Client gọi Ollama OpenAI-compatible (`/v1/chat/completions`) cho `qwen2.5:3b`, kiểm tra chặt JSON, `AnalyzeResult` và `validate_pair`. |
+| `evaluate_dataset.py` | Script chạy đánh giá độc lập trên `samples/vn_dataset.json` (`--engine rule\|ollama`), tách lỗi phân loại và lỗi trích xuất trường. |
+| `run_demo.py` | CLI liệt kê và chạy thử từng ca (`AI-01`..`AI-17`) hoặc file JSON riêng (ví dụ `samples/hybrid_demo.request.json`) cho AI/Core/Web. |
+| `samples/` | Tập dữ liệu chuẩn hóa `vn_dataset.json` (17 ca), các cặp JSON mẫu (`resolved`, `clarify`, `no_action`) và `hybrid_demo.request.json`. |
+| `outputs/` | Kết quả chạy mẫu (`resolved.result.json`, `clarify.result.json`, `hybrid_demo.result.json`). |
+| `tests/` | Bộ kiểm thử tự động (`test_schema.py`, `test_vn_dataset.py`, `test_keep_details.py`, `test_clarify_rules.py`, `test_contract.py`, `test_evaluate_dataset.py`, `test_hybrid_ollama.py`). |
 
 ## Chạy local và kiểm thử
 
