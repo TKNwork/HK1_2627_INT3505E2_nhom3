@@ -1068,4 +1068,87 @@ describe('API Client & Helpers Contract Tests', () => {
       }),
     ).rejects.toMatchObject({ status: 422, code: 'VALIDATION_ERROR' });
   });
+
+  it('gọi đúng endpoint DELETE/PATCH cho xóa thành viên, tự rời phòng và chuyển quyền chủ phòng', async () => {
+    const groupId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const memberId = '22222222-2222-4222-8222-222222222222';
+    const fetchSpy = vi.fn(async (url, init) => {
+      const path = new URL(url, 'http://localhost').pathname;
+      if (path === `/api/v1/groups/${groupId}` && init?.method === 'PATCH') {
+        return new Response(
+          JSON.stringify({
+            id: groupId,
+            name: 'Tên mới',
+            myRole: 'owner',
+            inviteCode: 'invite-123',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (path === `/api/v1/groups/${groupId}/memberships/${memberId}` && init?.method === 'DELETE') {
+        return new Response(
+          JSON.stringify({
+            groupId,
+            removedUserId: memberId,
+            groupDeleted: true,
+            remainingMemberCount: 0,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (path === `/api/v1/groups/${groupId}/memberships/me` && init?.method === 'DELETE') {
+        return new Response(
+          JSON.stringify({
+            groupId,
+            removedUserId: memberId,
+            groupDeleted: false,
+            remainingMemberCount: 2,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (path === `/api/v1/groups/${groupId}/owner` && init?.method === 'PATCH') {
+        return new Response(
+          JSON.stringify({
+            id: '90000000-0000-4000-8000-000000000002',
+            groupId,
+            userId: memberId,
+            role: 'owner',
+            joinedAt: '2026-11-30T08:05:00+07:00',
+            displayName: 'Thành viên demo',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const renamed = await coreApi.updateGroup('tok-1', groupId, { name: '  Tên mới  ' });
+    expect(renamed.name).toBe('Tên mới');
+    expect(JSON.parse(fetchSpy.mock.calls[0][1].body)).toEqual({ name: 'Tên mới' });
+
+    const removed = await coreApi.removeGroupMember('tok-1', groupId, memberId);
+    expect(removed).toEqual({
+      groupId,
+      removedUserId: memberId,
+      groupDeleted: true,
+      remainingMemberCount: 0,
+    });
+
+    const left = await coreApi.leaveGroup('tok-1', groupId);
+    expect(left).toEqual({
+      groupId,
+      removedUserId: memberId,
+      groupDeleted: false,
+      remainingMemberCount: 2,
+    });
+
+    const transferred = await coreApi.transferGroupOwnership('tok-1', groupId, {
+      userId: `  ${memberId}  `,
+    });
+    expect(transferred.role).toBe('owner');
+    expect(JSON.parse(fetchSpy.mock.calls[3][1].body)).toEqual({ userId: memberId });
+    expect(fetchSpy.mock.calls[1][1].headers.Authorization).toBe('Bearer tok-1');
+  });
 });

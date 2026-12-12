@@ -1416,6 +1416,37 @@ select:focus {
   flex-wrap: wrap;
 }
 
+.rename-room-form {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  flex-wrap: wrap;
+}
+
+.rename-room-input {
+  min-width: 180px;
+  max-width: 300px;
+  padding: 0.32rem 0.58rem;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.rename-room-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.rename-room-error {
+  margin: 0.24rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--danger);
+}
+
 .chat-header h2 {
   font-size: 1.08rem;
   font-weight: 800;
@@ -2476,6 +2507,38 @@ dialog::backdrop {
   font-size: 0.71rem;
   color: var(--muted);
   word-break: break-all;
+}
+
+.member-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.42rem;
+  flex-wrap: wrap;
+  padding-top: 0.35rem;
+  margin-top: 0.15rem;
+  border-top: 1px dashed var(--border);
+}
+
+.leave-room-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.82rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.confirm-dialog-warning {
+  margin: 0.65rem 0 0;
+  padding: 0.58rem 0.72rem;
+  border-radius: 8px;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  color: var(--danger);
+  font-weight: 600;
+  font-size: 0.84rem;
 }
 
 /* ==========================================================================

@@ -1,13 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { coreApi } from '../api/client.js';
+import MemberActionDialog from './MemberActionDialog.jsx';
 import {
   AlertCircleIcon,
   CheckCircleIcon,
   CopyIcon,
+  CrownIcon,
   InfoIcon,
   KeyRoundIcon,
+  LogOutIcon,
   PlusIcon,
   RefreshCwIcon,
+  UserMinusIcon,
   UsersIcon,
   getAvatarInitials,
   getAvatarTone,
@@ -28,16 +32,24 @@ function formatAddMemberError(err) {
   }
 }
 
+function formatMemberActionError(err) {
+  return `Lỗi ${err.status || ''} (${err.code}): ${err.message}`;
+}
+
 export default function MembersPanel({
   token,
   groupId,
   groupDetail,
+  currentUserId = null,
   members,
   membersNextCursor,
   loadingMembers,
   membersError,
   onReloadMembers,
   onLoadMoreMembers,
+  onOwnershipTransferred,
+  onMemberRemoved,
+  onGroupLeft,
   onSessionExpired,
 }) {
   const [targetUserId, setTargetUserId] = useState('');
@@ -46,11 +58,26 @@ export default function MembersPanel({
   const [addSuccess, setAddSuccess] = useState(null);
   const [copiedText, setCopiedText] = useState(null);
 
+  const [pendingAction, setPendingAction] = useState(null);
+  const [actionMutating, setActionMutating] = useState(false);
+  const [actionError, setActionError] = useState(null);
+  const [actionSuccess, setActionSuccess] = useState(null);
+
+  useEffect(() => {
+    setPendingAction(null);
+    setActionError(null);
+    setActionSuccess(null);
+    setAddError(null);
+    setAddSuccess(null);
+  }, [groupId]);
+
   if (!groupId) {
     return null;
   }
 
   const isOwner = groupDetail?.myRole === 'owner';
+  const groupName = groupDetail?.name || 'phòng này';
+  const willAutoDeleteOnLeaveOrRemove = !membersNextCursor && members.length <= 2;
 
   async function handleCopy(label, value) {
     try {
@@ -93,6 +120,49 @@ export default function MembersPanel({
       });
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleConfirmMemberAction(action) {
+    setPendingAction(null);
+    if (!action || actionMutating) return;
+
+    setActionMutating(true);
+    setActionError(null);
+    setActionSuccess(null);
+
+    try {
+      if (action.type === 'remove') {
+        const result = await coreApi.removeGroupMember(token, groupId, action.userId);
+        if (result.groupDeleted) {
+          await onMemberRemoved?.(result, action.member);
+        } else {
+          setActionSuccess(`Đã xóa ${action.memberName} khỏi phòng.`);
+          await onMemberRemoved?.(result, action.member);
+        }
+      } else if (action.type === 'transfer') {
+        const updatedMembership = await coreApi.transferGroupOwnership(token, groupId, {
+          userId: action.userId,
+        });
+        setActionSuccess(`Đã chuyển quyền chủ phòng cho ${action.memberName}.`);
+        await onOwnershipTransferred?.(updatedMembership, action.memberName);
+      } else if (action.type === 'leave') {
+        const result = await coreApi.leaveGroup(token, groupId);
+        await onGroupLeft?.(result);
+      }
+    } catch (err) {
+      if (err.status === 401) {
+        onSessionExpired?.(err.message);
+        return;
+      }
+      setActionError({
+        status: err.status || 0,
+        code: err.code || 'ERROR',
+        message: formatMemberActionError(err),
+        requestId: err.requestId || null,
+      });
+    } finally {
+      setActionMutating(false);
     }
   }
 
@@ -225,6 +295,35 @@ export default function MembersPanel({
           </div>
         )}
 
+        {actionSuccess && (
+          <div className="banner banner-success" role="status" data-testid="member-action-success">
+            <div className="banner-row">
+              <CheckCircleIcon size={15} className="banner-icon" />
+              <div>{actionSuccess}</div>
+            </div>
+          </div>
+        )}
+
+        {actionError && (
+          <div
+            className="banner banner-error"
+            role="alert"
+            data-testid="member-action-error"
+            data-error-status={actionError.status}
+            data-error-code={actionError.code}
+          >
+            <div className="banner-row">
+              <AlertCircleIcon size={15} className="banner-icon" />
+              <div>
+                <div>{actionError.message}</div>
+                {actionError.requestId && (
+                  <div className="banner-meta">Mã yêu cầu: {actionError.requestId}</div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {loadingMembers && members.length === 0 ? (
           <p className="empty-hint">Đang tải danh sách thành viên...</p>
         ) : (
@@ -233,6 +332,8 @@ export default function MembersPanel({
               const memberName = member.displayName || 'Người dùng ứng dụng';
               const memberTone = getAvatarTone(member.userId || memberName);
               const memberInitials = getAvatarInitials(memberName);
+              const canManageMember =
+                isOwner && member.role !== 'owner' && member.userId !== currentUserId;
               return (
                 <li key={member.id} className="member-item">
                   <div className="member-main">
@@ -264,6 +365,48 @@ export default function MembersPanel({
                       <span>Chép ID</span>
                     </button>
                   </div>
+                  {canManageMember && (
+                    <div className="member-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-xs"
+                        disabled={actionMutating}
+                        onClick={() =>
+                          setPendingAction({
+                            type: 'transfer',
+                            userId: member.userId,
+                            memberName,
+                            groupName,
+                            member,
+                            willAutoDeleteRoom: false,
+                          })
+                        }
+                        data-testid={`transfer-owner-btn-${member.userId}`}
+                      >
+                        <CrownIcon size={12} />
+                        <span>Chuyển chủ phòng</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger-outline btn-xs"
+                        disabled={actionMutating}
+                        onClick={() =>
+                          setPendingAction({
+                            type: 'remove',
+                            userId: member.userId,
+                            memberName,
+                            groupName,
+                            member,
+                            willAutoDeleteRoom: willAutoDeleteOnLeaveOrRemove,
+                          })
+                        }
+                        data-testid={`remove-member-btn-${member.userId}`}
+                      >
+                        <UserMinusIcon size={12} />
+                        <span>Xóa</span>
+                      </button>
+                    </div>
+                  )}
                 </li>
               );
             })}
@@ -281,6 +424,43 @@ export default function MembersPanel({
           </button>
         )}
       </div>
+
+      <div className="leave-room-box">
+        {!isOwner ? (
+          <>
+            <p className="muted small">
+              Bạn có thể tự rời phòng bất kỳ lúc nào.
+            </p>
+            <button
+              type="button"
+              className="btn btn-danger-outline btn-block btn-sm"
+              disabled={actionMutating}
+              onClick={() =>
+                setPendingAction({
+                  type: 'leave',
+                  groupName,
+                  willAutoDeleteRoom: false,
+                })
+              }
+              data-testid="leave-room-btn"
+            >
+              <LogOutIcon size={13} />
+              <span>{actionMutating ? 'Đang rời phòng...' : 'Rời phòng'}</span>
+            </button>
+          </>
+        ) : (
+          <p className="muted small" data-testid="owner-leave-hint">
+            Chủ phòng cần chuyển quyền chủ phòng cho thành viên khác trước khi rời phòng. Nếu xóa
+            thành viên khiến phòng chỉ còn 1 người, phòng sẽ tự động bị xóa.
+          </p>
+        )}
+      </div>
+
+      <MemberActionDialog
+        action={pendingAction}
+        onClose={() => setPendingAction(null)}
+        onConfirm={handleConfirmMemberAction}
+      />
     </section>
   );
 }
