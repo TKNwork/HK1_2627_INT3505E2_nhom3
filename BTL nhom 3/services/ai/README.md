@@ -49,8 +49,11 @@ python services/ai/run_demo.py --input services/ai/samples/hybrid_demo.request.j
 $env:AI_ENGINE = 'hybrid'
 $env:OLLAMA_BASE_URL = 'http://127.0.0.1:1/v1'
 $env:OLLAMA_TIMEOUT = '3'
-python -m pytest services/ai/tests/test_hybrid_ollama.py -k fallback -v
+$fallbackOutput = Join-Path $env:TEMP 'smartschedule-ai-05-fallback.json'
+python services/ai/run_demo.py --case AI-05 --output $fallbackOutput
 ```
+
+Lượt CLI đạt khi log có `Hybrid LLM fallback: LLMClientError` và tệp kết quả ghi `outcome: scheduled`, giờ bắt đầu `2026-12-08T10:00:00+07:00`, địa điểm `Phòng A` và nhắc trước 15 phút.
 
 > Giữ mặc định `AI_ENGINE=rule` khi chạy hồi quy hoặc khởi động môi trường bảo vệ. Chỉ bật `AI_ENGINE=hybrid` cho kịch bản demo có kiểm soát (nạp sẵn `qwen2.5:3b` trước khi demo).
 

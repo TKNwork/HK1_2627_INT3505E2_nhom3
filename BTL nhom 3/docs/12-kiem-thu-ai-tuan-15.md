@@ -19,7 +19,7 @@ Cấu hình chuẩn được định nghĩa trong [compose.yaml](../compose.yaml
 | `OLLAMA_MODEL` | `ai` | `qwen2.5:3b` | `qwen2.5:3b` | Checkpoint SLM đã tải sẵn bằng `ollama pull qwen2.5:3b`. |
 | `OLLAMA_TIMEOUT` | `ai` | `60` (giây) | `60` (giây) | Thời gian AI Service chờ Ollama trả lời trước khi ném `LLMClientError` và fallback sang `rule`. |
 | `AI_TIMEOUT_SECONDS` | `core` | `15` (giây) | `75` (giây) | Thời gian Core chờ `POST /internal/analyze`. Khi bật Hybrid **phải lớn hơn `OLLAMA_TIMEOUT`** (ví dụ `75 > 60`) để AI kịp trả kết quả dự phòng nếu Ollama timeout. |
-| `AI_API_KEY` | `ai` | rỗng | (tùy chọn) | Khóa bảo vệ endpoint nội bộ nếu bật xác thực. |
+| `AI_API_KEY` | `ai` | rỗng | Để trống | Compose truyền biến này vào AI Service. Handler `POST /internal/analyze` hiện chưa kiểm tra giá trị này để xác thực. |
 
 ## 3. Bằng chứng kiểm thử thực tế đã xác nhận
 
