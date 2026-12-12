@@ -710,7 +710,7 @@ export default function App({
       </header>
 
       {headerNotice && (
-        <div className="topbar-notice" role="status">
+        <div className="topbar-notice" role="status" data-testid="topbar-notice">
           <InfoIcon size={15} />
           <span>{headerNotice}</span>
         </div>
@@ -800,6 +800,15 @@ export default function App({
               onEvidenceContextChange={setChatEvidenceContext}
               onJumpToReminder={handleJumpToReminder}
               onOpenCalendar={navigateToCalendar}
+              onGroupRenamed={(updatedGroup) => {
+                setGroupDetail(updatedGroup);
+                setGroups((prev) =>
+                  prev.map((item) =>
+                    item.id === updatedGroup.id ? { ...item, name: updatedGroup.name } : item,
+                  ),
+                );
+                setHeaderNotice(`Đã đổi tên phòng thành "${updatedGroup.name}".`);
+              }}
               isDemo={isDemoSession}
               onSessionExpired={handleSessionExpired}
             />
@@ -848,6 +857,7 @@ export default function App({
                   token={session.accessToken}
                   groupId={selectedGroupId}
                   groupDetail={groupDetail}
+                  currentUserId={session.user.id}
                   members={members}
                   membersNextCursor={membersNextCursor}
                   loadingMembers={loadingMembers}
@@ -859,6 +869,62 @@ export default function App({
                       append: true,
                     })
                   }
+                  onOwnershipTransferred={async (_updatedMembership, targetMemberName) => {
+                    const currentId = selectedGroupId;
+                    setGroupDetail((prev) => {
+                      if (!prev || prev.id !== currentId) return prev;
+                      const { inviteCode: _ignored, ...rest } = prev;
+                      return { ...rest, myRole: 'member' };
+                    });
+                    setGroups((prev) =>
+                      prev.map((item) => {
+                        if (item.id !== currentId) return item;
+                        const { inviteCode: _ignored, ...rest } = item;
+                        return { ...rest, myRole: 'member' };
+                      }),
+                    );
+                    setHeaderNotice(`Đã chuyển quyền chủ phòng cho ${targetMemberName}.`);
+                    try {
+                      const refreshedDetail = await coreApi.getGroup(session.accessToken, currentId);
+                      setGroupDetail(refreshedDetail);
+                    } catch {
+                      // Giữ trạng thái đã cập nhật cục bộ nếu getGroup tạm thời thất bại
+                    }
+                    await Promise.all([
+                      fetchMembers(session.accessToken, currentId),
+                      fetchMyGroups(session.accessToken),
+                    ]);
+                  }}
+                  onMemberRemoved={async (result, removedMember) => {
+                    const currentId = selectedGroupId;
+                    if (result.groupDeleted) {
+                      const removedName = removedMember?.displayName || 'thành viên';
+                      setGroups((prev) => prev.filter((item) => item.id !== currentId));
+                      setGroupDetail(null);
+                      setRoomError(null);
+                      setMembers([]);
+                      setMembersNextCursor(null);
+                      navigateToGroup(null);
+                      setHeaderNotice(
+                        `Đã xóa ${removedName} khỏi phòng. Vì phòng chỉ còn 1 người nên phòng đã tự động bị xóa.`,
+                      );
+                      await fetchMyGroups(session.accessToken);
+                    } else {
+                      await fetchMembers(session.accessToken, currentId);
+                    }
+                  }}
+                  onGroupLeft={async () => {
+                    const currentId = selectedGroupId;
+                    const leftRoomName = groupDetail?.name || 'phòng chat';
+                    setGroups((prev) => prev.filter((item) => item.id !== currentId));
+                    setGroupDetail(null);
+                    setRoomError(null);
+                    setMembers([]);
+                    setMembersNextCursor(null);
+                    navigateToGroup(null);
+                    setHeaderNotice(`Bạn đã rời khỏi "${leftRoomName}".`);
+                    await fetchMyGroups(session.accessToken);
+                  }}
                   onSessionExpired={handleSessionExpired}
                 />
               </aside>

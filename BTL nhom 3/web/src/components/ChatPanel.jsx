@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   coreApi,
   createAnalysisRunOperation,
@@ -16,6 +16,7 @@ import {
   AlertCircleIcon,
   CalendarDaysIcon,
   CrosshairIcon,
+  EditIcon,
   MessageSquareIcon,
   RefreshCwIcon,
   ReplyIcon,
@@ -148,6 +149,7 @@ export default function ChatPanel({
   onEvidenceContextChange,
   onJumpToReminder,
   onOpenCalendar = null,
+  onGroupRenamed = null,
   isDemo = false,
   analysisPollIntervalMs = DEFAULT_ANALYSIS_POLL_INTERVAL_MS,
   analysisRequestTimeoutMs = 0,
@@ -162,6 +164,13 @@ export default function ChatPanel({
   const [highlightedMsgId, setHighlightedMsgId] = useState(null);
   const [pendingFocusMessageId, setPendingFocusMessageId] = useState(null);
   const [syncingClarification, setSyncingClarification] = useState(false);
+
+  const [editingRoomName, setEditingRoomName] = useState(false);
+  const [draftRoomName, setDraftRoomName] = useState('');
+  const [renamingRoom, setRenamingRoom] = useState(false);
+  const [renameError, setRenameError] = useState(null);
+  const renameInputRef = useRef(null);
+  const renameErrorId = useId();
 
   // Bộ nhớ tin làm căn cứ tra cứu ngoài trang lịch sử đang hiển thị (tách riêng theo groupId)
   const [resolvedEvidenceByGroup, setResolvedEvidenceByGroup] = useState({});
@@ -239,6 +248,25 @@ export default function ChatPanel({
       }
     };
   }, [abortBackgroundSyncs]);
+
+  useEffect(() => {
+    setEditingRoomName(false);
+    setRenameError(null);
+    setRenamingRoom(false);
+  }, [groupId]);
+
+  useEffect(() => {
+    if (groupDetail?.myRole !== 'owner') {
+      setEditingRoomName(false);
+      setRenameError(null);
+    }
+  }, [groupDetail?.myRole]);
+
+  useEffect(() => {
+    if (editingRoomName) {
+      renameInputRef.current?.focus();
+    }
+  }, [editingRoomName]);
 
   // Xóa trạng thái cục bộ theo phòng khi đổi tài khoản đang đăng nhập
   useEffect(() => {
@@ -1173,6 +1201,51 @@ export default function ChatPanel({
     });
   }
 
+  function startRenameRoom() {
+    setDraftRoomName(groupDetail?.name || '');
+    setRenameError(null);
+    setEditingRoomName(true);
+  }
+
+  function cancelRenameRoom() {
+    setEditingRoomName(false);
+    setRenameError(null);
+  }
+
+  async function handleSubmitRename(event) {
+    event.preventDefault();
+    if (renamingRoom || !groupId) return;
+    const trimmed = draftRoomName.trim();
+    if (!trimmed) {
+      setRenameError('Tên phòng không được để trống.');
+      renameInputRef.current?.focus();
+      return;
+    }
+    if (trimmed === (groupDetail?.name || '').trim()) {
+      setEditingRoomName(false);
+      setRenameError(null);
+      return;
+    }
+
+    setRenamingRoom(true);
+    setRenameError(null);
+    try {
+      const updated = await coreApi.updateGroup(token, groupId, { name: trimmed });
+      setEditingRoomName(false);
+      setRenameError(null);
+      await onGroupRenamed?.(updated);
+    } catch (err) {
+      if (err.status === 401) {
+        onSessionExpired?.(err.message);
+        return;
+      }
+      setRenameError(`${err.status ? `[${err.status}] ` : ''}${err.message}`);
+      renameInputRef.current?.focus();
+    } finally {
+      setRenamingRoom(false);
+    }
+  }
+
   if (!groupId || isDemo) {
     return (
       <section className="chat-panel empty-chat-state" aria-label="Khu vực hội thoại">
@@ -1249,17 +1322,91 @@ export default function ChatPanel({
           </span>
           <div className="chat-header-main">
             <div className="chat-title-row">
-              <h2 data-testid="chat-room-title">{roomName}</h2>
-              {groupDetail?.myRole && (
-                <span
-                  className={
-                    groupDetail.myRole === 'owner' ? 'role-pill owner' : 'role-pill member'
-                  }
+              {editingRoomName ? (
+                <form
+                  className="rename-room-form"
+                  noValidate
+                  onSubmit={handleSubmitRename}
+                  data-testid="rename-room-form"
                 >
-                  {groupDetail.myRole === 'owner' ? 'Chủ phòng' : 'Thành viên'}
-                </span>
+                  <input
+                    ref={renameInputRef}
+                    type="text"
+                    className="rename-room-input"
+                    aria-label="Tên phòng mới"
+                    required
+                    maxLength={120}
+                    value={draftRoomName}
+                    onChange={(e) => {
+                      setDraftRoomName(e.target.value);
+                      if (renameError) setRenameError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        cancelRenameRoom();
+                      }
+                    }}
+                    disabled={renamingRoom}
+                    aria-invalid={renameError ? 'true' : 'false'}
+                    aria-describedby={renameError ? renameErrorId : undefined}
+                    data-testid="rename-room-input"
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-xs"
+                    disabled={renamingRoom}
+                    data-testid="rename-room-save"
+                  >
+                    {renamingRoom ? 'Đang lưu...' : 'Lưu'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-xs"
+                    disabled={renamingRoom}
+                    onClick={cancelRenameRoom}
+                    data-testid="rename-room-cancel"
+                  >
+                    Hủy
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <h2 data-testid="chat-room-title">{roomName}</h2>
+                  {groupDetail?.myRole && (
+                    <span
+                      className={
+                        groupDetail.myRole === 'owner' ? 'role-pill owner' : 'role-pill member'
+                      }
+                    >
+                      {groupDetail.myRole === 'owner' ? 'Chủ phòng' : 'Thành viên'}
+                    </span>
+                  )}
+                  {groupDetail?.myRole === 'owner' && !isDemo && onGroupRenamed && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-xs"
+                      aria-label="Đổi tên phòng"
+                      onClick={startRenameRoom}
+                      data-testid="rename-room-btn"
+                    >
+                      <EditIcon size={12} />
+                      <span>Đổi tên</span>
+                    </button>
+                  )}
+                </>
               )}
             </div>
+            {renameError && (
+              <p
+                id={renameErrorId}
+                className="rename-room-error"
+                role="alert"
+                data-testid="rename-room-error"
+              >
+                {renameError}
+              </p>
+            )}
             <div className="chat-subtitle">
               <span>Group ID: {groupId}</span>
               {groupDetail?.myRole && (

@@ -657,6 +657,14 @@ export const coreApi = {
     return apiRequest(`/groups/${encodeURIComponent(groupId)}`, { token });
   },
 
+  updateGroup(token, groupId, { name }) {
+    return apiRequest(`/groups/${encodeURIComponent(groupId)}`, {
+      method: 'PATCH',
+      token,
+      body: { name: name.trim() },
+    });
+  },
+
   // Thành viên phòng & thêm bằng userId (Issue #25)
   listGroupMembers(token, groupId, { cursor, limit = 50 } = {}) {
     return apiRequest(
@@ -668,6 +676,31 @@ export const coreApi = {
   addGroupMember(token, groupId, { userId }) {
     return apiRequest(`/groups/${encodeURIComponent(groupId)}/memberships`, {
       method: 'POST',
+      token,
+      body: { userId: userId.trim() },
+    });
+  },
+
+  removeGroupMember(token, groupId, userId) {
+    return apiRequest(
+      `/groups/${encodeURIComponent(groupId)}/memberships/${encodeURIComponent(userId)}`,
+      {
+        method: 'DELETE',
+        token,
+      },
+    );
+  },
+
+  leaveGroup(token, groupId) {
+    return apiRequest(`/groups/${encodeURIComponent(groupId)}/memberships/me`, {
+      method: 'DELETE',
+      token,
+    });
+  },
+
+  transferGroupOwnership(token, groupId, { userId }) {
+    return apiRequest(`/groups/${encodeURIComponent(groupId)}/owner`, {
+      method: 'PATCH',
       token,
       body: { userId: userId.trim() },
     });
