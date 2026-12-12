@@ -2482,14 +2482,6 @@ dialog::backdrop {
    Personal User Calendar View ("Bảng lịch cá nhân")
    ========================================================================== */
 
-.demo-calendar-entry {
-  border-top: 1px dashed var(--border-strong);
-  padding-top: 0.85rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
 .empty-calendar-cta {
   margin-top: 0.65rem;
 }
