@@ -1,0 +1,8 @@
+........................................................................ [ 41%]
+.................................sss.................................... [ 83%]
+.............................                                            [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] BTL nhom 3\services\ai\tests\test_hybrid_ollama.py:363: Ollama local hoặc model qwen2.5:3b chưa sẵn sàng
+SKIPPED [1] BTL nhom 3\services\ai\tests\test_hybrid_ollama.py:390: Ollama local hoặc model qwen2.5:3b chưa sẵn sàng
+SKIPPED [1] BTL nhom 3\services\ai\tests\test_hybrid_ollama.py:413: Ollama local hoặc model qwen2.5:3b chưa sẵn sàng
+170 passed, 3 skipped in 16.40s

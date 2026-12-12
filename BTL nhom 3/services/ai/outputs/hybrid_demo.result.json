@@ -1,0 +1,16 @@
+{
+  "outcome": "scheduled",
+  "evidenceMessageIds": [
+    "dd000000-0000-4000-8000-000000000001",
+    "dd000000-0000-4000-8000-000000000002",
+    "dd000000-0000-4000-8000-000000000003"
+  ],
+  "reminder": {
+    "title": "Họp nhóm",
+    "startsAt": "2026-12-12T20:00:00+07:00",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "leadMinutes": 15,
+    "location": "Google Meet"
+  },
+  "question": null
+}

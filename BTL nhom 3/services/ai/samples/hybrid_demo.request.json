@@ -1,0 +1,27 @@
+{
+  "groupId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+  "triggerMessageId": "dd000000-0000-4000-8000-000000000004",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "messages": [
+    {
+      "id": "dd000000-0000-4000-8000-000000000001",
+      "seq": 1,
+      "text": "haha chào mn"
+    },
+    {
+      "id": "dd000000-0000-4000-8000-000000000002",
+      "seq": 2,
+      "text": "Tối mai 8h họp nhóm review sprint qua Google Meet nhé, nhắc trước 15 phút"
+    },
+    {
+      "id": "dd000000-0000-4000-8000-000000000003",
+      "seq": 3,
+      "text": "Ok chốt tối mai 8h qua Google Meet nhé"
+    },
+    {
+      "id": "dd000000-0000-4000-8000-000000000004",
+      "seq": 4,
+      "text": "@AI tạo lịch giúp nhóm"
+    }
+  ]
+}
