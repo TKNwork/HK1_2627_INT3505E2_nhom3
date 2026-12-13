@@ -2,6 +2,10 @@
 
 SmartSchedule được thiết kế để chuyển cuộc trao đổi trong phòng chat thành lịch nhắc chung. Khi thành viên gọi `@AI`, hệ thống phân tích các đề xuất, thay đổi và lời chốt. Core tạo lịch nhắc khi đủ thông tin hoặc trả về câu hỏi làm rõ. Theo thiết kế, Notification Service gửi thông báo qua Telegram cho các thành viên đã liên kết bot.
 
+## Bản bảo vệ tuần 15
+
+[Hướng dẫn cho cả nhóm (#103)](docs/13-ban-ung-vien-tuan-15.md) ghim commit `5c37de3`, cách tạo dữ liệu mẫu và chạy kiểm thử qua Gateway bằng Docker Compose. Dùng mốc này khi đối chiếu kết quả giữa các thành viên.
+
 ## Chạy nền tảng tuần 13
 
 Cần Docker Desktop với Docker Compose v2 trở lên và Python 3.12 để chạy bộ kiểm tra từ máy host. Từ bản clone mới, chạy trong PowerShell:
