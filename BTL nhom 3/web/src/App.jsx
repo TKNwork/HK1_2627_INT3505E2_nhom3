@@ -618,7 +618,6 @@ export default function App({
       <main>
         <AuthScreen
           onAuthenticated={handleAuthenticated}
-          onStartDemoMode={handleStartDemoMode}
           sessionNotice={sessionNotice}
         />
       </main>
