@@ -20,6 +20,20 @@
 
 Từ 5 lên 15 client, throughput tăng khoảng **19%**, còn p95 tăng **2,29 lần**. Dấu hiệu đáng theo dõi là độ trễ tăng nhanh khi số client tăng, dù cả 1.809 yêu cầu đều thành công. Để xác định nguyên nhân, đo riêng thời gian mở kết nối PostgreSQL, kiểm tra quyền và chạy truy vấn. Core hiện mở kết nối DB trong dependency của mỗi yêu cầu. Nếu số đo cho thấy phần mở kết nối chiếm tỷ trọng đáng kể, thử dùng pool và chạy lại cùng workload để đối chiếu. [Đường mở kết nối DB](../../../../services/core/app/database.py)
 
+## Kết quả trên commit ứng viên `5c37de3`
+
+Chạy ngày 2026-12-13 UTC sau khi #103 chốt SHA `5c37de35ecf84b56dde156d99fdc5b6adf0550fd`. Dùng nguyên script của lượt thử, fixture mới, cùng cổng loopback và cùng ba mức tải. Stack Compose riêng gồm Gateway, Core và PostgreSQL, với cùng phiên bản Docker, Nginx, Python và PostgreSQL như lượt thử.
+
+| Client đồng thời | Yêu cầu | p50 (ms) | p95 (ms) | Throughput (req/s) | Tỷ lệ lỗi |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 202 | 61.340 | 136.781 | 13.462 | 0% |
+| 5 | 514 | 137.680 | 227.457 | 34.066 | 0% |
+| 15 | 552 | 375.388 | 676.095 | 36.094 | 0% |
+
+Từ 5 lên 15 client, throughput tăng từ 34,066 lên 36,094 req/s, khoảng 6%, còn p95 tăng từ 227,457 lên 676,095 ms, gần 3 lần. Lượt ứng viên có throughput thấp hơn lượt thử ở cả ba mức. Hai SHA có cùng mã Core, Gateway và cấu hình Compose trên đường đo. Đây là hai lượt đo trên máy phát triển, chưa cô lập tải nền để kết luận hồi quy theo commit.
+
+[Kết quả JSON](candidate-5c37de3/summary.json) · [Dữ liệu từng yêu cầu](candidate-5c37de3/requests.csv) · [Mốc đã chốt trong #103](https://github.com/TKNwork/HK1_2627_INT3505E2_nhom3/issues/103).
+
 ## Chạy lại trên commit ứng viên
 
 Chạy từ thư mục dự án của commit cần đo, với [script benchmark](../../../../tests/benchmark_gateway_reminders.py) có sẵn trong checkout. Dùng tên project Compose và thư mục kết quả riêng cho mỗi đợt so sánh.
