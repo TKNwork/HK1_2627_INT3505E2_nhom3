@@ -1,6 +1,6 @@
 # 3. API contract · SmartSchedule
 
-Đặc tả các API HTTP của **Core Service** cho Design Review tuần 12. Web React gọi API qua Gateway. Phiên bản hiện tại dùng tiền tố `/api/v1`.
+Đặc tả các API HTTP của **Core Service** (Tuần 15 · nhánh `feat/room-member-management` sau khi gộp `main` / bản ứng viên [`5c37de3`](13-ban-ung-vien-tuan-15.md)). Web React gọi API qua Gateway với tiền tố `/api/v1`; xem [Quickstart & tổng quan API](15-quickstart-api.md) và [kịch bản chuyển đổi v1 → v2](14-chuyen-doi-api-v1-v2.md).
 
 OpenAPI tham chiếu tại [docs/api/openapi.yaml](api/openapi.yaml). Bản đặc tả có **31 thao tác**, gồm **27 thao tác trong phạm vi MVP mở rộng** và **4 thao tác Admin ngoài MVP** theo project brief. Tài liệu dùng tên trường JSON trong OpenAPI, ví dụ `text`, `sentAt`, `startsAt` và `leadMinutes`.
 
@@ -102,11 +102,12 @@ Chủ phòng chỉ có thể đổi giờ hoặc hủy khi lịch còn active. G
 
 | Tên | Vị trí và quy tắc |
 |---|---|
-| `userId`, `groupId`, `runId`, `reminderId` | Path, bắt buộc ở các URL có tham số tương ứng. |
+| `userId`, `groupId`, `runId`, `reminderId`, `eventId` | Path, bắt buộc ở các URL có tham số tương ứng. |
 | `replyToId` | Body của API gửi tin. Nếu có thì phải tham chiếu một tin trong cùng phòng. |
 | `triggerMessageId`, `focusMessageId` | Body của API gọi AI. Trường đầu chỉ tin chứa lệnh `@AI`. Trường thứ hai là tùy chọn (khi có phải là UUID hợp lệ, không truyền `null`) để chỉ ngữ cảnh cần tập trung; cả hai phải là tin do người dùng gửi trong phòng `{groupId}`. |
 | `Idempotency-Key` | Header đơn bắt buộc khi gọi AI, chuỗi dài 1–128 ký tự. Phạm vi khóa là `(requested_by, group_id, idempotency_key)`. Payload được chuẩn hóa về UUID chữ thường có gạch nối và `focusMessageId: null` khi vắng trường rồi so sánh JSONB theo ngữ nghĩa. Gửi lại cùng khóa và cùng payload trả `202` với `{id, status}` hiện tại của run cũ mà không xếp xử lý lại; dùng lại khóa với payload khác trả `409`. |
 | `Location` | Header phản hồi `202`, đường dẫn công khai tương đối qua Gateway `/api/v1/groups/{groupId}/analysis-runs/{runId}` để xem kết quả phân tích. |
+| `X-Request-ID` | Header phản hồi của thao tác xem kết quả phân tích (`/api/v1/groups/{groupId}/analysis-runs/{runId}`) chứa UUID tra log của lượt phân tích trong Core/AI. |
 | `If-Match`, `ETag` | Khi sửa hoặc hủy lịch, gửi phiên bản hiện tại dưới dạng `If-Match: "v2"`, với số phiên bản lấy từ `Reminder.version`. Core trả `ETag` mới nếu cập nhật thành công. |
 | `Set-Cookie` | Khi đăng nhập hoặc refresh, Core thiết lập cookie `refreshToken` có `HttpOnly`. Khi đăng xuất, Core thu hồi phiên và xóa cookie. |
 
@@ -177,5 +178,12 @@ Mỗi trang mặc định có tối đa **20 mục**. `limit` chấp nhận số
 | Thành viên phòng | `cursor`, `limit` | — | Thời điểm tham gia tăng dần, rồi ID tăng dần |
 | Tin nhắn | `after`, `limit` | — | `seq` tăng dần theo thứ tự gửi |
 | Lịch nhắc | `cursor`, `limit` | `status`: `active` hoặc `cancelled`. `from`, `to`: `date-time`. | `startsAt` tăng dần, rồi ID tăng dần |
+| Lịch cá nhân tự tạo | `cursor`, `limit` | `from`, `to` (`YYYY-MM-DD`), `category`, `done` (`bool`). | `date` tăng dần, `time` tăng dần, rồi ID tăng dần |
 
 Khi lọc lịch, `from` gồm mốc bắt đầu và `to` loại mốc kết thúc. Nếu gửi cả hai, `from` phải nhỏ hơn `to`. Ví dụ `GET /api/v1/groups/{groupId}/reminders?status=active&limit=20` lấy trang đầu các lịch đang hoạt động.
+
+## Quickstart và tài liệu liên quan
+
+- [Quickstart và tổng quan API (#108)](15-quickstart-api.md): hướng dẫn người mới khởi động bản ứng viên `5c37de3`, xác thực, gọi `@AI`, theo `Location` và đọc kết quả lịch nhắc; kèm đối tượng sử dụng, use case, giá trị, KPI và hướng phát triển.
+- [OpenAPI 3.1.1](api/openapi.yaml) và Swagger live tại `http://127.0.0.1:8080/docs` (27 thao tác live trên nhánh hiện tại; 23 thao tác live trên bản ứng viên `5c37de3`).
+- [Chuyển API danh sách lịch từ v1 sang v2 (#107)](14-chuyen-doi-api-v1-v2.md): kịch bản thay đổi hợp đồng và cách giữ tương thích cho Web.
