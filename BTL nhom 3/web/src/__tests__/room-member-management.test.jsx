@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App.jsx';
@@ -455,6 +455,56 @@ describe('Room Member Management (kick, transfer ownership, leave, auto-delete)'
     );
     expect(screen.getByTestId('topbar-notice')).not.toHaveTextContent('tự động bị xóa');
     expect(server.groups.has(GROUP_ID)).toBe(false);
+  });
+
+  it.each(['detail', 'members'])('Giữ nguyên phòng mới khi phản hồi %s từ phòng cũ về muộn', async (responseType) => {
+    const server = createRoomManagementMockServer();
+    const otherRoom = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    server.groups.set(otherRoom, {
+      id: otherRoom,
+      name: 'Phòng khác',
+      inviteCode: 'invite-other-room',
+    });
+    server.memberships.set(otherRoom + ':' + OWNER_ID, {
+      id: '90000000-0000-4000-8000-000000000004',
+      groupId: otherRoom,
+      userId: OWNER_ID,
+      role: 'owner',
+      joinedAt: '2026-12-01T09:00:00+07:00',
+    });
+
+    let releaseResponse;
+    const delay = new Promise((resolve) => {
+      releaseResponse = resolve;
+    });
+    const path = '/api/v1/groups/' + GROUP_ID + (responseType === 'members' ? '/memberships' : '');
+    let responseWaiting = false;
+    vi.stubGlobal('fetch', vi.fn(async (input, init) => {
+      const isTransferRefresh = server.memberships.get(GROUP_ID + ':' + OWNER_ID)?.role === 'member';
+      const response = await server.fetchHandler(input, init);
+      if (isTransferRefresh && (init?.method || 'GET') === 'GET'
+          && new URL(input, window.location.origin).pathname === path) {
+        responseWaiting = true;
+        await delay;
+      }
+      return response;
+    }));
+
+    const user = userEvent.setup();
+    render(<App />);
+    await loginAndOpenRoom(user, 'owner@smartschedule.example.com');
+    await user.click(screen.getByTestId('transfer-owner-btn-' + MEMBER_ID));
+    const dialog = await screen.findByTestId('member-action-dialog');
+    await user.click(within(dialog).getByTestId('member-action-confirm-btn'));
+    await waitFor(() => expect(responseWaiting).toBe(true));
+
+    await user.click(screen.getByTestId('room-item-' + otherRoom));
+    await waitFor(() => expect(screen.getByTestId('owner-invite-box')).toHaveTextContent('invite-other-room'));
+    await act(async () => releaseResponse());
+
+    expect(screen.getByTestId('owner-invite-box')).toHaveTextContent('invite-other-room');
+    expect(screen.getByTestId('rename-room-btn')).toBeInTheDocument();
+    expect(within(screen.getByTestId('members-list')).queryByText('Thành viên A')).not.toBeInTheDocument();
   });
 
   it('Chủ phòng đổi tên phòng inline (validate tên rỗng, hủy giữ nguyên, lưu cập nhật cả header và sidebar); thành viên không thấy nút đổi tên', async () => {

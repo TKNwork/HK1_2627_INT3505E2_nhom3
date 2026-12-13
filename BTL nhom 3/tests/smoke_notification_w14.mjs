@@ -17,7 +17,7 @@ const env = {
   AI_API_KEY: '',
   TELEGRAM_BOT_TOKEN: '',
   TELEGRAM_BOT_USERNAME: '',
-  NOTIFICATION_INTERNAL_API_KEY: '',
+  NOTIFICATION_INTERNAL_API_KEY: randomUUID(),
 };
 const composeArgs = ['compose', '-p', project, '-f', 'compose.yaml', '-f', 'tests/compose.notification-w14.yaml'];
 

@@ -1,14 +1,17 @@
 import os
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Annotated
+from uuid import UUID
 
 import psycopg
 import yaml
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.staticfiles import StaticFiles
 
-from . import analysis_processor, analysis_queue, analysis_runs, auth, calendar, reminders, rooms
+from . import analysis_processor, analysis_queue, analysis_runs, auth, calendar, database, reminders, rooms
 from .database import connect
 from .errors import register_error_handlers
 
@@ -54,6 +57,25 @@ def health():
     except (psycopg.Error, KeyError, RuntimeError):
         raise HTTPException(status_code=503, detail="Core DB hoặc migration chưa sẵn sàng.") from None
     return {"status": "ok", "database": "ready"}
+
+
+@app.get("/internal/v1/groups/{group_id}/members/{user_id}", include_in_schema=False)
+def notification_membership(
+    group_id: UUID,
+    user_id: UUID,
+    key: Annotated[str | None, Header(alias="X-Internal-Api-Key")] = None,
+):
+    expected = os.environ.get("NOTIFICATION_INTERNAL_API_KEY", "")
+    if not expected:
+        raise HTTPException(503, "API nội bộ chưa được cấu hình.")
+    if not key or not secrets.compare_digest(key.encode(), expected.encode()):
+        raise HTTPException(401, "Khóa API nội bộ không hợp lệ.")
+    with database.connect() as db:
+        member = db.execute(
+            "SELECT 1 FROM memberships WHERE group_id = %s AND user_id = %s",
+            (group_id, user_id),
+        ).fetchone()
+    return {"member": member is not None}
 
 
 def foundation_openapi():
