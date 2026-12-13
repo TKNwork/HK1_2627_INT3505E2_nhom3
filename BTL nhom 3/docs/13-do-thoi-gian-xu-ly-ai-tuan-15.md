@@ -1,6 +1,6 @@
 # Đo thời gian xử lý bất đồng bộ của `@AI` (T15-12 · Issue #105)
 
-> **Lưu ý về mốc commit:** Số liệu dưới đây là **kết quả đo thật end-to-end (Gateway → Core → AI → Ollama)** trên commit hiện tại `a1d6b9b` (nhánh `feat/t15-12-async-ai-latency`). Khi Issue `#103` chốt SHA ứng viên khác, chỉ cần checkout đúng SHA đó và chạy lại bộ lệnh 1 bước ở mục 2 để cập nhật số liệu chính thức.
+> **Mốc đo chính thức:** Số liệu dưới đây là **kết quả đo thật end-to-end (Gateway → Core → AI → Ollama)** trên bản ứng viên do Issue `#103` chốt: SHA `5c37de35ecf84b56dde156d99fdc5b6adf0550fd`. Mã nguồn chạy của Core, AI, Gateway và `compose.yaml` trên nhánh đo không khác mốc này (chỉ thêm file benchmark của #105).
 
 ## 1. Phạm vi và chỉ số đo
 
@@ -81,10 +81,13 @@ docker compose up -d --force-recreate --wait core ai gateway
 
 | Hạng mục | Giá trị |
 | --- | --- |
-| Mã commit (`git rev-parse --short HEAD`) | `a1d6b9b` (nhánh `feat/t15-12-async-ai-latency`) |
-| Thời điểm đo (UTC) | `2026-12-11T07:46:38Z` – `2026-12-11T07:48:31Z` |
+| Mốc bản ứng viên (Issue `#103`) | `5c37de35ecf84b56dde156d99fdc5b6adf0550fd` |
+| Đối chiếu mã nguồn chạy | `git diff 5c37de3..HEAD -- services/core services/ai gateway compose.yaml` chỉ chứa `services/ai/benchmark_async_latency.py` và `services/ai/tests/test_benchmark_async_latency.py` (file của #105); Core, Gateway và `compose.yaml` không đổi so với mốc ứng viên |
+| Commit nhánh đo (`gitCommit` trong JSON) | `65449f7` (nhánh `feat/t15-12-async-ai-latency`, đã merge `origin/main`) |
+| Thời điểm đo (UTC) | `2026-12-13T08:41:16Z` – `2026-12-13T08:43:37Z` |
 | Phần cứng máy đo | `11th Gen Intel(R) Core(TM) i7-11850H @ 2.50GHz`, RAM `15.3 GB`, Ollama chạy `100% GPU` (`2.2 GB` VRAM, context `4096`) |
-| Phiên bản Docker / Ollama | Docker Engine `29.10.1` / Ollama `0.40.21` |
+| Phiên bản Docker / Ollama | Docker Engine `29.10.1` / Ollama `0.40.22` |
+| Môi trường Compose | `docker compose -p ss103 --env-file .env.example`; `CORE_JWT_SECRET` sinh ngẫu nhiên trong phiên; `TELEGRAM_BOT_TOKEN`, `AI_API_KEY` để trống; seed bằng `python -m app.seed` |
 | `AI_ENGINE` mặc định / khi đo hybrid | `rule` (mặc định) / `hybrid` (đo đối chiếu) |
 | `AI_TIMEOUT_SECONDS` | `15` (`rule`) / `75` (`hybrid`) |
 | `OLLAMA_MODEL` | `qwen2.5:3b` (`357c53fb659c`, 1.9 GB) |
@@ -97,9 +100,9 @@ docker compose up -d --force-recreate --wait core ai gateway
 
 | Chế độ / Pha | Số lượt | `acceptMs` (min / avg / p95 / max) | `postAcceptMs` (min / avg / p95 / max) | `totalMs` (min / avg / p95 / max) | Trạng thái (`completed`/`failed`/`timeout`) | Fallback / Ghi chú |
 | --- | ---: | --- | --- | --- | --- | --- |
-| `rule` (`standard`) | 15 (5×3) | `19.29 / 21.63 / 24.72 / 30.40` | `135.51 / 148.55 / 166.36 / 177.60` | `155.48 / 170.18 / 188.29 / 199.90` | `15 / 0 / 0` (`15/15` khớp outcome) | Không dùng Ollama (`fallback=False`) |
-| `hybrid` (`cold`) | 3 (1×3) | `20.48 / 21.19 / 21.69 / 21.73` | `1159.09 / 5442.27 / 12366.64 / 13562.34` | `1180.82 / 5463.46 / 12387.22 / 13582.83` | `3 / 0 / 0` (`3/3` khớp outcome) | Không timeout, không fallback (`fallback=False`); ca đầu nạp model mất `13.58s` |
-| `hybrid` (`warm`) | 9 (3×3) | `18.43 / 23.30 / 37.57 / 47.05` | `1123.37 / 2003.89 / 3158.59 / 3271.78` | `1141.80 / 2027.19 / 3178.08 / 3291.60` | `9 / 0 / 0` (`9/9` khớp outcome) | Không timeout, không fallback (`fallback=False`) |
+| `rule` (`standard`) | 15 (5×3) | `17.13 / 25.33 / 38.73 / 38.84` | `39.78 / 143.37 / 162.66 / 173.76` | `58.08 / 168.69 / 195.36 / 205.78` | `15 / 0 / 0` (`15/15` khớp outcome) | Không dùng Ollama (`fallback=False`) |
+| `hybrid` (`cold`) | 3 (1×3) | `19.06 / 22.78 / 26.34 / 26.77` | `1204.20 / 33270.20 / 58105.99 / 60306.69` | `1223.26 / 33292.98 / 58132.33 / 60333.45` | `3 / 0 / 0` (`3/3` khớp outcome) | **Có fallback** (`fallback=True`): lượt `resolved` chạm `OLLAMA_TIMEOUT=60s`, log AI ghi `Hybrid LLM fallback: LLMClientError`, kết quả vẫn đúng nhờ bộ luật |
+| `hybrid` (`warm`) | 9 (3×3) | `18.22 / 20.69 / 27.27 / 32.21` | `1165.31 / 1889.04 / 2919.99 / 3010.49` | `1183.56 / 1909.73 / 2944.76 / 3030.31` | `9 / 0 / 0` (`9/9` khớp outcome) | Không timeout, không fallback (`fallback=False`) |
 
 ### 4.1. Bảng chi tiết từng lượt — `rule` (`standard`, 15 lượt)
 
@@ -107,21 +110,21 @@ Nguồn: [rule-standard.json](assets/do-thoi-gian-ai-tuan-15/rule-standard.json)
 
 | Lượt | Kịch bản | Trạng thái | Outcome | `acceptMs` | `postAcceptMs` | `totalMs` | Số lần poll | `errorCode` |
 | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | --- |
-| 1 | `resolved` | `completed` | `scheduled` | 22.29 | 177.60 | 199.90 | 2 | `-` |
-| 2 | `clarify` | `completed` | `needs_clarification` | 19.97 | 135.51 | 155.48 | 2 | `-` |
-| 3 | `no_action` | `completed` | `no_action` | 20.98 | 136.16 | 157.14 | 2 | `-` |
-| 4 | `resolved` | `completed` | `scheduled` | 19.29 | 136.47 | 155.76 | 2 | `-` |
-| 5 | `clarify` | `completed` | `needs_clarification` | 21.37 | 158.33 | 179.70 | 2 | `-` |
-| 6 | `no_action` | `completed` | `no_action` | 20.95 | 144.46 | 165.41 | 2 | `-` |
-| 7 | `resolved` | `completed` | `scheduled` | 20.76 | 152.93 | 173.68 | 2 | `-` |
-| 8 | `clarify` | `completed` | `needs_clarification` | 20.71 | 152.81 | 173.52 | 2 | `-` |
-| 9 | `no_action` | `completed` | `no_action` | 21.76 | 161.55 | 183.31 | 2 | `-` |
-| 10 | `resolved` | `completed` | `scheduled` | 20.66 | 139.34 | 160.01 | 2 | `-` |
-| 11 | `clarify` | `completed` | `needs_clarification` | 21.11 | 136.73 | 157.84 | 2 | `-` |
-| 12 | `no_action` | `completed` | `no_action` | 30.40 | 138.95 | 169.35 | 2 | `-` |
-| 13 | `resolved` | `completed` | `scheduled` | 21.87 | 153.21 | 175.08 | 2 | `-` |
-| 14 | `clarify` | `completed` | `needs_clarification` | 21.15 | 151.71 | 172.87 | 2 | `-` |
-| 15 | `no_action` | `completed` | `no_action` | 21.16 | 152.44 | 173.60 | 2 | `-` |
+| 1 | `resolved` | `completed` | `scheduled` | 29.50 | 153.74 | 183.24 | 2 | `-` |
+| 2 | `clarify` | `completed` | `needs_clarification` | 18.30 | 39.78 | 58.08 | 1 | `-` |
+| 3 | `no_action` | `completed` | `no_action` | 18.09 | 144.56 | 162.64 | 2 | `-` |
+| 4 | `resolved` | `completed` | `scheduled` | 38.68 | 151.13 | 189.81 | 2 | `-` |
+| 5 | `clarify` | `completed` | `needs_clarification` | 30.54 | 152.20 | 182.73 | 2 | `-` |
+| 6 | `no_action` | `completed` | `no_action` | 17.13 | 144.35 | 161.48 | 2 | `-` |
+| 7 | `resolved` | `completed` | `scheduled` | 32.92 | 141.33 | 174.24 | 2 | `-` |
+| 8 | `clarify` | `completed` | `needs_clarification` | 28.48 | 147.97 | 176.45 | 2 | `-` |
+| 9 | `no_action` | `completed` | `no_action` | 38.84 | 152.05 | 190.89 | 2 | `-` |
+| 10 | `resolved` | `completed` | `scheduled` | 18.53 | 150.29 | 168.82 | 2 | `-` |
+| 11 | `clarify` | `completed` | `needs_clarification` | 17.91 | 144.46 | 162.36 | 2 | `-` |
+| 12 | `no_action` | `completed` | `no_action` | 22.57 | 157.91 | 180.48 | 2 | `-` |
+| 13 | `resolved` | `completed` | `scheduled` | 17.30 | 148.70 | 166.00 | 2 | `-` |
+| 14 | `clarify` | `completed` | `needs_clarification` | 19.11 | 148.28 | 167.39 | 2 | `-` |
+| 15 | `no_action` | `completed` | `no_action` | 32.02 | 173.76 | 205.78 | 2 | `-` |
 
 ### 4.2. Bảng chi tiết từng lượt — `hybrid` (Cold Start vs Warm, 12 lượt)
 
@@ -129,42 +132,48 @@ Nguồn: [hybrid-cold.json](assets/do-thoi-gian-ai-tuan-15/hybrid-cold.json) · 
 
 | Pha | Lượt | Kịch bản | Trạng thái | Outcome | `acceptMs` | `postAcceptMs` | `totalMs` | Số lần poll | `errorCode` |
 | --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | --- |
-| `cold` | 1 | `resolved` | `completed` | `scheduled` | 20.48 | 13562.34 | 13582.83 | 60 | `-` |
-| `cold` | 2 | `clarify` | `completed` | `needs_clarification` | 21.35 | 1605.37 | 1626.72 | 8 | `-` |
-| `cold` | 3 | `no_action` | `completed` | `no_action` | 21.73 | 1159.09 | 1180.82 | 6 | `-` |
-| `warm` | 1 | `resolved` | `completed` | `scheduled` | 19.82 | 3271.78 | 3291.60 | 15 | `-` |
-| `warm` | 2 | `clarify` | `completed` | `needs_clarification` | 20.09 | 1600.09 | 1620.17 | 8 | `-` |
-| `warm` | 3 | `no_action` | `completed` | `no_action` | 20.89 | 1185.49 | 1206.38 | 6 | `-` |
-| `warm` | 4 | `resolved` | `completed` | `scheduled` | 18.99 | 2988.81 | 3007.80 | 14 | `-` |
-| `warm` | 5 | `clarify` | `completed` | `needs_clarification` | 47.05 | 1859.22 | 1906.27 | 9 | `-` |
-| `warm` | 6 | `no_action` | `completed` | `no_action` | 19.99 | 1185.92 | 1205.91 | 6 | `-` |
-| `warm` | 7 | `resolved` | `completed` | `scheduled` | 21.14 | 2971.75 | 2992.89 | 14 | `-` |
-| `warm` | 8 | `clarify` | `completed` | `needs_clarification` | 23.34 | 1848.58 | 1871.92 | 9 | `-` |
-| `warm` | 9 | `no_action` | `completed` | `no_action` | 18.43 | 1123.37 | 1141.80 | 6 | `-` |
+| `cold` | 1 | `resolved` | `completed` | `scheduled` | 26.77 | 60306.69 | 60333.45 | 261 | `-` |
+| `cold` | 2 | `clarify` | `completed` | `needs_clarification` | 22.52 | 38299.72 | 38322.24 | 166 | `-` |
+| `cold` | 3 | `no_action` | `completed` | `no_action` | 19.06 | 1204.20 | 1223.26 | 6 | `-` |
+| `warm` | 1 | `resolved` | `completed` | `scheduled` | 32.21 | 2784.23 | 2816.44 | 13 | `-` |
+| `warm` | 2 | `clarify` | `completed` | `needs_clarification` | 18.69 | 1639.70 | 1658.39 | 8 | `-` |
+| `warm` | 3 | `no_action` | `completed` | `no_action` | 18.22 | 1165.34 | 1183.56 | 6 | `-` |
+| `warm` | 4 | `resolved` | `completed` | `scheduled` | 19.75 | 2782.03 | 2801.77 | 13 | `-` |
+| `warm` | 5 | `clarify` | `completed` | `needs_clarification` | 19.86 | 1624.79 | 1644.65 | 8 | `-` |
+| `warm` | 6 | `no_action` | `completed` | `no_action` | 18.90 | 1165.31 | 1184.21 | 6 | `-` |
+| `warm` | 7 | `resolved` | `completed` | `scheduled` | 19.82 | 3010.49 | 3030.31 | 14 | `-` |
+| `warm` | 8 | `clarify` | `completed` | `needs_clarification` | 19.09 | 1637.50 | 1656.59 | 8 | `-` |
+| `warm` | 9 | `no_action` | `completed` | `no_action` | 19.67 | 1191.94 | 1211.61 | 6 | `-` |
 
 ---
 
 ## 5. Đối chiếu Cold Start vs Warm, Timeout và Fallback
 
-1. **Độ trễ nhận `202 Accepted` (`acceptMs`) hoàn toàn tách khỏi độ trễ AI:**
-   - Ở cả 3 pha (`rule`, `hybrid cold`, `hybrid warm`), thời gian nhận `202 Accepted` luôn giữ ổn định quanh **18–47 ms** (trung bình `21.19–23.30 ms`). Điều này xác nhận kiến trúc bất đồng bộ (`POST` ghi hàng đợi `analysis_runs` → trả `202` + `Location` ngay, `Dispatcher` nền gọi AI sau) không làm nghẽn phản hồi HTTP đầu vào.
+1. **Độ trễ nhận `202 Accepted` (`acceptMs`) tách khỏi độ trễ AI:**
+   - Ở cả 3 pha, `acceptMs` chỉ khoảng **17–39 ms** (trung bình `20.69–25.33 ms`), kể cả khi lượt `hybrid cold` chờ tới ~60 giây. `POST` ghi hàng đợi `analysis_runs` rồi trả `202` + `Location` ngay, Dispatcher nền gọi AI sau nên HTTP đầu vào không bị nghẽn.
 2. **Chênh lệch Cold Start vs Warm ở chế độ `hybrid`:**
-   - Ở lượt #1 của pha `cold` (`resolved`, khi `ollama ps` trống trước lúc chạy), tổng thời gian chờ lên tới **`13.582,83 ms` (~13,58 giây, 60 lần poll)** vì Ollama phải nạp `qwen2.5:3b` (2.2 GB) vào GPU trước khi sinh JSON.
-   - Ngay từ lượt #2 cùng pha (`clarify`: `1.626,72 ms`) và trong toàn bộ pha `warm` (9 lượt), `totalMs` giảm xuống trung bình **`2.027,19 ms`** (~2,03 giây):
-     - `resolved` (warm, 3 lượt): `2.992,89 – 3.291,60 ms` (nhanh hơn **~4,4 lần** so với lượt cold `13.582,83 ms`).
-     - `clarify` (warm, 3 lượt): `1.620,17 – 1.906,27 ms`.
-     - `no_action` (warm, 3 lượt): `1.141,80 – 1.206,38 ms`.
-   - So với `rule` (trung bình `170,18 ms`, 2 lần poll với chu kỳ `0.1s`), `hybrid` warm chậm hơn khoảng **12 lần**, còn `hybrid` cold (ca đầu) chậm hơn khoảng **80 lần**.
-   - So với máy chỉ chạy CPU ở [12-kiem-thu-ai-tuan-15.md](12-kiem-thu-ai-tuan-15.md) (cold start chạm timeout `60s`, warm `8.6s–17.5s`), máy có GPU chạy nhanh hơn rõ rệt và không chạm ngưỡng timeout.
+   - Lượt #1 của pha `cold` (`resolved`, `ollama ps` trống trước khi chạy) mất **`60.333,45 ms` (~60,3 giây, 261 lần poll)**, đúng bằng ngưỡng `OLLAMA_TIMEOUT=60s`. Log AI ghi `Hybrid LLM fallback: LLMClientError`, tức Ollama chưa kịp trả lời nên AI quay về bộ luật. Run vẫn `completed` với `outcome=scheduled`.
+   - Lượt #2 (`clarify`) mất `38.322,24 ms`, log không có thêm dòng fallback. Nhiều khả năng yêu cầu này chờ model nạp xong nên hoàn tất không qua fallback. Phép đo không tách riêng nguyên nhân, nên đây chỉ là suy luận.
+   - Lượt #3 (`no_action`) còn `1.223,26 ms` khi model đã sẵn sàng.
+   - Trong pha `warm` (9 lượt), `totalMs` trung bình **`1.909,73 ms`** (~1,91 giây):
+     - `resolved` (3 lượt): `2.801,77 – 3.030,31 ms` (nhanh hơn khoảng **20 lần** so với lượt cold `60.333,45 ms`).
+     - `clarify` (3 lượt): `1.644,65 – 1.658,39 ms`.
+     - `no_action` (3 lượt): `1.183,56 – 1.211,61 ms`.
+   - So với `rule` (trung bình `168,69 ms`), `hybrid` warm chậm hơn khoảng **11 lần**; lượt `hybrid` cold đầu tiên chậm hơn khoảng **360 lần**.
+   - So với máy chỉ chạy CPU ở [12-kiem-thu-ai-tuan-15.md](12-kiem-thu-ai-tuan-15.md) (cold start chạm timeout `60s`, warm `8.6s–17.5s`), máy có GPU ở pha warm nhanh hơn rõ rệt. Riêng cold start trên máy này vẫn chạm `OLLAMA_TIMEOUT` ở lần đo chính thức.
 3. **Timeout và Fallback:**
-   - Cả 27/27 lượt qua 3 pha đều trả `completed`, `0` lượt `failed`, `0` lượt `timeout`, `27/27` khớp đúng `outcome` kỳ vọng.
-   - Đối chiếu log container AI (`hybrid-cold-ai.log` có 3 dòng `POST /internal/analyze 200 OK`, `hybrid-warm-ai.log` có 9 dòng `POST /internal/analyze 200 OK`): **không có bất kỳ dòng `Hybrid LLM fallback` nào**.
-4. **Khuyến nghị vận hành:** Giữ `AI_ENGINE=rule` làm mặc định cho bản bảo vệ; khi demo có kiểm soát ở chế độ `hybrid`, nên nạp sẵn model (`ollama run qwen2.5:3b` hoặc chạy 1 lượt warm-up) trước buổi demo để tránh độ trễ cold start ~13,6s (hoặc chạm timeout trên máy không có GPU).
+   - 27/27 lượt qua 3 pha đều `completed`, `0` lượt `failed`, `0` lượt `timeout` (so với `--wait-timeout`), `27/27` khớp `outcome` kỳ vọng.
+   - Đối chiếu log container AI: `hybrid-cold-ai.log` có 3 dòng `POST /internal/analyze 200 OK` và **1 dòng** `Hybrid LLM fallback: LLMClientError`; `hybrid-warm-ai.log` có 9 dòng `200 OK` và **0** dòng fallback.
+   - Hệ quả: `AI_TIMEOUT_SECONDS=75` đủ để AI vẫn kịp fallback sau khi `OLLAMA_TIMEOUT=60` hết hạn, nên người dùng vẫn nhận kết quả đúng sau khoảng 60 giây thay vì lỗi.
+4. **Khuyến nghị vận hành:** Giữ `AI_ENGINE=rule` làm mặc định cho bản bảo vệ. Khi demo có kiểm soát ở chế độ `hybrid`, cần nạp sẵn model (`ollama run qwen2.5:3b` hoặc chạy một lượt warm-up) trước buổi demo, vì lượt cold đầu tiên có thể mất tới ~60 giây và rơi vào fallback.
 
 ## 6. Kiểm chứng tự động script đo
 
-- Unit test [test_benchmark_async_latency.py](../services/ai/tests/test_benchmark_async_latency.py) (mock HTTP server): `3 passed`.
-- Hồi quy toàn bộ AI (`python -m pytest "BTL nhom 3/services/ai/tests" -q`): `173 passed, 3 skipped`.
+- Unit test [test_benchmark_async_latency.py](../services/ai/tests/test_benchmark_async_latency.py) (mock HTTP server), chạy bằng `python -m pytest "BTL nhom 3/services/ai/tests/test_benchmark_async_latency.py" -v` (Python `3.13.16`, pytest `9.1.1`): `3 passed in 1.96s`.
+  - `test_summarize_latencies_stats`: PASSED
+  - `test_benchmark_end_to_end_with_mock_server`: PASSED
+  - `test_benchmark_records_timeout_when_poll_never_completes`: PASSED
+- Chưa chạy lại hồi quy toàn bộ `services/ai/tests` trong phiên đo chính thức này.
 
 ## 7. Danh mục log thô đính kèm
 
