@@ -1,0 +1,54 @@
+{
+  "commit": "a1d6b9b28019f4b780748792fb62b068be24e4fc",
+  "started_at_utc": "2026-12-12T10:44:20.184835+00:00",
+  "route": "GET /api/v1/groups/{groupId}/reminders?status=active&limit=20",
+  "gateway": "http://127.0.0.1:19104",
+  "fixture": {
+    "group_id": "89f38aee-1925-4612-8ab8-7e47d9476189",
+    "active_reminders": 50,
+    "page_size": 20
+  },
+  "warmup_seconds_per_stage": 5,
+  "measurement_seconds_per_stage": 15,
+  "request_timeout_seconds": 5,
+  "host": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "logical_cpus": 18
+  },
+  "stages": [
+    {
+      "clients": 1,
+      "elapsed_seconds": 15.0339,
+      "requests": 276,
+      "successful": 276,
+      "errors": {},
+      "p50_ms": 49.228,
+      "p95_ms": 84.059,
+      "throughput_requests_per_second": 18.359,
+      "error_rate_percent": 0.0
+    },
+    {
+      "clients": 5,
+      "elapsed_seconds": 15.0396,
+      "requests": 697,
+      "successful": 697,
+      "errors": {},
+      "p50_ms": 103.032,
+      "p95_ms": 151.486,
+      "throughput_requests_per_second": 46.344,
+      "error_rate_percent": 0.0
+    },
+    {
+      "clients": 15,
+      "elapsed_seconds": 15.1502,
+      "requests": 836,
+      "successful": 836,
+      "errors": {},
+      "p50_ms": 264.649,
+      "p95_ms": 346.641,
+      "throughput_requests_per_second": 55.181,
+      "error_rate_percent": 0.0
+    }
+  ]
+}

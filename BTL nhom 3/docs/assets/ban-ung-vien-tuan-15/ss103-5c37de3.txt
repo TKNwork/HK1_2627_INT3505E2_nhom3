@@ -1,0 +1,144 @@
+5c37de35ecf84b56dde156d99fdc5b6adf0550fd
+Docker Compose version v5.3.0
+Python 3.12.16
+v22.24.0
+rule
+15
+postgres (PostgreSQL) 17.12
+Redis server v=7.4.11 sha=00000000:0 malloc=jemalloc-5.3.0 bits=64 build=40ff01a501d8e4b6
+SERVICE               STATUS
+ai                    Up 38 seconds (healthy)
+core                  Up 31 seconds (healthy)
+core-db               Up 38 seconds (healthy)
+core-outbox           Up 27 seconds
+gateway               Up 27 seconds (healthy)
+notification          Up 31 seconds (healthy)
+notification-db       Up 38 seconds (healthy)
+notification-worker   Up 31 seconds
+redis                 Up 38 seconds (healthy)
+web                   Up 23 seconds (healthy)
+PASS #14, #16, #17: registration, concurrent refresh 200/401, rotation and logout
+PASS #15: current account 200 and missing or invalid token 401
+PASS #18, #19, #20: invite join, group pagination and isolation, owner-only invite code
+PASS #21: membership pagination, display names, access control and invalid query
+PASS chat regression: add-member contention, send, reply, history pagination and outsider 403
+Core E2E passed: login, persistence, concurrent membership, errors, pagination and live Swagger.
+smoke_user_calendar OK: {"personalEventId": "3cfbb8b0-e85b-4cfb-863c-35a3645ab21f", "manualRoomReminderId": "b2d063c2-a558-43c0-8df2-6728cd0a2101", "aiReminderId": "43ef3802-aa5e-4a8f-ba6e-afc7279c3c36"}
+/api/v1/groups/21beca29-3320-43fd-b260-dc210ba6221f/analysis-runs/0c64e92d-6d54-4e5b-b377-0e817b3be663 {"id": "0c64e92d-6d54-4e5b-b377-0e817b3be663", "status": "completed", "outcome": "scheduled", "evidenceMessageIds": ["4ec31961-064c-4a85-80de-117834433722"], "reminderId": "06c4053c-9066-44f7-8230-b1e665bb8178", "question": null, "errorCode": null}
+/api/v1/groups/7a093608-c4a8-4f6d-bec1-482c7d629f0c/analysis-runs/154f8815-d93d-4312-9c02-6731e3ca8106 {"id": "154f8815-d93d-4312-9c02-6731e3ca8106", "status": "completed", "outcome": "needs_clarification", "evidenceMessageIds": ["9d3b75f2-ff0b-483c-92f8-5b0587532f82", "0f63626f-38cf-433d-a536-9957293e1a2c"], "reminderId": null, "question": "Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12?", "errorCode": null}
+/api/v1/groups/4c85fa9a-705e-414a-9efe-5469474d76b8/analysis-runs/2489a872-c89b-4920-a4ae-badf4f6af3dc {"id": "2489a872-c89b-4920-a4ae-badf4f6af3dc", "status": "completed", "outcome": "no_action", "evidenceMessageIds": [], "reminderId": null, "question": null, "errorCode": null}
+POST /users registerUser live
+POST /sessions createSession live
+POST /sessions/refresh refreshSession live
+GET /me getMe live
+DELETE /sessions/current deleteCurrentSession live
+GET /admin/users listUsers admin
+PATCH /admin/users/{userId} updateUserStatus admin
+GET /admin/users/{userId} getAdminUser admin
+DELETE /admin/users/{userId} deleteAdminUser admin
+POST /groups createGroup live
+POST /memberships joinGroup live
+GET /me/groups listMyGroups live
+GET /groups/{groupId} getGroup live
+GET /groups/{groupId}/memberships listGroupMembers live
+POST /groups/{groupId}/memberships addGroupMember live
+POST /groups/{groupId}/messages createMessage live
+GET /groups/{groupId}/messages listMessages live
+POST /groups/{groupId}/analysis-runs createAnalysisRun live
+GET /groups/{groupId}/analysis-runs/{runId} getAnalysisRun live
+GET /me/calendar getMyCalendar live
+GET /me/calendar-events listMyCalendarEvents live
+POST /me/calendar-events createMyCalendarEvent live
+PATCH /me/calendar-events/{eventId} updateMyCalendarEvent live
+DELETE /me/calendar-events/{eventId} deleteMyCalendarEvent live
+POST /groups/{groupId}/reminders createReminder live
+GET /groups/{groupId}/reminders listReminders live
+PATCH /groups/{groupId}/reminders/{reminderId} updateReminder live
+
+> smartschedule-web@0.1.0 test:live:w14
+> node tests/live_web_e2e_w14.mjs
+
+[1/7] Kiểm tra trang Web React và /health tại http://127.0.0.1:5173...
+[2/7] Khởi tạo 3 phiên độc lập (owner, member, outsider) qua /api/v1/sessions...
+[3/7] Tạo phòng mới (nhánh scheduled) và cho member tham gia bằng inviteCode...
+[4/7] Gửi hội thoại chốt 10h, gọi @AI (kèm kiểm tra Idempotency-Key), poll Location và đối chiếu lịch v1...
+[5/7] Owner đổi giờ (If-Match: "v1" → "v2"), kiểm tra 412/428/403, rồi hủy lịch và đọc lại từ member...
+[6/7] Chạy nhánh hỏi lại (needs_clarification) trên phòng mới thứ hai...
+[7/7] Kiểm tra outsider bị chặn 403 FORBIDDEN trên tất cả tuyến phòng...
+=== TỔNG HỢP ID ĐỐI CHIẾU W05/N06 ===
+{
+  "runTag": "d853a2c4",
+  "startedAt": "2026-12-12T19:09:41.741Z",
+  "webUrl": "http://127.0.0.1:5173",
+  "scheduledJourney": {
+    "groupId": "19ad9096-3e89-4b7d-8aac-a3111bb413a9",
+    "triggerMessageId": "60e12675-b29d-45cf-ab3a-f7db4deed669",
+    "runId": "451a5402-587e-47af-8e3a-228346726fa1",
+    "location": "/api/v1/groups/19ad9096-3e89-4b7d-8aac-a3111bb413a9/analysis-runs/451a5402-587e-47af-8e3a-228346726fa1",
+    "statusesSeen": [
+      "completed"
+    ],
+    "evidenceMessageIds": [
+      "5e37b659-1458-4411-958e-23a9906a7231"
+    ],
+    "reminderId": "111346b5-c06e-4211-ba6d-b783cae95fa4",
+    "v1StartsAt": "2026-12-02T03:00:00+00:00",
+    "v2StartsAt": "2026-12-02T04:00:00+00:00",
+    "v2Etag": "\"v2\"",
+    "v3Status": "cancelled",
+    "v3Etag": "\"v3\""
+  },
+  "clarificationJourney": {
+    "groupId": "d5c4f8e8-5ddb-4090-a5c0-a1b5fb3b58f6",
+    "triggerMessageId": "3b4e2ed8-ff16-44bb-89f6-e7eb27eabe2b",
+    "runId": "fc6b4ff0-5439-44c6-9a57-0e9a490a8fc1",
+    "location": "/api/v1/groups/d5c4f8e8-5ddb-4090-a5c0-a1b5fb3b58f6/analysis-runs/fc6b4ff0-5439-44c6-9a57-0e9a490a8fc1",
+    "statusesSeen": [
+      "processing",
+      "completed"
+    ],
+    "evidenceMessageIds": [
+      "2b929e04-c33f-4127-be45-9b47675b9341",
+      "e58efca8-c9f7-4b9c-82f7-f57c972aa7b4"
+    ],
+    "question": "Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12?",
+    "aiMessageId": "be2c74dc-c2fc-4888-a9dc-d186a587ce8d",
+    "remindersCount": 0
+  },
+  "rejections": {
+    "unauthenticatedMe": {
+      "status": 401,
+      "code": "UNAUTHENTICATED",
+      "requestId": "54308bfe-3744-4617-a6fb-7949b594b7f4"
+    },
+    "idempotencyConflict": {
+      "status": 409,
+      "code": "CONFLICT",
+      "requestId": "8b493ff1-d8e4-4dd3-b4c9-5b604c893342"
+    },
+    "staleVersion412": {
+      "status": 412,
+      "code": "VERSION_MISMATCH",
+      "requestId": "64cdc9ee-c0fb-4b31-89f4-a2e2bec1b559"
+    },
+    "missingIfMatch428": {
+      "status": 428,
+      "code": "PRECONDITION_REQUIRED",
+      "requestId": "00d64703-bdc0-41ae-81db-9019d5711ca3"
+    },
+    "memberPatch403": {
+      "status": 403,
+      "code": "FORBIDDEN",
+      "requestId": "76164d14-17ac-4ce1-b139-9bdb38f3198b"
+    },
+    "outsider403": {
+      "getGroupRequestId": "40ffc0b7-d113-47a0-b642-b0473bf2d351",
+      "getMessagesRequestId": "27b510a6-e9e4-4ecf-96b1-d27bef4549e5",
+      "createRunRequestId": "da9dda9e-20dd-4b96-b7b3-6df9198380ef",
+      "listRemindersRequestId": "4e7b9051-3519-48ac-a221-bc39072926fb",
+      "patchReminderRequestId": "6f05a984-b4b6-4b71-b7fe-556d876e4df5"
+    }
+  },
+  "finishedAt": "2026-12-12T19:09:43.561Z"
+}
+PASS W14 Web Live E2E (runTag=d853a2c4): owner/member/outsider, scheduled (v1->v2->v3), clarification (1 AI msg, 0 reminders), và các ca từ chối 401/403/409/412/428 đều khớp hợp đồng.

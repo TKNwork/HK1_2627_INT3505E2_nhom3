@@ -18,7 +18,6 @@ const DEMO_ACCOUNTS = [
 
 export default function AuthScreen({
   onAuthenticated,
-  onStartDemoMode = null,
   sessionNotice = null,
 }) {
   const [mode, setMode] = useState('login');
@@ -277,23 +276,6 @@ export default function AuthScreen({
               ))}
             </div>
           </div>
-
-          {onStartDemoMode && (
-            <div className="demo-calendar-entry">
-              <div className="demo-box-title">
-                Hoặc dùng thử nhanh bảng lịch theo từng user (không cần backend):
-              </div>
-              <button
-                type="button"
-                className="btn btn-secondary btn-block btn-sm"
-                onClick={() => onStartDemoMode()}
-                data-testid="start-calendar-demo-btn"
-              >
-                <CalendarClockIcon size={15} />
-                <span>Mở Demo bảng lịch (không cần backend)</span>
-              </button>
-            </div>
-          )}
         </section>
       </div>
     </div>

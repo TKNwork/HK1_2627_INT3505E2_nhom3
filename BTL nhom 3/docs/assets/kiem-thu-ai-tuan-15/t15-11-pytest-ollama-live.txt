@@ -1,0 +1,15 @@
+============================= test session starts =============================
+platform win32 -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0
+rootdir: HK1_2627_INT3505E2_nhom3
+plugins: anyio-4.15.1
+collecting ... collected 18 items / 15 deselected / 3 selected
+
+BTL nhom 3/services/ai/tests/test_hybrid_ollama.py::test_live_ollama_qwen25_scheduled_relative_date_and_online_location PASSED [ 33%]
+BTL nhom 3/services/ai/tests/test_hybrid_ollama.py::test_live_ollama_qwen25_needs_clarification PASSED [ 66%]
+BTL nhom 3/services/ai/tests/test_hybrid_ollama.py::test_live_ollama_qwen25_no_action PASSED [100%]
+
+============================= slowest 3 durations =============================
+17.33s call     BTL nhom 3/services/ai/tests/test_hybrid_ollama.py::test_live_ollama_qwen25_scheduled_relative_date_and_online_location
+3.94s call     BTL nhom 3/services/ai/tests/test_hybrid_ollama.py::test_live_ollama_qwen25_needs_clarification
+3.45s call     BTL nhom 3/services/ai/tests/test_hybrid_ollama.py::test_live_ollama_qwen25_no_action
+====================== 3 passed, 15 deselected in 31.03s ======================
