@@ -36,16 +36,46 @@ Từ 5 lên 15 client, throughput tăng từ 34,066 lên 36,094 req/s, khoảng 
 
 ## Chạy lại trên commit ứng viên
 
-Chạy từ thư mục dự án của commit cần đo, với [script benchmark](../../../../tests/benchmark_gateway_reminders.py) có sẵn trong checkout. Dùng tên project Compose và thư mục kết quả riêng cho mỗi đợt so sánh.
+Từ một bản clone của repo, tạo hai checkout riêng. Checkout `5c37de3` cung cấp Compose và mã ứng dụng. Checkout ở commit `2ca00f6` của [PR #121](https://github.com/TKNwork/HK1_2627_INT3505E2_nhom3/pull/121) cung cấp đúng [script benchmark](../../../../tests/benchmark_gateway_reminders.py) đã dùng để đo. Gọi script bằng đường dẫn tuyệt đối khi thư mục làm việc vẫn là checkout ứng viên để script ghi đúng SHA.
 
 ```powershell
+$targetSha = '5c37de35ecf84b56dde156d99fdc5b6adf0550fd'
+$benchmarkSha = '2ca00f624b4da96f1375ac36416f861f403a928a'
+$runRoot = Join-Path $env:TEMP ('smartschedule-104-' + [guid]::NewGuid().ToString('N'))
+$candidateTree = Join-Path $runRoot 'candidate'
+$benchmarkTree = Join-Path $runRoot 'benchmark'
+New-Item -ItemType Directory -Path $runRoot | Out-Null
+
+git fetch origin refs/pull/121/head
+if ($LASTEXITCODE) { throw 'Không tải được commit của PR #121' }
+git worktree add --detach $candidateTree $targetSha
+if ($LASTEXITCODE) { throw 'Không tạo được checkout ứng viên' }
+git worktree add --detach $benchmarkTree $benchmarkSha
+if ($LASTEXITCODE) { throw 'Không tạo được checkout của script' }
+
+$runner = Join-Path $benchmarkTree 'BTL nhom 3/tests/benchmark_gateway_reminders.py'
+$output = Join-Path $runRoot 'results-5c37de3'
+Set-Location (Join-Path $candidateTree 'BTL nhom 3')
+if ((git rev-parse HEAD) -ne $targetSha) { throw 'SHA ứng viên không khớp' }
+
 $env:CORE_JWT_SECRET = [guid]::NewGuid().ToString('N')
 $env:CORE_PORT = '19105'
 $env:GATEWAY_PORT = '19104'
 $env:DEMO_PASSWORD = 'SmartSchedule-demo-13'
-docker compose --env-file .env.example -p smartschedule-i104-candidate up -d --build --wait gateway
-docker compose --env-file .env.example -p smartschedule-i104-candidate exec -T core python -m app.seed
-python -B tests/benchmark_gateway_reminders.py --port 19104 --output docs/assets/kiem-thu-tuan-15/issue-104/candidate
+$env:AI_ENGINE = 'rule'
+$env:AI_TIMEOUT_SECONDS = '15'
+$compose = @('--env-file', '.env.example', '-p', 'smartschedule-i104-candidate')
+docker compose @compose up -d --build --wait gateway
+if ($LASTEXITCODE) { throw 'Không khởi động được Gateway' }
+docker compose @compose exec -T core python -m app.seed
+if ($LASTEXITCODE) { throw 'Không tạo được tài khoản mẫu' }
+python -B $runner --port 19104 --output $output
+if ($LASTEXITCODE) { throw 'Workload thất bại' }
+$summary = Get-Content -Raw (Join-Path $output 'summary.json') | ConvertFrom-Json
+if ($summary.commit -ne $targetSha) { throw 'SHA trong kết quả không khớp' }
+Write-Output $output
 ```
+
+Sau khi lưu kết quả, dừng stack bằng `docker compose @compose stop` trong cùng phiên PowerShell.
 
 So sánh từng mức client trên cùng máy và cùng cấu hình Docker. Khi chạy chung máy với phép đo `@AI` của #105, dùng hai khung giờ riêng. Có thể dùng hậu tố SHA cho thư mục kết quả để giữ nhiều lượt đo. Xem [summary.json](pilot-a1d6b9b/summary.json) và [requests.csv](pilot-a1d6b9b/requests.csv) của lượt đo thử.
