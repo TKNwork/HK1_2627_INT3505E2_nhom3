@@ -22,6 +22,7 @@ Thực hiện từ thư mục `BTL nhom 3/` sau khi đã có file `.env` (chứa
 ### 2.1. Chế độ `rule` (mặc định: `AI_ENGINE=rule`, `AI_TIMEOUT_SECONDS=15`)
 
 ```powershell
+$env:PYTHONIOENCODING = 'utf-8'
 $env:AI_ENGINE = 'rule'
 $env:AI_TIMEOUT_SECONDS = '15'
 docker compose up -d --build --wait gateway ai
@@ -34,7 +35,9 @@ python services/ai/benchmark_async_latency.py `
   --raw-log-dir docs/assets/do-thoi-gian-ai-tuan-15
 ```
 
-### 2.2. Chế độ `hybrid` — Lượt Cold Start (Qwen chưa nạp vào RAM/VRAM)
+### 2.2. Chuỗi Hybrid bắt đầu khi Qwen chưa nạp
+
+Lệnh dưới đây dừng model một lần rồi chạy ba kịch bản tuần tự. Lượt đầu bắt đầu khi model chưa nạp. Các lượt tiếp theo có thể chạy trong lúc model đang nạp hoặc đã nạp xong. Nhãn pha `cold` áp dụng cho cả chuỗi. Để đo cold riêng từng kịch bản, dừng model và xác nhận `ollama ps` trước mỗi lượt `--cases <kịch-bản> --runs 1`.
 
 ```powershell
 ollama stop qwen2.5:3b
@@ -76,6 +79,8 @@ docker compose up -d --force-recreate --wait core ai gateway
 ```
 
 ---
+
+Benchmark ghi báo cáo JSON và Markdown nếu đã chỉ định đường dẫn. Nếu có lượt không hoàn tất hoặc sai outcome kỳ vọng, lệnh trả mã thoát khác 0 sau khi ghi báo cáo.
 
 ## 3. Thông tin môi trường đo
 
@@ -126,7 +131,9 @@ Nguồn: [rule-standard.json](assets/do-thoi-gian-ai-tuan-15/rule-standard.json)
 | 14 | `clarify` | `completed` | `needs_clarification` | 19.11 | 148.28 | 167.39 | 2 | `-` |
 | 15 | `no_action` | `completed` | `no_action` | 32.02 | 173.76 | 205.78 | 2 | `-` |
 
-### 4.2. Bảng chi tiết từng lượt — `hybrid` (Cold Start vs Warm, 12 lượt)
+### 4.2. Bảng chi tiết từng lượt Hybrid
+
+Trung bình 33,29 giây là giá trị của ba lượt trong chuỗi khởi đầu khi model chưa nạp. Chỉ lượt đầu được xác nhận bắt đầu ở trạng thái cold.
 
 Nguồn: [hybrid-cold.json](assets/do-thoi-gian-ai-tuan-15/hybrid-cold.json) · [hybrid-warm.json](assets/do-thoi-gian-ai-tuan-15/hybrid-warm.json)
 

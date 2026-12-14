@@ -478,6 +478,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     repo_root = Path(__file__).resolve().parents[2]
     samples_dir = Path(__file__).resolve().parent / "samples"
     cases = [c.strip() for c in args.cases.split(",") if c.strip()]
+    if not cases or args.runs < 1:
+        raise ValueError("Cần ít nhất một kịch bản và một lượt đo.")
     for case_name in cases:
         if case_name not in EXPECTED_OUTCOMES:
             raise ValueError(f"Kịch bản không hợp lệ: {case_name}. Chọn trong {list(EXPECTED_OUTCOMES)}")
@@ -596,8 +598,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     print(render_markdown(report))
+    summary = report["summary"]
+    if summary["outcomeMatched"] != summary["totalRuns"]:
+        print("ERROR: Có lượt đo không hoàn tất hoặc sai outcome kỳ vọng.", file=sys.stderr)
+        return 1
     return 0
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="backslashreplace")
     raise SystemExit(main())

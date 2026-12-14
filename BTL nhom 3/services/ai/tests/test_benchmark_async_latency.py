@@ -209,11 +209,12 @@ def test_benchmark_end_to_end_with_mock_server(tmp_path: Path, monkeypatch: pyte
     assert "acceptMs" in md_text and "totalMs" in md_text
 
 
-def test_benchmark_records_timeout_when_poll_never_completes():
+def test_benchmark_cli_saves_timeout_report_and_returns_failure(tmp_path: Path):
     state = _MockGatewayState(polls_before_done=999, accept_delay=0.0, poll_delay=0.01)
     server, base_url = _start_mock_server(state)
     try:
-        args = bench.parse_args([
+        report_path = tmp_path / "timeout.json"
+        args = [
             "--base-url", base_url,
             "--mode", "hybrid",
             "--phase", "cold",
@@ -221,8 +222,10 @@ def test_benchmark_records_timeout_when_poll_never_completes():
             "--runs", "1",
             "--poll-interval", "0.02",
             "--wait-timeout", "0.08",
-        ])
-        report = bench.run_benchmark(args)
+            "--output-json", str(report_path),
+        ]
+        assert bench.main(args) == 1
+        report = json.loads(report_path.read_text(encoding="utf-8"))
     finally:
         server.shutdown()
         server.server_close()
