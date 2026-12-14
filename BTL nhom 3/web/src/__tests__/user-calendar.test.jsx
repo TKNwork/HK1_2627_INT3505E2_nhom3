@@ -16,7 +16,7 @@ import {
   getTodayPlainDate,
   parsePlainDate,
 } from '../utils/calendarDate.js';
-import { getViewerTimeZone } from '../utils/reminderFormat.js';
+import { canonicalizeIanaTimeZone, getViewerTimeZone } from '../utils/reminderFormat.js';
 import {
   DEMO_CALENDAR_USERS,
   clearCalendarMemoryFallback,
@@ -48,6 +48,10 @@ function createMemoryStorage() {
 }
 
 describe('Tiện ích ngày lịch thuần (calendarDate.js)', () => {
+  it.each(['constructor', '__proto__'])('giữ %s là chuỗi khi không có trong bảng alias', (value) => {
+    expect(canonicalizeIanaTimeZone(value)).toBe(value);
+  });
+
   it('cộng/trừ ngày, giới hạn cuối tháng khi cộng tháng và tính hiệu ngày chính xác', () => {
     expect(addDaysPlainDate('2026-12-31', 1)).toBe('2027-01-01');
     expect(addDaysPlainDate('2026-03-01', -1)).toBe('2026-02-28');
@@ -107,6 +111,7 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     clearCalendarMemoryFallback();
@@ -147,6 +152,35 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
     });
     expect(result.current.personalTasks.map(({ id }) => id)).toEqual(['new-event']);
     expect(result.current.mutating).toBe(false);
+  });
+
+  it('đọc lại múi giờ và ngày địa phương khi đăng nhập sau lúc qua nửa đêm', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.stubGlobal('Temporal', undefined);
+    vi.setSystemTime(new Date('2026-12-14T16:59:00Z'));
+    let detectedTimeZone = 'UTC';
+    const originalResolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function () {
+      return { ...originalResolvedOptions.call(this), timeZone: detectedTimeZone };
+    });
+    vi.spyOn(coreApi, 'createSession').mockResolvedValue({
+      accessToken: 'timezone-test-token',
+      user: { id: 'timezone-test-user', email: 'owner@smartschedule.example.com', displayName: 'Chủ phòng demo' },
+    });
+    vi.spyOn(coreApi, 'listMyGroups').mockResolvedValue({ items: [], nextCursor: null });
+    vi.spyOn(coreApi, 'getMyCalendar').mockResolvedValue({ personalEvents: [], roomReminders: [] });
+
+    render(<App />);
+    detectedTimeZone = 'Asia/Saigon';
+    vi.setSystemTime(new Date('2026-12-14T17:01:00Z'));
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Chủ phòng demo' }));
+    await user.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+    await user.click(await screen.findByTestId('topbar-calendar-btn'));
+
+    expect(await screen.findByTestId('calendar-today-date')).toHaveTextContent('ngày 15 tháng 12 năm 2026');
+    expect(screen.getByTestId('calendar-today-banner')).toHaveTextContent('Asia/Ho_Chi_Minh');
   });
 
   it('màn hình đăng nhập không còn hiển thị mục Mở Demo bảng lịch (không cần backend)', () => {

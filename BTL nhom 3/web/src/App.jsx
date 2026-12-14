@@ -75,8 +75,11 @@ export default function App({
   const [groupDetail, setGroupDetail] = useState(null);
   const [roomError, setRoomError] = useState(null);
 
-  const viewerTimeZone = useMemo(() => getViewerTimeZone(), []);
-  const todayIso = useMemo(() => getTodayPlainDate(viewerTimeZone).iso, [viewerTimeZone]);
+  // The login screen may have been open across midnight or a system time zone change.
+  const { viewerTimeZone, todayIso } = useMemo(() => {
+    const timeZone = getViewerTimeZone();
+    return { viewerTimeZone: timeZone, todayIso: getTodayPlainDate(timeZone).iso };
+  }, [session]);
   const isDemoSession = Boolean(session?.isDemo);
 
   const [members, setMembers] = useState([]);

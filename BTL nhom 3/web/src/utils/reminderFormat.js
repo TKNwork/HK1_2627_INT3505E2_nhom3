@@ -35,7 +35,9 @@ export function canonicalizeIanaTimeZone(timeZone) {
   if (typeof timeZone !== 'string') return '';
   const trimmed = timeZone.trim();
   if (!trimmed) return '';
-  return LEGACY_IANA_TIMEZONE_ALIASES[trimmed] || trimmed;
+  return Object.hasOwn(LEGACY_IANA_TIMEZONE_ALIASES, trimmed)
+    ? LEGACY_IANA_TIMEZONE_ALIASES[trimmed]
+    : trimmed;
 }
 
 function pad2(value) {
