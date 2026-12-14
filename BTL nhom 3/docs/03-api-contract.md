@@ -2,7 +2,7 @@
 
 Đặc tả các API HTTP của **Core Service** cho Design Review tuần 12. Web React gọi API qua Gateway. Phiên bản hiện tại dùng tiền tố `/api/v1`.
 
-OpenAPI tham chiếu tại [docs/api/openapi.yaml](api/openapi.yaml). Bản đặc tả có **27 thao tác**, gồm **23 thao tác trong phạm vi MVP mở rộng** và **4 thao tác Admin ngoài MVP** theo project brief. Tài liệu dùng tên trường JSON trong OpenAPI, ví dụ `text`, `sentAt`, `startsAt` và `leadMinutes`.
+OpenAPI tham chiếu tại [docs/api/openapi.yaml](api/openapi.yaml). Bản đặc tả có **31 thao tác**, gồm **27 thao tác trong phạm vi MVP mở rộng** và **4 thao tác Admin ngoài MVP** theo project brief. Tài liệu dùng tên trường JSON trong OpenAPI, ví dụ `text`, `sentAt`, `startsAt` và `leadMinutes`.
 
 ## Quy ước đọc hợp đồng
 
@@ -44,7 +44,11 @@ Khi xóa thành công, Core thu hồi toàn bộ phiên và từ chối đăng n
 | Chủ phòng thêm thành viên bằng ID | `POST /api/v1/groups/{groupId}/memberships` | `groupId` (path) | `{userId: uuid}` | `201` · `Membership` | `401`, `403`, `404`, `409`, `422`, `500` |
 | Xem các phòng đã tham gia | `GET /api/v1/me/groups` | `cursor`? (query), `limit`? (query) | — | `200` · `GroupPage` | `400`, `401`, `403`, `500` |
 | Xem thông tin phòng | `GET /api/v1/groups/{groupId}` | `groupId` (path) | — | `200` · `Group` | `401`, `403`, `404`, `500` |
+| Đổi tên phòng chat | `PATCH /api/v1/groups/{groupId}` | `groupId` (path) | `{name: string tối thiểu 1 ký tự}` | `200` · `Group` | `401`, `403`, `404`, `422`, `500` |
 | Xem thành viên phòng | `GET /api/v1/groups/{groupId}/memberships` | `groupId` (path), `cursor`? (query), `limit`? (query) | — | `200` · `MembershipPage` | `400`, `401`, `403`, `404`, `500` |
+| Thành viên tự rời phòng | `DELETE /api/v1/groups/{groupId}/memberships/me` | `groupId` (path) | — | `200` · `MembershipRemovalResult` | `401`, `403`, `404`, `409`, `500` |
+| Chủ phòng xóa thành viên khỏi phòng | `DELETE /api/v1/groups/{groupId}/memberships/{userId}` | `groupId` (path), `userId` (path) | — | `200` · `MembershipRemovalResult` | `401`, `403`, `404`, `409`, `500` |
+| Chuyển quyền chủ phòng | `PATCH /api/v1/groups/{groupId}/owner` | `groupId` (path) | `{userId: uuid}` | `200` · `Membership` | `401`, `403`, `404`, `409`, `422`, `500` |
 | Gửi hoặc trả lời tin nhắn | `POST /api/v1/groups/{groupId}/messages` | `groupId` (path) | `{text: string tối thiểu 1 ký tự, replyToId?: uuid}` | `201` · `Message` | `401`, `403`, `404`, `422`, `500` |
 | Đọc lịch sử hội thoại | `GET /api/v1/groups/{groupId}/messages` | `groupId` (path), `after`? (query), `limit`? (query) | — | `200` · `MessagePage` | `400`, `401`, `403`, `404`, `500` |
 
@@ -55,6 +59,14 @@ Khi xóa thành công, Core thu hồi toàn bộ phiên và từ chối đăng n
 3. Core tạo một `Membership` cho cặp `(groupId, userId)` với `role: member` và trả `201 Created`. Người được thêm có thể mở phòng ngay mà không cần nhập mã mời.
 
 Nếu người gọi thiếu quyền chủ phòng, Core trả `403`. Nếu phòng hoặc tài khoản đích không tồn tại, hoặc tài khoản đích đã bị xóa, Core trả `404`. Nếu người đó đã thuộc phòng, kể cả khi hai yêu cầu thêm đến đồng thời, Core giữ một membership duy nhất và trả `409` cho yêu cầu trùng. Body thiếu `userId` hoặc chứa `userId` sai định dạng UUID nhận `422`. Các lỗi dùng schema `Error` chung.
+
+### UC · Quản lý thành viên, chuyển chủ phòng và tự rời phòng
+
+- **Đổi tên phòng (`PATCH /api/v1/groups/{groupId}`)**: Chỉ chủ phòng hiện tại có quyền đổi tên phòng; tên sau khi cắt khoảng trắng đầu cuối phải dài từ 1 đến 120 ký tự.
+- **Xóa thành viên (`DELETE /api/v1/groups/{groupId}/memberships/{userId}`)**: Chỉ chủ phòng hiện tại được xóa thành viên khác. Nếu chủ phòng tự xóa chính mình, Core trả `409`. Nếu thành viên không thuộc phòng hoặc `userId` không hợp lệ, Core trả `404`.
+- **Chuyển quyền chủ phòng (`PATCH /api/v1/groups/{groupId}/owner`)**: Chỉ chủ phòng hiện tại được chuyển quyền cho một thành viên đang hoạt động trong phòng. Core hạ vai trò chủ phòng cũ thành `member` và nâng thành viên đích thành `owner` trong cùng giao dịch.
+- **Tự rời phòng (`DELETE /api/v1/groups/{groupId}/memberships/me`)**: Thành viên không phải chủ phòng có thể tự rời phòng bất kỳ lúc nào. Chủ phòng muốn rời phòng phải chuyển quyền chủ phòng cho thành viên khác trước (nếu không Core trả `409`).
+- **Tự động xóa phòng chỉ còn 1 người**: Khi thao tác xóa thành viên hoặc rời phòng khiến phòng chỉ còn từ `1` thành viên trở xuống, Core tự động xóa phòng cùng dữ liệu chat/lịch nhắc của phòng (đồng thời phát sự kiện `reminder.cancelled` cho các lịch đang `active` và giữ lại lịch cá nhân bằng cách đặt `groupId = null`), trả `groupDeleted: true` và `remainingMemberCount: 0`.
 
 ## Phân tích AI
 
@@ -106,6 +118,7 @@ Chủ phòng chỉ có thể đổi giờ hoặc hủy khi lịch còn active. G
 | `Session` | `{accessToken: string tối thiểu 1 ký tự, tokenType: Bearer, expiresIn: integer ≥ 1, user: User}` |
 | `Group` | `{id: uuid, name: string tối thiểu 1 ký tự, myRole: owner / member, inviteCode?: string tối thiểu 1 ký tự}` |
 | `Membership` | `{id: uuid, groupId: uuid, userId: uuid, role: owner / member, joinedAt: date-time, displayName?: string tối thiểu 1 ký tự}` |
+| `MembershipRemovalResult` | `{groupId: uuid, removedUserId: uuid, groupDeleted: boolean, remainingMemberCount: integer ≥ 0}` |
 | `Message` | `{id: uuid, groupId: uuid, senderType: user / ai, senderId: uuid hoặc null, senderDisplayName?: string tối thiểu 1 ký tự, text: string tối thiểu 1 ký tự, replyToId: uuid hoặc null, seq: integer ≥ 1, sentAt: date-time}` |
 | `AnalysisAccepted` | `{id: uuid, status: queued / processing / completed / failed}` |
 | `AnalysisRun` | `{id: uuid, status: queued / processing / completed / failed, outcome: scheduled / needs_clarification / no_action hoặc null, evidenceMessageIds: uuid[], reminderId: uuid hoặc null, question: string hoặc null, errorCode: string hoặc null}` |

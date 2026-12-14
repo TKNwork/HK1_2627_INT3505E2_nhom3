@@ -53,6 +53,7 @@ services:
       JWT_SECRET: ${CORE_JWT_SECRET:?Set CORE_JWT_SECRET in .env}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-SmartSchedule-demo-13}
       CORE_OPENAPI_FILE: /app/spec/openapi.yaml
+      NOTIFICATION_INTERNAL_API_KEY: ${NOTIFICATION_INTERNAL_API_KEY:-}
       AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-15}
     depends_on:
       core-db:
@@ -127,6 +128,8 @@ services:
     command: [sh, -c, 'python -m migrate && exec python -m worker --consume']
     environment:
       <<: *notification-worker-env
+      CORE_INTERNAL_URL: http://core:8000
+      NOTIFICATION_INTERNAL_API_KEY: ${NOTIFICATION_INTERNAL_API_KEY:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
     depends_on:

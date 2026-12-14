@@ -801,6 +801,89 @@ paths:
                 code: INTERNAL_ERROR
                 message: Core Service gặp lỗi khi xử lý yêu cầu.
                 requestId: req-01HZX9
+    patch:
+      operationId: updateGroup
+      tags:
+      - Phòng chat
+      summary: Đổi tên phòng chat
+      description: Chỉ chủ phòng (owner). Tên phòng không được để trống và tối đa 120 ký tự sau khi cắt khoảng trắng đầu cuối.
+      parameters:
+      - name: groupId
+        in: path
+        required: true
+        description: ID tài nguyên.
+        schema: *id008
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+              additionalProperties: false
+      responses:
+        '200':
+          description: Đã cập nhật tên phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '401':
+          description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: UNAUTHENTICATED
+                message: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+                requestId: req-01HZX9
+        '403':
+          description: Chỉ chủ phòng có quyền đổi tên phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: Chỉ chủ phòng có quyền đổi tên phòng.
+                requestId: req-01HZX9
+        '404':
+          description: Không tìm thấy phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: Không tìm thấy phòng.
+                requestId: req-01HZX9
+        '422':
+          description: Dữ liệu đầu vào không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: VALIDATION_ERROR
+                message: Dữ liệu đầu vào không hợp lệ.
+                requestId: req-01HZX9
+        '500':
+          description: Core Service gặp lỗi khi xử lý yêu cầu.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INTERNAL_ERROR
+                message: Core Service gặp lỗi khi xử lý yêu cầu.
+                requestId: req-01HZX9
   /groups/{groupId}/memberships:
     get:
       operationId: listGroupMembers
@@ -966,6 +1049,248 @@ paths:
               example:
                 code: VALIDATION_ERROR
                 message: Body thiếu userId hoặc userId không đúng định dạng UUID.
+                requestId: req-01HZX9
+        '500':
+          description: Core Service gặp lỗi khi xử lý yêu cầu.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INTERNAL_ERROR
+                message: Core Service gặp lỗi khi xử lý yêu cầu.
+                requestId: req-01HZX9
+  /groups/{groupId}/memberships/me:
+    delete:
+      operationId: leaveGroup
+      tags:
+      - Phòng chat
+      summary: Thành viên tự rời phòng
+      description: >-
+        Chỉ thành viên không phải chủ phòng. Chủ phòng phải chuyển quyền chủ phòng cho thành viên khác trước khi rời phòng (nếu không nhận 409 CONFLICT).
+        Nếu sau khi rời chỉ còn 1 người trong phòng, phòng đó sẽ tự động bị xóa.
+      parameters:
+      - name: groupId
+        in: path
+        required: true
+        description: ID phòng chat.
+        schema: *id008
+      responses:
+        '200':
+          description: Đã rời phòng thành công.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipRemovalResult'
+        '401':
+          description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: UNAUTHENTICATED
+                message: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+                requestId: req-01HZX9
+        '403':
+          description: Cần vai trò user và tư cách thành viên trong phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: Cần tư cách thành viên trong phòng.
+                requestId: req-01HZX9
+        '404':
+          description: Không tìm thấy phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: Không tìm thấy phòng.
+                requestId: req-01HZX9
+        '409':
+          description: Chủ phòng không thể tự rời phòng khi chưa chuyển quyền chủ phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: CONFLICT
+                message: Chủ phòng không thể tự rời phòng. Hãy chuyển quyền chủ phòng cho thành viên khác trước.
+                requestId: req-01HZX9
+        '500':
+          description: Core Service gặp lỗi khi xử lý yêu cầu.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INTERNAL_ERROR
+                message: Core Service gặp lỗi khi xử lý yêu cầu.
+                requestId: req-01HZX9
+  /groups/{groupId}/memberships/{userId}:
+    delete:
+      operationId: removeGroupMember
+      tags:
+      - Phòng chat
+      summary: Chủ phòng xóa thành viên khỏi phòng
+      description: >-
+        Chỉ chủ phòng (owner). Không thể dùng để tự xóa chính mình (409 CONFLICT).
+        Nếu sau khi xóa chỉ còn 1 người trong phòng, phòng đó sẽ tự động bị xóa.
+      parameters:
+      - name: groupId
+        in: path
+        required: true
+        description: ID phòng chat.
+        schema: *id008
+      - name: userId
+        in: path
+        required: true
+        description: ID người dùng cần xóa khỏi phòng.
+        schema: *id008
+      responses:
+        '200':
+          description: Đã xóa thành viên khỏi phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipRemovalResult'
+        '401':
+          description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: UNAUTHENTICATED
+                message: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+                requestId: req-01HZX9
+        '403':
+          description: Chỉ chủ phòng có quyền xóa thành viên khỏi phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: Chỉ chủ phòng có quyền xóa thành viên khỏi phòng.
+                requestId: req-01HZX9
+        '404':
+          description: Không tìm thấy phòng hoặc thành viên trong phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: Không tìm thấy thành viên trong phòng.
+                requestId: req-01HZX9
+        '409':
+          description: Chủ phòng không thể tự xóa chính mình khỏi phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: CONFLICT
+                message: Chủ phòng không thể tự xóa chính mình khỏi phòng. Hãy chuyển quyền chủ phòng trước.
+                requestId: req-01HZX9
+        '500':
+          description: Core Service gặp lỗi khi xử lý yêu cầu.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INTERNAL_ERROR
+                message: Core Service gặp lỗi khi xử lý yêu cầu.
+                requestId: req-01HZX9
+  /groups/{groupId}/owner:
+    patch:
+      operationId: transferGroupOwnership
+      tags:
+      - Phòng chat
+      summary: Chủ phòng chuyển quyền chủ phòng cho thành viên khác
+      description: >-
+        Chỉ chủ phòng hiện tại. Tài khoản đích phải là thành viên đang hoạt động trong phòng và không phải chủ phòng hiện tại.
+        Core hạ vai trò chủ phòng cũ xuống member và nâng thành viên đích lên owner trong cùng giao dịch.
+      parameters:
+      - name: groupId
+        in: path
+        required: true
+        description: ID phòng chat.
+        schema: *id008
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - userId
+              properties:
+                userId: *id008
+              additionalProperties: false
+      responses:
+        '200':
+          description: Đã chuyển quyền chủ phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Membership'
+        '401':
+          description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: UNAUTHENTICATED
+                message: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
+                requestId: req-01HZX9
+        '403':
+          description: Chỉ chủ phòng có quyền chuyển quyền chủ phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: Chỉ chủ phòng có quyền chuyển quyền chủ phòng.
+                requestId: req-01HZX9
+        '404':
+          description: Không tìm thấy phòng hoặc thành viên đích trong phòng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: Không tìm thấy thành viên đích trong phòng.
+                requestId: req-01HZX9
+        '409':
+          description: Tài khoản đích đã là chủ phòng hiện tại.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: CONFLICT
+                message: Tài khoản này đã là chủ phòng hiện tại.
+                requestId: req-01HZX9
+        '422':
+          description: Body thiếu userId hoặc userId không đúng định dạng UUID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: VALIDATION_ERROR
+                message: Dữ liệu đầu vào không hợp lệ.
                 requestId: req-01HZX9
         '500':
           description: Core Service gặp lỗi khi xử lý yêu cầu.
@@ -2248,6 +2573,22 @@ components:
           type: string
           minLength: 1
           description: Dùng tên Người dùng ứng dụng nếu bản ghi thành viên tham chiếu tài khoản đã xóa.
+      additionalProperties: false
+    MembershipRemovalResult:
+      type: object
+      required:
+      - groupId
+      - removedUserId
+      - groupDeleted
+      - remainingMemberCount
+      properties:
+        groupId: *id008
+        removedUserId: *id008
+        groupDeleted:
+          type: boolean
+        remainingMemberCount:
+          type: integer
+          minimum: 0
       additionalProperties: false
     Message:
       type: object

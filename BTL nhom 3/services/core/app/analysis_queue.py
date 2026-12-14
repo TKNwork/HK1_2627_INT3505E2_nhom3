@@ -95,6 +95,13 @@ def finish_claimed_run(connection, run_id, claim_token, apply: Apply) -> str:
     written again), ``lost_claim`` (lease was taken over by a newer claim) or ``missing``.
     """
     with connection.transaction():
+        # Room deletion takes the group lock before deleting its runs.
+        group = connection.execute(
+            """SELECT g.id FROM groups g JOIN analysis_runs r ON r.group_id = g.id
+               WHERE r.id = %s FOR UPDATE OF g""", (run_id,),
+        ).fetchone()
+        if group is None:
+            return "missing"
         row = connection.execute(
             "SELECT * FROM analysis_runs WHERE id = %s FOR UPDATE", (run_id,)
         ).fetchone()
