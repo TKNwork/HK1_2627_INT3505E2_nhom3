@@ -1,237 +1,493 @@
-# Báo cáo kỹ thuật cuối kỳ · SmartSchedule (T15-07 · Issue #111)
+# Báo cáo kỹ thuật cuối kỳ: Hệ thống SmartSchedule
 
-**Học phần:** Kiến trúc hướng dịch vụ (`INT3505E2`) · **Nhóm 3**  
-**Repository:** `TKNwork/HK1_2627_INT3505E2_nhom3`  
-**Mốc nền tổng hợp:** `main` tại `a1d6b9b` (sau PR `#117`), bổ sung bằng chứng Tuần 15 của AI Service từ `#102` (PR `#118`, nhánh `docs/t15-11-hybrid-handover`) và `#105` (nhánh `feat/t15-12-async-ai-latency`).
+Học phần: Kiến trúc hướng dịch vụ (`INT3505E2`), Nhóm 3.
 
-> **Nguyên tắc tổng hợp số liệu:** Toàn bộ số liệu và bằng chứng trong báo cáo được trích xuất trực tiếp từ tài liệu, log và lịch sử Git của dự án. Các hạng mục Tuần 15 phụ thuộc thành viên khác chưa merge vào `main` được đánh dấu rõ bằng khung `[Chờ ...]` để nhóm bổ sung khi có kết quả chạy thật, không ước lượng hay điền thay.
+Repository: `TKNwork/HK1_2627_INT3505E2_nhom3`.
+
+Giảng viên phụ trách: `[CHỜ ĐIỀN]`.
+
+Thời gian: Hà Nội, tháng 12 năm 2026.
+
+| Thành viên | Họ và tên | MSSV | GitHub | Vai trò |
+| --- | --- | --- | --- | --- |
+| TV1 | Đặng Trần Tiến | `[CHỜ ĐIỀN]` | `Foster57` | Core, CSDL, hợp đồng API, bản ứng viên |
+| TV2 | Nguyễn Tiến Dũng | `[CHỜ ĐIỀN]` | `DungHz` | Web React, tài liệu Quickstart |
+| TV3 | Đào Minh Tuấn | `24021656` | `MinhTuan16-02` | AI Service, đo độ trễ, tổng hợp báo cáo |
+| TV4 | Nguyễn Khắc Tùng | `[CHỜ ĐIỀN]` | `TKNwork` | Notification, kiểm thử tích hợp, hiệu năng |
+
+Báo cáo tổng hợp từ `main` tại `247b812`, đã gồm các PR #120, #121, #122, #123, #125, #126 và #127. Số liệu hiệu năng và kiểm thử Tuần 15 lấy trên bản ứng viên `5c37de35ecf84b56dde156d99fdc5b6adf0550fd`, mốc TV1 chốt ở Issue #103 và mô tả trong [13-ban-ung-vien-tuan-15.md](13-ban-ung-vien-tuan-15.md). Mọi con số trong báo cáo đều có tài liệu, log hoặc commit làm nguồn.
+
+Chỗ nào Issue còn mở, báo cáo để thẻ `[CHỜ BỔ SUNG TỪ #...]` cho thành viên phụ trách điền khi có kết quả chạy thật.
+
+## Tóm tắt
+
+SmartSchedule là hệ thống đặt lịch nhắc cho nhóm chat: thành viên gọi `@AI` trong phòng, AI Service phân tích hội thoại tiếng Việt để tạo lịch chung hoặc hỏi lại, và Notification Service gửi nhắc qua Telegram. Hệ thống gồm Web React, Nginx Gateway, Core, AI Service và Notification, xây theo Design-First với OpenAPI. Bản ứng viên `5c37de3` phục vụ 23 thao tác live, còn `main` hiện có 27. Luồng `@AI` dùng `202 Accepted` kèm `Location` nên `acceptMs` chỉ 17–39 ms. Tổng thời gian chờ trung bình là 168.69 ms ở chế độ `rule` và 1909.73 ms ở `hybrid warm`, còn lượt cold start đầu tiên chạm timeout 60 s và phải fallback. API đọc lịch đạt 36.09 req/s tại 15 client với 0% lỗi. Bốn hạng mục còn chờ kết quả là #109, #110, #115 và #116.
+
+## Mục lục
+
+- [1. Mục tiêu, phạm vi MVP và kết quả cuối kỳ](#1-mục-tiêu-phạm-vi-mvp-và-kết-quả-cuối-kỳ)
+- [2. Kiến trúc hệ thống và AI Service (TV3)](#2-kiến-trúc-hệ-thống-và-ai-service-tv3)
+- [3. API, lưu trữ, bảo mật và vòng đời API](#3-api-lưu-trữ-bảo-mật-và-vòng-đời-api)
+- [4. Giao diện Web (TV2)](#4-giao-diện-web-tv2)
+- [5. Kiểm thử, hiệu năng và Notification (TV4)](#5-kiểm-thử-hiệu-năng-và-notification-tv4)
+- [6. Vòng đời API](#6-vòng-đời-api)
+- [7. Hạn chế, bài học và hướng phát triển](#7-hạn-chế-bài-học-và-hướng-phát-triển)
+- [8. Bảng đóng góp cá nhân](#8-bảng-đóng-góp-cá-nhân)
+- [9. Tài liệu tham khảo](#9-tài-liệu-tham-khảo)
 
 ---
 
-## 1. Tổng quan & Đối chiếu mục tiêu / phạm vi MVP
+## 1. Mục tiêu, phạm vi MVP và kết quả cuối kỳ
 
-### 1.1. Bài toán và mục tiêu hệ thống
+SmartSchedule giải quyết một việc cụ thể: nhóm bàn lịch họp trong phòng chat, đề xuất bị đổi giờ nhiều lần xen lẫn tin ngoài lề, và thành viên phải đọc lại cả cuộc trò chuyện mới biết giờ nào đã chốt. Hệ thống cho phép một thành viên gọi `@AI` ngay trong phòng.
 
-SmartSchedule giải quyết vấn đề nhóm thảo luận lịch họp trong phòng chat nhưng các đề xuất đổi giờ, phản đối và tin nhắn ngoài lề khiến thành viên dễ nhầm lịch đã chốt. Thay vì đọc lại hội thoại và tạo lịch thủ công, thành viên gọi `@AI` ngay trong phòng chat để hệ thống phân tích ngữ cảnh tiếng Việt, tạo lịch nhắc chung nếu đã chốt (hoặc đặt câu hỏi làm rõ nếu còn mâu thuẫn/thiếu dữ kiện) và tự động gửi thông báo qua Telegram cho các thành viên đã liên kết.
+AI Service đọc hội thoại tiếng Việt, tạo lịch nhắc chung nếu đã đủ căn cứ, hỏi lại trong phòng nếu còn thiếu hoặc còn bất đồng, và Notification Service gửi nhắc qua Telegram cho người đã liên kết bot ([01-project-brief.md](01-project-brief.md)).
 
-### 1.2. Đối chiếu phạm vi MVP ban đầu với kết quả thực tế
+Brief chia phạm vi làm hai phần: MVP gồm tài khoản, phòng chat, tin nhắn, phân tích AI, lịch nhắc chung và Telegram; ngoài MVP là quản trị tài khoản bằng vai trò Admin, ngôn ngữ khác tiếng Việt và kênh thông báo khác. Ranh giới này vẫn giữ nguyên ở bản cuối. Các phần mở rộng vượt brief gồm lịch cá nhân, tạo lịch thủ công qua `POST /groups/{groupId}/reminders` và quản lý thành viên phòng. Cả ba được bổ sung sau khi MVP chạy ổn và đều được đồng bộ vào hợp đồng API.
 
-Đối chiếu từ [01-project-brief.md](01-project-brief.md), [04.ke-hoach.md.md](04.ke-hoach.md.md), [10-ma-tran-api-tuan-14.md](10-ma-tran-api-tuan-14.md) và [11-bao-cao-kiem-thu-tuan-14.md](11-bao-cao-kiem-thu-tuan-14.md):
-
-| Nhóm yêu cầu | Phạm vi ban đầu (Tuần 12–13) | Kết quả thực tế đến hiện tại | Trạng thái & bằng chứng |
+| Nhóm yêu cầu | Phạm vi ban đầu | Kết quả đến `main` hiện tại | Nguồn đối chiếu |
 | --- | --- | --- | --- |
-| **Tài khoản, phiên & phân quyền** | Đăng ký, đăng nhập, refresh token (`HttpOnly` cookie), đăng xuất, xem `/me`; phân vai `owner` / `member`. | Hoàn thiện đủ 5 thao tác tài khoản/phiên và phân quyền phòng; kiểm chứng `401`/`403`/`409` có `requestId`. | Đạt ([06-kiem-thu-core-tuan-13.md](06-kiem-thu-core-tuan-13.md), [10-ma-tran-api-tuan-14.md](10-ma-tran-api-tuan-14.md)). |
-| **Phòng chat, thành viên & tin nhắn** | Tạo phòng, tham gia bằng mã mời, thêm thành viên bằng `userId` (bổ sung sau Design Review tuần 12), gửi/trả lời/đọc tin nhắn phân trang. | Hoàn thiện đủ 8 thao tác phòng, thành viên và tin nhắn; chống thêm trùng đồng thời (`201`/`409`), chặn `outsider` (`403`). | Đạt ([10-ma-tran-api-tuan-14.md](10-ma-tran-api-tuan-14.md)). |
-| **Phân tích AI & lưu lịch chung** | Gọi `@AI` bất đồng bộ (`202` + `Location`), chống tạo run trùng bằng `Idempotency-Key`; AI trả 3 nhánh `scheduled` / `needs_clarification` / `no_action` kèm `evidenceMessageIds`; đổi giờ/hủy lịch bằng `If-Match`/`ETag`. | Hoàn thiện luồng Core ↔ AI (`POST /internal/analyze`), lưu `AnalysisRun`/`Reminder`, bộ luật đạt `17/17` mẫu chuẩn hóa; tích hợp thêm chế độ `hybrid` (`qwen2.5:3b` qua Ollama + fallback) và đo độ trễ bất đồng bộ 3 pha. | Đạt ([08-tiep-nhan-phan-tich-core-tuan-14.md](08-tiep-nhan-phan-tich-core-tuan-14.md), [12-kiem-thu-ai-tuan-15.md](12-kiem-thu-ai-tuan-15.md), `#102`, `#105`). |
-| **Thông báo Telegram (Notification)** | Liên kết bot Telegram, nhận sự kiện tạo/đổi/hủy lịch qua Redis, hủy lượt gửi cũ theo phiên bản lịch, gửi nhắc theo từng người nhận. | Hoàn thiện schema sự kiện, worker, hủy phiên bản cũ và kiểm thử tích hợp Gateway `N06` (`2/2` lượt với bot mô phỏng); tuần 13 có 2 lượt gửi thử Telegram thật. | Đạt ở mức tích hợp/mô phỏng ([09-kiem-thu-tich-hop-gateway-tuan-14.md](09-kiem-thu-tich-hop-gateway-tuan-14.md)); gửi tự động Telegram thật khi lịch đến hạn chờ `#115`. |
-| **Giao diện Web React** | Đăng nhập, phòng chat, thêm thành viên bằng `userId`, gọi `@AI`, xem trạng thái run, thẻ lịch, đổi giờ/hủy lịch, xử lý `412`. | Hoàn thiện luồng Tuần 13–14 (`59/59` Vitest, `2/2` live HTTP); mở rộng thêm redesign UI và tính năng **Lịch cá nhân** + tạo tay lịch phòng ở PR `#117`. | Đạt ở kiểm thử tự động ([08-kiem-thu-web-tuan-14.md](08-kiem-thu-web-tuan-14.md), PR `#117`); chờ nghiệm thu cuối kỳ của TV2. |
-| **Mở rộng ngoài MVP ban đầu** | 4 thao tác quản trị Admin (`/admin/users...`), ngôn ngữ ngoài tiếng Việt, kênh thông báo ngoài Telegram. | Giữ đúng ranh giới ngoài MVP (4 thao tác Admin giữ trong OpenAPI thiết kế nhưng không công bố ở bản Swagger MVP 17 thao tác). Riêng phần **Lịch cá nhân** (`GET /me/calendar`, CRUD `/me/calendar-events`, `POST /groups/{groupId}/reminders`) được bổ sung và đồng bộ OpenAPI ở PR `#117`. | Đúng phạm vi ([03-api-contract.md](03-api-contract.md), [10-ma-tran-api-tuan-14.md](10-ma-tran-api-tuan-14.md)). |
+| Tài khoản, phiên, phân quyền | Đăng ký, đăng nhập, refresh bằng cookie `HttpOnly`, đăng xuất, vai trò `owner` và `member` | Đủ 5 thao tác tài khoản và phiên. Ca `401`, `403`, `409` đều trả `requestId` khớp log Core | [06-kiem-thu-core-tuan-13.md](06-kiem-thu-core-tuan-13.md), [10-ma-tran-api-tuan-14.md](10-ma-tran-api-tuan-14.md) |
+| Phòng, thành viên, tin nhắn | Tạo phòng, vào bằng mã mời, thêm bằng `userId`, gửi và đọc tin phân trang | Đủ 8 thao tác. Thêm trùng đồng thời trả `201` và `409`, `outsider` bị chặn `403`. Tuần 15 thêm đổi tên phòng, rời phòng, xóa thành viên, chuyển quyền chủ phòng và tự xóa phòng khi còn 1 người | [10-ma-tran-api-tuan-14.md](10-ma-tran-api-tuan-14.md), [15-quickstart-api.md](15-quickstart-api.md) |
+| Phân tích AI và lịch chung | `@AI` bất đồng bộ, ba nhánh `scheduled`, `needs_clarification`, `no_action`, chống run trùng, đổi và hủy lịch bằng `If-Match` | Đủ luồng Core gọi AI, lưu `AnalysisRun` và `Reminder`. Bộ luật khớp 17/17 hội thoại mẫu. Có thêm chế độ `hybrid` với `qwen2.5:3b` và fallback | [08-tiep-nhan-phan-tich-core-tuan-14.md](08-tiep-nhan-phan-tich-core-tuan-14.md), [12-kiem-thu-ai-tuan-15.md](12-kiem-thu-ai-tuan-15.md) |
+| Thông báo Telegram | Liên kết bot, nhận sự kiện tạo, đổi, hủy lịch qua Redis, hủy lượt gửi cũ theo phiên bản | Worker, schema sự kiện và hủy theo phiên bản chạy đạt với bot mô phỏng. Gửi tự động tới Telegram thật khi lịch đến hạn chưa có bằng chứng | [11-bao-cao-kiem-thu-tuan-14.md](11-bao-cao-kiem-thu-tuan-14.md). `[CHỜ BỔ SUNG TỪ #115]` |
+| Web React | Đăng nhập, phòng chat, gọi `@AI`, theo dõi run, thẻ lịch, đổi và hủy lịch, xử lý `412` | Đủ luồng Tuần 13–14 (59/59 Vitest, 2/2 lượt live). Tuần 15 thêm giao diện mới, lịch cá nhân và quản lý thành viên phòng | [08-kiem-thu-web-tuan-14.md](08-kiem-thu-web-tuan-14.md). `[CHỜ BỔ SUNG TỪ #116]` |
+| Ngoài MVP | 4 thao tác Admin, đa ngôn ngữ, kênh khác Telegram | Giữ trong đặc tả, không công bố qua Swagger live. Lịch cá nhân, tạo lịch thủ công và quản lý thành viên phòng là các phần mở rộng đã đồng bộ hợp đồng | [03-api-contract.md](03-api-contract.md) |
+
+Quy mô API tăng dần qua các tuần. Hợp đồng ban đầu có 17 thao tác MVP. Bản ứng viên `5c37de3` phục vụ 23 thao tác live: 17 thao tác gốc cộng 5 thao tác lịch cá nhân (`GET /me/calendar` và bốn thao tác trên `/me/calendar-events`) và `POST /groups/{groupId}/reminders`.
+
+Sau PR #120, `main` có 27 thao tác live, cộng 4 thao tác Admin chỉ nằm trong đặc tả, tổng 31 `operationId` trong [openapi.yaml](api/openapi.yaml). Kết quả đối chiếu `check_live_contract` trên bản ứng viên ghi 23 thao tác live khớp OpenAPI ([ss103-5c37de3.txt](assets/ban-ung-vien-tuan-15/ss103-5c37de3.txt)).
 
 ---
 
-## 2. Kiến trúc hệ thống & AI Service (TV3)
+## 2. Kiến trúc hệ thống và AI Service (TV3)
 
-### 2.1. Kiến trúc tổng thể và luồng tích hợp
+### 2.1. Kiến trúc và luồng tích hợp
 
-SmartSchedule được tổ chức theo kiến trúc hướng dịch vụ gồm 4 thành phần chính tách biệt trách nhiệm và cơ sở dữ liệu (xem chi tiết tại [02-thiet-ke.md](02-thiet-ke.md)):
+Hệ thống gồm Web React, Nginx Gateway, Core Service, AI Service và Notification Service, chạy chung trong một Docker Compose với 10 container ([02-thiet-ke.md](02-thiet-ke.md)). Web chỉ gọi đường dẫn tương đối `/api/v1/...`.
+
+Gateway là điểm vào duy nhất và giữ nguyên các header hợp đồng như `Location`, `ETag`, `If-Match` và `X-Request-ID`. Core và Notification đều theo mẫu Database per Service: Core DB giữ tài khoản, phòng, tin nhắn, `analysis_runs`, `reminders` và lịch cá nhân, còn Notification DB chỉ giữ sự kiện và lượt gửi, tham chiếu sang Core bằng ID chứ không dùng khóa ngoại liên dịch vụ.
 
 ![Sơ đồ kiến trúc SmartSchedule](assets/architecture.png)
 
-- **Web React & Nginx API Gateway:** Ứng dụng web gọi REST API qua đường dẫn tương đối `/api/v1/...`; Nginx Gateway (`gateway/default.conf`) làm điểm vào duy nhất, chuyển tiếp tới Core Service và giữ nguyên các header hợp đồng (`Location`, `ETag`, `If-Match`, `X-Request-ID`).
-- **Core Service (Python/FastAPI + Core DB PostgreSQL):** Quản lý tài khoản, phiên, phòng, thành viên, tin nhắn, lần phân tích (`analysis_runs`), lịch chung (`reminders`) và lịch cá nhân (`user_calendar_events`). Khi nhận yêu cầu `@AI`, Core lưu `AnalysisRun` ở trạng thái `queued`, trả ngay `202 Accepted` kèm `Location`, rồi `Dispatcher` nền gọi sang AI Service ngoài transaction DB; khi có lịch mới/đổi/hủy, Core phát sự kiện sang Redis.
-- **AI Service (Python/FastAPI, stateless):** Không giữ DB hay trạng thái phiên; nhận hội thoại đã lọc bỏ tin `senderType=ai` qua `POST /internal/analyze`, trả kết quả cấu trúc `AnalyzeResult` đã kiểm tra chéo với request.
-- **Notification Service (Python worker + Redis + Notification DB PostgreSQL + Telegram Bot API):** Tiêu thụ sự kiện lịch nhắc theo phiên bản, quản lý liên kết tài khoản Telegram, hủy các lượt gửi của phiên bản cũ và gửi thông báo đến hạn theo từng người nhận.
+Điểm quyết định nhất của kiến trúc nằm ở lời gọi AI. Một mô hình ngôn ngữ có thể trả lời sau vài trăm mili giây hoặc sau một phút, nên Core không giữ kết nối HTTP của người dùng chờ AI.
 
-### 2.2. Tiến hóa kiến trúc AI Service (Tuần 13 – Tuần 15)
+Khi nhận `POST /groups/{groupId}/analysis-runs`, Core ghi một `AnalysisRun` ở trạng thái `queued` vào PostgreSQL rồi trả ngay `202 Accepted` kèm `Location`. Một dispatcher nền nhận việc từ hàng đợi trong DB, gọi `POST /internal/analyze` sang AI Service ngoài transaction, rồi ghi kết quả.
 
-AI Service (`services/ai/`) do TV3 (`MinhTuan16-02`) thiết kế và triển khai theo lộ trình 2 pha, giữ nguyên một hợp đồng nội bộ duy nhất (`AnalyzeRequest` → `AnalyzeResult` trong `services/ai/schemas.py`) để không làm gián đoạn Core và Web:
+Client poll `GET <Location>` đến khi run ở trạng thái `completed` hoặc `failed`. AI Service là dịch vụ stateless: nó không có DB, chỉ nhận hội thoại đã lọc tin do AI viết và trả `AnalyzeResult` đã được kiểm tra chéo với request.
 
-1. **Tuần 13 (`#26`–`#28`, PR `#36`–`#38`) — Chốt hợp đồng biên và 2 nhánh cốt lõi:**
-   - Định nghĩa chặt `AnalyzeRequest`, `AnalyzeResult`, `ReminderDraft` với `extra="forbid"` và hàm kiểm tra chéo `validate_pair(request, result)` nhằm cấm hoàn toàn `evidenceMessageIds` không tồn tại trong hội thoại đầu vào.
-   - Xây dựng bản nền phân tích nhánh `scheduled` (`#27`) và `needs_clarification` (`#28`).
-2. **Tuần 14 (`#60`–`#65`, PR `#75`–`#80`) — Bộ dữ liệu tiếng Việt chuẩn hóa và bộ luật đầy đủ:**
-   - Xây dựng tập đánh giá `services/ai/samples/vn_dataset.json` gồm **17 hội thoại tiếng Việt** chuẩn hóa (`9 scheduled`, `6 needs_clarification`, `2 no_action`) ở `#60` (PR `#75`).
-   - Xử lý giữ ngữ cảnh khi đổi giờ (`#61`, PR `#76`): sửa 6 nhóm lỗi nghiệp vụ `B-01`–`B-06` (tách giờ nhắc trước dạng `"1 giờ"` khỏi giờ họp, cắt tiểu từ cuối địa điểm, cô lập phạm vi theo `focusMessageId`, nhận lời chốt tự nhiên, lọc tin ngoài lề, gắn bằng chứng khi `leadMinutes` nằm ở tin `@AI`).
-   - Hoàn thiện bảng quy tắc quyết định `R1`–`R8` phân biệt `needs_clarification` và `no_action` (`#62`, PR `#77`), sửa 3 nhóm lỗi `B-07`–`B-09` (phản đối sau lời chốt, chốt thiếu ngày hoặc thiếu giờ, phủ định chốt tường minh).
-   - Khóa kiểm thử hợp đồng 3 nhóm lỗi biên (`#63`, PR `#78`: Nhóm A HTTP `422`, Nhóm B `ValidationError`, Nhóm C `validate_pair` → HTTP `500 INVALID_AI_OUTPUT`), xây dựng script đánh giá `evaluate_dataset.py` (`#64`, PR `#79`) và tài liệu kiến trúc AI (`#65`, PR `#80`).
-   - **Kết quả mốc Tuần 14:** `155 passed` pytest và **17/17 ca khớp hoàn toàn** trên `vn_dataset.json` (xác minh độc lập tại [n07-ai-pytest.log](assets/kiem-thu-tuan-14/n07-ai-pytest.log) và [n07-ai-evaluation.log](assets/kiem-thu-tuan-14/n07-ai-evaluation.log)).
-3. **Tuần 15 (PR `#97` merge `75f177a` & Issue `#102` / PR `#118`) — Tích hợp kiến trúc Hybrid `Qwen2.5:3b` qua Ollama có fallback:**
-   - Triển khai pipeline 3 lớp cho chế độ `AI_ENGINE=hybrid`:
-     - `context_builder.py`: lọc nhiễu ngắn/cảm thán, chuẩn hóa teencode thông dụng, ánh xạ UUID dài sang mã tin ngắn để giảm lỗi hallucination ID và truyền mốc thời gian tham chiếu để giải ngày tương đối (ví dụ `"Tối mai 8h"`).
-     - `llm_client.py`: gọi checkpoint `qwen2.5:3b` chạy local qua Ollama OpenAI-compatible API (`/v1/chat/completions`, `temperature=0`, JSON có cấu trúc).
-     - Kiểm tra hợp đồng & fallback (`analyzer.py` + `schemas.py`): dịch ngược mã tin ngắn về UUID thật, chạy `validate_pair`; nếu Ollama tắt, lỗi mạng, quá `OLLAMA_TIMEOUT` hoặc sinh JSON/ID không hợp lệ, dịch vụ ghi log `Hybrid LLM fallback` và tự động chạy lại bộ luật `rule` để luôn trả kết quả hợp lệ về Core.
+Luồng lõi của hệ thống được tóm tắt ở sơ đồ tuần tự dưới đây. Phần đồng bộ kết thúc khi Web nhận `202 Accepted`, mọi bước sau đó chạy bất đồng bộ.
 
-**Cấu hình timeout Core–AI đã chốt trong `compose.yaml` và `.env.example`:**
+```mermaid
+sequenceDiagram
+    participant W as Web
+    participant G as Gateway
+    participant C as Core
+    participant D as Core DB
+    participant Q as Dispatcher
+    participant A as AI Service
+    participant R as Redis
+    participant N as Notification
+    W->>G: POST /groups/{groupId}/analysis-runs
+    G->>C: chuyển tiếp yêu cầu
+    C->>D: ghi AnalysisRun (queued)
+    C-->>W: 202 Accepted + Location
+    Note over W,C: Hết phần đồng bộ
+    Q->>D: nhận việc (FOR UPDATE SKIP LOCKED)
+    Q->>A: POST /internal/analyze
+    A-->>Q: AnalyzeResult
+    Q->>D: ghi kết quả và Reminder
+    C->>R: phát ReminderEvent
+    R->>N: Notification nhận sự kiện
+    loop poll đến completed hoặc failed
+        W->>G: GET Location
+        G->>C: chuyển tiếp yêu cầu
+        C-->>W: trạng thái run
+    end
+```
 
-| Biến môi trường | Dịch vụ | Mặc định (`rule`) | Khi demo `hybrid` | Nguyên tắc vận hành |
-| --- | --- | --- | --- | --- |
-| `AI_ENGINE` | `ai` | `rule` | `hybrid` | Giữ mặc định `rule` cho bản bảo vệ; chỉ bật `hybrid` khi demo có kiểm soát. |
-| `OLLAMA_BASE_URL` | `ai` | `http://host.docker.internal:11434/v1` | Endpoint Ollama local/Docker | Chỉ dùng mạng nội bộ vì payload chứa nội dung chat. |
-| `OLLAMA_MODEL` | `ai` | `qwen2.5:3b` | `qwen2.5:3b` | Checkpoint đã huấn luyện sẵn, không fine-tune trên `vn_dataset.json`. |
-| `OLLAMA_TIMEOUT` | `ai` | `60` giây | `60` giây | Ngưỡng chờ Ollama trước khi ném `LLMClientError` và fallback sang `rule`. |
-| `AI_TIMEOUT_SECONDS` | `core` | `15` giây | `75` giây | Khi bật `hybrid`, bắt buộc `AI_TIMEOUT_SECONDS > OLLAMA_TIMEOUT` để AI kịp trả kết quả fallback về Core. |
+Các lựa chọn thiết kế chính và cái giá của từng lựa chọn nằm ở bảng sau.
 
-### 2.3. Kết quả kiểm thử AI Hybrid & so sánh `rule` vs `Qwen2.5:3b` (PR `#97` & `#102` / PR `#118`)
-
-Tổng hợp từ [12-kiem-thu-ai-tuan-15.md](12-kiem-thu-ai-tuan-15.md) và lượt xác minh bổ sung của `#102` (PR `#118`, nhánh `docs/t15-11-hybrid-handover`):
-
-| Hạng mục kiểm thử | Kết quả PR `#97` (CPU) | Kết quả xác minh `#102` / PR `#118` | Bằng chứng |
+| Quyết định | Phương án chọn | Phương án thay thế | Lý do và cái giá |
 | --- | --- | --- | --- |
-| Pytest hồi quy AI (`AI_ENGINE=rule`) | **170 đạt**, 3 ca live bỏ qua (`19,28s`, Python 3.12). | **170 đạt**, 3 ca live bỏ qua (`16,26s`, Python 3.13). | [pytest-ai.txt](assets/kiem-thu-ai-tuan-15/pytest-ai.txt) |
-| 3 ca live Ollama — **Cold start** (CPU) | **2/3 đạt**: ca tạo lịch chạm timeout `60,01s` → kích hoạt fallback; hỏi lại `15,82s`; bỏ qua `8,82s`. | Giữ log cold start gốc PR `#97` làm bằng chứng rủi ro nạp model trên CPU. | [pytest-ollama-live.txt](assets/kiem-thu-ai-tuan-15/pytest-ollama-live.txt) |
-| 3 ca live Ollama — **Warm** | **3/3 đạt** (`39,33s`): tạo lịch `17,53s`, hỏi lại `12,64s`, bỏ qua `8,60s`. | **3/3 đạt** (`31,03s`): tạo lịch `17,33s`, hỏi lại `3,94s`, bỏ qua `3,45s`. | [pytest-ollama-warm.txt](assets/kiem-thu-ai-tuan-15/pytest-ollama-warm.txt) |
-| Gateway → Core → AI → Ollama (Docker + PostgreSQL) | **3/3 đạt** (`scheduled`, `needs_clarification`, `no_action`), AI log 3 phản hồi `200 OK`, không fallback. | Kế thừa trace Docker PR `#97` (không đổi Core/Gateway). | [gateway-ollama.txt](assets/kiem-thu-ai-tuan-15/gateway-ollama.txt) |
-| **Fallback tự động** khi Ollama không kết nối | **3/3 đạt** qua Gateway (`OLLAMA_BASE_URL=http://127.0.0.1:1/v1`, `AI_TIMEOUT_SECONDS=75`). | **Đạt** trên ca `AI-05` qua CLI (`OLLAMA_TIMEOUT=3`), trả đúng `2026-12-08T10:00:00+07:00`, `Phòng A`, `leadMinutes=15`. | [gateway-fallback.txt](assets/kiem-thu-ai-tuan-15/gateway-fallback.txt) |
+| Trả kết quả AI cho client | `202 Accepted` + polling `Location` theo RFC 9110 [1] | SSE hoặc WebSocket | Polling chạy trên HTTP thường qua Nginx, không cần cấu hình thêm. Cái giá là phát sinh thêm request `GET` và độ trễ cảm nhận cộng thêm một chu kỳ poll (0.1–0.2 s ở bản đo) |
+| Hàng đợi phân tích | PostgreSQL với `FOR UPDATE SKIP LOCKED` [4] | Broker riêng | Ít thành phần hơn, run bền qua khởi động lại vì claim nằm cùng transaction với dữ liệu. Cái giá là hàng đợi dùng chung DB với đường đọc và giới hạn thông lượng chưa được đo |
+| Engine AI | `rule` mặc định, `hybrid` có fallback | Gọi LLM trực tiếp | `rule` trả lời trung bình 168.69 ms và tất định, `hybrid warm` mất 1909.73 ms, cold start có thể chạm timeout. Cái giá là bộ luật phải bảo trì và còn các giới hạn `L-01` đến `L-04` |
+| Đổi và hủy lịch đồng thời | Khóa lạc quan bằng `ETag` và `If-Match` | Khóa bi quan | Không giữ khóa DB trong lúc người dùng chỉnh sửa. Cái giá là client nhận `412 VERSION_MISMATCH` phải tải lại bản mới, Web đã có khung xử lý xung đột |
+| Lưu trữ giữa các dịch vụ | Database per Service, Notification DB riêng | DB dùng chung | Mỗi dịch vụ đổi schema độc lập. Cái giá là tham chiếu bằng ID không có khóa ngoại liên dịch vụ, nên phải đối soát qua sự kiện có phiên bản |
 
-**So sánh trực tiếp trên đủ 17 hội thoại `vn_dataset.json`:**
+### 2.2. Tiến hóa của AI Service từ Tuần 13 đến Tuần 15
 
-| Chỉ số đánh giá | `rule` (mặc định) | `qwen2.5:3b` (PR `#97`) | `qwen2.5:3b` (T15-11 / `#102`) |
+Tuần 13 chốt hợp đồng biên giữa Core và AI trước khi viết logic phân tích (`#26`, PR #36). `AnalyzeRequest`, `AnalyzeResult` và `ReminderDraft` đều khai báo `extra="forbid"`, và hàm `validate_pair(request, result)` từ chối mọi `evidenceMessageIds` không có trong hội thoại đầu vào.
+
+Nhờ lớp kiểm tra này, kể cả khi sau này thay bộ luật bằng một mô hình sinh văn bản, Core vẫn không nhận được ID bằng chứng bịa. Hai nhánh đầu tiên là hội thoại đã chốt giờ (`#27`, PR #37) và hội thoại cần hỏi lại (`#28`, PR #38).
+
+Tuần 14 biến bản nền thành bộ luật đủ dùng.
+
+Nhóm dựng tập `vn_dataset.json` gồm 17 hội thoại tiếng Việt (9 `scheduled`, 6 `needs_clarification`, 2 `no_action`) rồi sửa dần các lỗi nghiệp vụ lộ ra khi chạy trên tập này: tách giờ nhắc trước như "1 giờ" khỏi giờ họp, cô lập phạm vi theo `focusMessageId`, nhận lời chốt tự nhiên, lọc tin ngoài lề và xử lý phản đối sau lời chốt.
+
+Bảng quyết định `R1`–`R8` tách `needs_clarification` khỏi `no_action`. Ba nhóm lỗi biên được khóa bằng test hợp đồng: HTTP `422` cho request sai, `ValidationError` cho kết quả sai schema, và `INVALID_AI_OUTPUT` (`500`) khi `validate_pair` bắt được ID lạ.
+
+Mốc cuối Tuần 14 là 155 test pytest đạt và 17/17 hội thoại khớp hoàn toàn ([n07-ai-pytest.log](assets/kiem-thu-tuan-14/n07-ai-pytest.log), [n07-ai-evaluation.log](assets/kiem-thu-tuan-14/n07-ai-evaluation.log)).
+
+Tuần 15 thêm chế độ `AI_ENGINE=hybrid` (PR #97, merge `75f177a`, bàn giao ở #102 qua PR #118). Pipeline có ba lớp:
+
+- `context_builder.py` lọc tin ngắn và cảm thán, chuẩn hóa teencode thông dụng, đổi UUID dài thành mã tin ngắn để mô hình ít chép sai ID, và truyền mốc thời gian tham chiếu để giải "tối mai 8h".
+- `llm_client.py` gọi `qwen2.5:3b` chạy local qua Ollama (`/v1/chat/completions`, `temperature=0`, đầu ra JSON). Mô hình thuộc họ Qwen2.5 [5].
+- Lớp cuối dịch mã ngắn về UUID thật rồi chạy `validate_pair`.
+
+Bất kỳ lỗi nào trong chuỗi này, từ Ollama tắt, timeout, đến JSON hoặc ID không hợp lệ, đều ghi dòng `Hybrid LLM fallback` và chạy lại bộ luật, nên Core luôn nhận được kết quả hợp lệ.
+
+Fallback kéo theo một ràng buộc về timeout giữa hai dịch vụ. Core chờ AI theo `AI_TIMEOUT_SECONDS`, còn AI chờ Ollama theo `OLLAMA_TIMEOUT`. Nếu Core chờ ngắn hơn hoặc bằng AI, Core sẽ bỏ cuộc đúng lúc AI sắp trả kết quả fallback. Vì vậy cấu hình `hybrid` bắt buộc `AI_TIMEOUT_SECONDS` lớn hơn `OLLAMA_TIMEOUT`.
+
+| Biến | Dịch vụ | Mặc định (`rule`) | Khi chạy `hybrid` | Ghi chú |
+| --- | --- | --- | --- | --- |
+| `AI_ENGINE` | ai | `rule` | `hybrid` | Bản bảo vệ chạy `rule`, `hybrid` chỉ bật khi demo có kiểm soát |
+| `OLLAMA_MODEL` | ai | `qwen2.5:3b` | `qwen2.5:3b` | Checkpoint có sẵn, chưa fine-tune |
+| `OLLAMA_TIMEOUT` | ai | `60` s | `60` s | Quá ngưỡng này thì AI fallback sang `rule` |
+| `AI_TIMEOUT_SECONDS` | core | `15` s | `75` s | Phải lớn hơn `OLLAMA_TIMEOUT` để còn kịp nhận kết quả fallback |
+
+### 2.3. Chất lượng: bộ luật so với `qwen2.5:3b`
+
+Nhóm chạy cả hai engine trên đủ 17 hội thoại và so từng trường theo fixture ([12-kiem-thu-ai-tuan-15.md](12-kiem-thu-ai-tuan-15.md), [rule-dataset.json](assets/kiem-thu-ai-tuan-15/rule-dataset.json), [ollama-dataset.json](assets/kiem-thu-ai-tuan-15/ollama-dataset.json)). Cột `#97` là lượt chạy trên CPU khi tích hợp, cột `#102` là lượt xác minh lại ở bàn giao.
+
+| Chỉ số | `rule` | `qwen2.5:3b` (`#97`) | `qwen2.5:3b` (`#102`) |
 | --- | ---: | ---: | ---: |
-| Hợp lệ theo hợp đồng (`validate_pair`) | **17/17** | 17/17 | 17/17 |
-| Đúng nhánh nghiệp vụ (`outcome`) | **17/17** | 15/17 | 15/17 |
-| Khớp tuyệt đối cả 6 trường theo fixture | **17/17** | 3/17 | 4/17 |
-| Lỗi phân loại nhánh (`outcome`) | 0 | 2 (`AI-16`, `AI-17`) | 2 (`AI-16`, `AI-17`) |
-| Lỗi trích xuất `startsAt` / `leadMinutes` | 0 / 0 | 1 (`AI-04`) / 1 (`AI-13`) | 0 / 1 (`AI-13`) |
-| Lệch câu chữ `question` / danh sách `evidenceMessageIds` | 0 / 0 | 4 / 8 | 4 / 8 |
+| Hợp lệ theo `validate_pair` | 17/17 | 17/17 | 17/17 |
+| Đúng nhánh `outcome` | 17/17 | 15/17 | 15/17 |
+| Khớp tuyệt đối cả 6 trường | 17/17 | 3/17 | 4/17 |
+| Lỗi `startsAt` / `leadMinutes` | 0 / 0 | 1 / 1 | 0 / 1 |
 
-Bằng chứng JSON: [rule-dataset.json](assets/kiem-thu-ai-tuan-15/rule-dataset.json), [ollama-dataset.json](assets/kiem-thu-ai-tuan-15/ollama-dataset.json).
+Con số đáng đọc nhất là cột hợp lệ: cả ba cột đều 17/17, tức tầng `validate_pair` chặn được mọi kết quả sai cấu trúc, kể cả của một mô hình 3B chạy zero-shot. Lỗi còn lại nằm ở nội dung.
 
-**Các lỗi thực tế ghi nhận ở `qwen2.5:3b` zero-shot:**
-- **Tự điền dữ kiện thiếu (`AI-16`, `AI-17`):** `AI-16` chỉ có giờ `10:00` (thiếu ngày) nhưng mô hình tự lấy ngày chạy (`10/12` hoặc `11/12`); `AI-17` chỉ có ngày `19/12` (thiếu giờ) nhưng mô hình tự bịa giờ (`14:00` hoặc `13:00`) và trả `scheduled` thay vì `needs_clarification`.
-- **Sai ngày không ổn định (`AI-04`):** Lượt PR `#97` lấy nhầm ngày hiện tại `10/12` thay vì ngày `06/12` trong ngữ cảnh; lượt T15-11 lại ra đúng `06/12`.
-- **Ảo giác `leadMinutes` (`AI-13`):** Hội thoại không đề cập nhắc trước (`null`), nhưng mô hình tự điền `15` ở cả hai lượt do nhiễu từ ví dụ trong prompt.
-- **Lệch hình thức không sai lịch:** 8 ca lệch `evidenceMessageIds` (gom thêm tin đề xuất bên cạnh tin chốt, tất cả đều là UUID hợp lệ) và 4 ca diễn đạt `question` tự nhiên khác khuôn mẫu fixture.
+Với `AI-16` (chỉ có giờ, thiếu ngày) và `AI-17` (chỉ có ngày, thiếu giờ), mô hình tự điền phần thiếu và trả `scheduled` trong khi đáp án đúng là `needs_clarification`. Đây là kiểu lỗi nguy hiểm nhất vì tạo ra một lịch sai mà người dùng không hay biết.
 
-### 2.4. Đo thời gian xử lý bất đồng bộ của `@AI` (T15-12 · Issue `#105`)
+`AI-13` không nhắc trước nhưng mô hình điền `leadMinutes=15`, nhiều khả năng do ví dụ trong prompt. `AI-04` lệch ngày ở lượt `#97` nhưng đúng ở lượt `#102`, cho thấy đầu ra không ổn định giữa các lần chạy.
 
-Nhằm kiểm chứng kiến trúc bất đồng bộ `POST .../analysis-runs` (`202 Accepted` + `Location`) → poll `GET <Location>` đến `completed`/`failed`, TV3 thực hiện đo end-to-end qua toàn bộ stack Docker (`Gateway → Core → AI → Ollama`) trên commit `a1d6b9b` (nhánh `feat/t15-12-async-ai-latency`, tài liệu chi tiết tại `docs/13-do-thoi-gian-xu-ly-ai-tuan-15.md` và log tại `docs/assets/do-thoi-gian-ai-tuan-15/`).
+Phần còn lại là lệch hình thức: 8 ca gom thêm tin đề xuất vào `evidenceMessageIds` (vẫn là UUID hợp lệ) và 4 ca diễn đạt `question` khác khuôn fixture.
 
-- **Môi trường đo:** Intel Core i7-11850H, RAM 15,3 GB, Docker Engine `29.10.1`, Ollama `0.40.21` chạy `qwen2.5:3b` trên **100% GPU** (`2,2 GB` VRAM, context `4096`).
-- **Bộ kịch bản:** 3 hội thoại chuẩn hóa (`resolved` → `scheduled`, `clarify` → `needs_clarification`, `no_action` → `no_action`); tổng **27 lượt đo thật**.
+Ca live `qwen2.5:3b` trên CPU cho thấy rủi ro cold start: ca tạo lịch chạm timeout `60.01 s` và phải fallback, ca warm mất `3.45–17.33 s` tùy lượt. Fallback khi Ollama không kết nối đạt 3/3 qua Gateway ở PR #97 và đạt ca `AI-05` qua CLI ở #102 ([gateway-fallback.txt](assets/kiem-thu-ai-tuan-15/gateway-fallback.txt)).
 
-| Chế độ / Pha | Số lượt | `acceptMs` (min / avg / p95 / max) | `postAcceptMs` (min / avg / p95 / max) | `totalMs` (min / avg / p95 / max) | Trạng thái (`completed`/`failed`/`timeout`) | Fallback / Ghi chú |
-| --- | ---: | --- | --- | --- | --- | --- |
-| `rule` (`standard`) | 15 (5×3) | `19,29 / 21,63 / 24,72 / 30,40` | `135,51 / 148,55 / 166,36 / 177,60` | `155,48 / 170,18 / 188,29 / 199,90` | `15 / 0 / 0` (`15/15` khớp outcome) | Không dùng Ollama (`fallback=False`) |
-| `hybrid` (`cold`) | 3 (1×3) | `20,48 / 21,19 / 21,69 / 21,73` | `1159,09 / 5442,27 / 12366,64 / 13562,34` | `1180,82 / 5463,46 / 12387,22 / 13582,83` | `3 / 0 / 0` (`3/3` khớp outcome) | Không timeout, không fallback; lượt đầu nạp model mất `13,58s` (60 lần poll) |
-| `hybrid` (`warm`) | 9 (3×3) | `18,43 / 23,30 / 37,57 / 47,05` | `1123,37 / 2003,89 / 3158,59 / 3271,78` | `1141,80 / 2027,19 / 3178,08 / 3291,60` | `9 / 0 / 0` (`9/9` khớp outcome) | Không timeout, không fallback (`fallback=False`) |
+### 2.4. Đo thời gian xử lý bất đồng bộ của `@AI` (Issue #105, PR #125)
 
-**Nhận định kỹ thuật từ số liệu đo `#105`:**
-1. **Tách biệt hoàn toàn thời gian tiếp nhận khỏi suy luận AI:** `acceptMs` luôn ổn định quanh `18–47 ms` (trung bình `21,19–23,30 ms`) ở cả 3 pha, chứng minh luồng bất đồng bộ không làm nghẽn kết nối HTTP của người dùng.
-2. **Chênh lệch rõ rệt giữa `rule`, `hybrid warm` và `hybrid cold`:** Khi model đã nạp vào GPU (`warm`), `totalMs` trung bình là `2,03s` (chậm hơn `rule` ~12×; riêng kịch bản `resolved` mất `2,99–3,29s`, nhanh hơn ~4,4× so với lượt `cold` `13,58s`). Trên máy chỉ có CPU (Mục 2.3), `cold start` chạm timeout `60s` và `warm` mất `8,6–17,5s`.
-3. **Quyết định vận hành chốt cho bản bảo vệ:** Giữ **`AI_ENGINE=rule`** làm mặc định (`totalMs` ~`170 ms`, `17/17` tất định, không có rủi ro tự bịa ngày/giờ); dùng **`AI_ENGINE=hybrid`** kèm warm-up trước khi demo các câu tiếng Việt có ngày tương đối/teencode (mẫu `services/ai/samples/hybrid_demo.request.json`). Unit test script đo đạt `3 passed` (tổng hồi quy AI trên nhánh `#105`: `173 passed, 3 skipped`).
+Phép đo này kiểm chứng trực tiếp quyết định `202 Accepted` + `Location` ở mục 2.1.
 
----
+Script `benchmark_async_latency.py` đi qua Gateway, tạo phòng riêng cho từng lượt, gửi hội thoại mẫu, ghi `acceptMs` (từ lúc gửi `POST` đến khi nhận `202`), `postAcceptMs` (từ `202` đến trạng thái kết thúc) và `totalMs` (tổng hai phần), đồng thời đọc log container AI để phát hiện fallback.
 
-## 3. Thiết kế API, Lưu trữ & Bảo mật (TV1)
+Số liệu chính thức chạy ngày 13/12/2026 trên bản ứng viên `5c37de3`, stack Compose project `ss103`, máy i7-11850H, RAM 15.3 GB, Ollama 0.40.22 chạy `qwen2.5:3b` trên GPU (2.2 GB VRAM). Mã nguồn chạy của Core, AI, Gateway và `compose.yaml` trên nhánh đo không khác `5c37de3`, chỉ thêm file benchmark.
 
-### 3.1. Phần đã hoàn thiện và xác minh trên `main`
+Chi tiết và log thô nằm ở [13-do-thoi-gian-xu-ly-ai-tuan-15.md](13-do-thoi-gian-xu-ly-ai-tuan-15.md).
 
-- **Hợp đồng API & đối chiếu Swagger live:** Toàn bộ 17 thao tác MVP được đặc tả song song ở [03-api-contract.md](03-api-contract.md) và [openapi.yaml](api/openapi.yaml), đối chiếu tự động với `/openapi.json` live bằng `tests/check_live_contract.py` và thực thi trực tiếp trên Swagger UI (Chrome) trong [10-ma-tran-api-tuan-14.md](10-ma-tran-api-tuan-14.md) (PR `#93`). Đến PR `#117`, hợp đồng mở rộng thêm nhóm **Lịch cá nhân** (`GET /me/calendar`, CRUD `/me/calendar-events`) và tạo tay lịch phòng (`POST /groups/{groupId}/reminders`) kèm migration `007_user_calendar.sql`.
-- **Thiết kế lưu trữ Core DB & chống trùng 3 lớp:** Triển khai qua các migration có phiên bản (`001_core.sql`, `002_analysis_reminders.sql`, `003_analysis_run_claims.sql`, ...), tài liệu hóa tại [07-luu-tru-core-tuan-14.md](07-luu-tru-core-tuan-14.md) (`#46`) và [08-tiep-nhan-phan-tich-core-tuan-14.md](08-tiep-nhan-phan-tich-core-tuan-14.md) (`#47`):
-  1. *Chống tạo run trùng:* Ràng buộc `UNIQUE(requested_by, group_id, idempotency_key)` + `INSERT ... ON CONFLICT DO NOTHING` và so sánh JSONB payload chuẩn hóa (`202` trả run cũ nếu cùng payload, `409 CONFLICT` nếu khác payload).
-  2. *Chống nhận việc trùng & bền vững sau restart:* Hàng đợi dựa trên PostgreSQL với `FOR UPDATE SKIP LOCKED`, cơ chế lease/claim (`claim_token`, `claim_expires_at`, `attempt_count`), không giữ transaction DB trong lúc gọi AI.
-  3. *Chống tác dụng phụ trùng:* `SELECT ... FOR UPDATE` kiểm tra `claim_token` (fencing token) và trạng thái terminal trước khi commit lịch/tin hỏi; khóa cuối `reminders.analysis_run_id UNIQUE` đảm bảo tối đa 1 lịch trên mỗi run.
-- **Kiểm soát phiên, phân quyền và đồng thời:** Xác thực Bearer access token kết hợp `refreshToken` trong cookie `HttpOnly` (xoay vòng token khi refresh, thu hồi phiên khi logout); kiểm tra tư cách thành viên và vai trò `owner`/`member` theo phòng; khóa lạc quan khi đổi/hủy lịch bằng `If-Match`/`ETag` (`412 VERSION_MISMATCH`, `428 PRECONDITION_REQUIRED`); mọi phản hồi lỗi tuân thủ `{code, message, requestId}` khớp log server.
-- **Kết quả kiểm thử Core đã ghi nhận trên `main`:** C01 đạt `26 passed` trên PostgreSQL 16.15; C02 đạt `64 passed` trên PostgreSQL 17.12 + smoke đồng thời qua Nginx Gateway; chuỗi checkpoint C02–C07 (PR `#93`) đạt `68 passed`.
+Mỗi lượt gồm ba hội thoại mẫu: `resolved` (kỳ vọng `scheduled`), `clarify` (`needs_clarification`) và `no_action`. Ba pha đo tổng cộng 27 lượt.
 
-### 3.2. Phần bảo mật, chuyển đổi phiên bản và phát hành Tuần 15
+| Pha | Số lượt | `acceptMs` (min / avg / p95 / max) | `totalMs` (min / avg / p95 / max) | `completed` / `failed` / `timeout` | Fallback |
+| --- | ---: | --- | --- | --- | --- |
+| `rule` | 15 | 17.13 / 25.33 / 38.73 / 38.84 | 58.08 / 168.69 / 195.36 / 205.78 | 15 / 0 / 0 | Không |
+| `hybrid cold` | 3 | 19.06 / 22.78 / 26.34 / 26.77 | 1223.26 / 33292.98 / 58132.33 / 60333.45 | 3 / 0 / 0 | Có, 1 lượt |
+| `hybrid warm` | 9 | 18.22 / 20.69 / 27.27 / 32.21 | 1183.56 / 1909.73 / 2944.76 / 3030.31 | 9 / 0 / 0 | Không |
 
-> **[Chờ TV1 bổ sung từ #106 (T15-03 security review), #107 (T15-04 v1->v2), #108 (T15-05 quickstart/API docs), #110 (T15-06 tag phát hành)]**
-> - Kết quả rà soát bảo mật (`#106` — quản lý secret, JWT/cookie, CORS, rate-limit/hardening và các lỗ hổng đã khắc phục).
-> - Tài liệu nâng cấp / chiến lược tương thích `v1 → v2` (`#107`).
-> - Xác minh quickstart / tài liệu API cho người mới cài đặt từ đầu (`#108`).
-> - Tag phát hành ứng viên và ghi chú release cuối kỳ (`#110`).
+Đơn vị là ms, cả 27 lượt khớp `outcome` kỳ vọng. Dữ liệu cho thấy `acceptMs` không phụ thuộc vào AI: nó nằm trong khoảng 17–39 ms ở cả ba pha, kể cả khi lượt `hybrid cold` đầu tiên chờ hơn một phút. Đây chính là lợi ích của việc ghi hàng đợi rồi trả `202` ngay, và nó đúng với cách người dùng cảm nhận: nút gửi phản hồi tức thì, phần chờ nằm ở màn hình trạng thái.
+
+Pha `hybrid cold` là điểm đáng chú ý nhất của lượt đo chính thức, vì nó khác bản nháp ghi ở commit `90f647f` (đo trên `a1d6b9b`, trước khi chốt số liệu chính thức ở PR #125), khi ấy lượt đầu chỉ mất 13.58 s và không fallback. Lần này lượt `resolved` mất 60.33 s, đúng bằng `OLLAMA_TIMEOUT=60`, và log AI ghi `Hybrid LLM fallback: LLMClientError`.
+
+Bộ luật trả lời thay, nên run vẫn `completed` với `outcome=scheduled`, và nhờ `AI_TIMEOUT_SECONDS=75` Core chờ đủ lâu để nhận kết quả đó.
+
+Lượt `clarify` ngay sau đó mất 38.32 s mà log không có thêm fallback, khả năng cao là yêu cầu này đợi model nạp xong, nhưng phép đo không tách riêng được nguyên nhân nên báo cáo chỉ ghi đây là suy luận. Từ lượt thứ ba model đã sẵn sàng và `no_action` còn 1.22 s.
+
+Khi model đã nằm trong GPU, `hybrid` có `totalMs` trung bình 1909.73 ms, chậm hơn `rule` khoảng 11 lần. Theo trade-off này, bản bảo vệ giữ `AI_ENGINE=rule` (trung bình 168.69 ms, 17/17 tất định, không có nguy cơ tự bịa ngày giờ), còn `hybrid` dành cho demo có kiểm soát với bước warm-up trước.
+
+Cỡ mẫu cũng cần nhìn đúng: pha cold chỉ có một lượt cho mỗi kịch bản, nên p95 của pha này gần như trùng giá trị lớn nhất và không nên dùng như một phân phối.
+
+Mốc kiểm thử AI trong Tuần 15 gồm hai phần. Pytest hồi quy ở chế độ `rule` đạt 170 test và bỏ qua 3 ca live Ollama, cả ở lượt tích hợp PR #97 lẫn lượt xác minh #102 ([pytest-ai.txt](assets/kiem-thu-ai-tuan-15/pytest-ai.txt)). Unit test của script đo #105 chạy với mock HTTP server đạt 3/3 (`3 passed in 1.96s`, mục 6 của [13-do-thoi-gian-xu-ly-ai-tuan-15.md](13-do-thoi-gian-xu-ly-ai-tuan-15.md)).
 
 ---
 
-## 4. Giao diện Web & Trải nghiệm người dùng (TV2)
+## 3. API, lưu trữ, bảo mật và vòng đời API
 
-### 4.1. Phần đã hoàn thiện và xác minh trên `main`
+TV1 phụ trách các mục 3.1 đến 3.4. Mục 3.5 (#108, PR #126) do TV2 khởi tạo (`4fea110`) và TV4 xác minh độc lập (`65feb9c`, `a6724d9`).
 
-- **Kiểm thử 3 tầng và hành trình 3 vai trò (`W05-01` – `W05-09`):** Tài liệu hóa tại [08-kiem-thu-web-tuan-14.md](08-kiem-thu-web-tuan-14.md) (`#58`), bao phủ đầy đủ 3 phiên độc lập (`owner`, `member`, `outsider`): đăng nhập, tạo/tham gia phòng, gửi hội thoại và kích hoạt `@AI`, theo dõi trạng thái qua `Location` polling, hiển thị thẻ lịch + tin căn cứ, đổi giờ `v1 → v2` và hủy `v3` có xử lý xung đột `412`, nhánh hỏi lại `needs_clarification` và chặn `outsider` (`403`).
-- **Kết quả tự động & sửa lỗi hồi quy đã merge:**
-  - Bộ Vitest đạt **59/59 test** trên 10 tệp (bao gồm hồi quy race condition khi `GET` v1 trả về sau `PATCH` v2 trong PR `#84`), `npm run build` thành công.
-  - Kịch bản live `npm run test:live:w14` đạt **2/2 lượt** qua Vite proxy → Nginx Gateway → Core + AI + PostgreSQL 17 (sau khi PR `#85` sửa lỗi so sánh chuỗi giờ UTC+07 với thời điểm UTC từ Core).
-- **Nâng cấp giao diện & Lịch cá nhân (PR `#117`, merge `a1d6b9b`):** Làm mới giao diện tổng thể (`AuthScreen`, `RoomSidebar`, `ChatPanel`, `RemindersPanel`, `MembersPanel`, `styles.css`), bổ sung màn hình Lịch cá nhân (`UserCalendarPanel`, `CalendarManualForm`, `CalendarAiFromChatPanel`, `useUserCalendar`), kiểm thử `user-calendar.test.jsx` và sửa cơ chế phục hồi polling theo phiên (`312426a`).
+### 3.1. Hợp đồng, lưu trữ và chống trùng
 
-### 4.2. Nghiệm thu giao diện cuối kỳ
+Nhóm làm theo Design-First. Bảng nghiệp vụ [03-api-contract.md](03-api-contract.md) và đặc tả máy đọc [openapi.yaml](api/openapi.yaml) được viết trước, rồi Core nạp thẳng `openapi.yaml` (OpenAPI 3.1.1 [2]) để phục vụ `/openapi.json` và `/docs`.
 
-> **[Chờ TV2 bổ sung kết quả nghiệm thu Web cuối kỳ]**
-> - Kết quả chạy lại bộ Vitest (kèm `user-calendar.test.jsx` sau PR `#117`), `npm run build` và lượt live E2E trên bản ứng viên cuối kỳ.
-> - Bộ ảnh chụp / minh chứng diễn tập giao diện 3 phiên trình duyệt độc lập (`owner`, `member`, `outsider`) và màn hình Lịch cá nhân sau redesign.
+Hai bản được đối chiếu bằng `tests/check_live_contract.py`, script này so method, path, status, tham số, header và schema của từng thao tác live với đặc tả. Ở Tuần 14, ma trận [10-ma-tran-api-tuan-14.md](10-ma-tran-api-tuan-14.md) chạy 17 thao tác MVP, trong đó Swagger UI thực thi đăng nhập và ca thiếu token trên Chrome.
+
+Resource Model của hệ thống đi theo chuỗi `Message → AnalysisRun → Reminder → Delivery`, và Core DB lưu ba mắt xích đầu. Riêng `analysis_runs` có ba lớp chống trùng, mỗi lớp xử lý một kiểu lỗi khác nhau ([07-luu-tru-core-tuan-14.md](07-luu-tru-core-tuan-14.md), [08-tiep-nhan-phan-tich-core-tuan-14.md](08-tiep-nhan-phan-tich-core-tuan-14.md)):
+
+- Chặn client gửi lại: ràng buộc `UNIQUE(requested_by, group_id, idempotency_key)` cùng `INSERT ... ON CONFLICT DO NOTHING`, và so sánh payload đã chuẩn hóa. Cùng payload thì trả lại run cũ với `202`, khác payload thì trả `409 CONFLICT`.
+- Chặn hai worker nhận cùng một việc: hàng đợi PostgreSQL dùng `FOR UPDATE SKIP LOCKED` với lease gồm `claim_token`, `claim_expires_at` và `attempt_count`, nên run không mất khi Core khởi động lại.
+- Chặn tác dụng phụ trùng: trước khi ghi lịch, Core khóa hàng run bằng `SELECT ... FOR UPDATE` và kiểm tra `claim_token` làm fencing token. Ràng buộc `reminders.analysis_run_id UNIQUE` bảo đảm mỗi run có tối đa một lịch.
+
+Việc đặt cả ba lớp ở tầng dữ liệu có lý do: nếu chỉ kiểm tra trong code ứng dụng, hai tiến trình chạy đồng thời vẫn có thể cùng vượt qua bước kiểm tra.
+
+Đổi và hủy lịch dùng khóa lạc quan. Client gửi `If-Match` với ETag dạng `"v1"`, thiếu header trả `428`, sai phiên bản trả `412 VERSION_MISMATCH`. Mọi lỗi đều theo schema `{code, message, requestId}` và `requestId` khớp log của Core. Kết quả kiểm thử Core đã ghi nhận: C01 đạt 26 test trên PostgreSQL 16.15, chuỗi checkpoint C02–C07 đạt 68 test ([11-bao-cao-kiem-thu-tuan-14.md](11-bao-cao-kiem-thu-tuan-14.md)).
+
+### 3.2. Bản ứng viên `5c37de3` (Issue #103)
+
+TV1 chọn `5c37de3` vì mốc này chứa cả ba PR cần cho buổi bảo vệ: Core gọi AI (#97), giao diện mới và lịch (#117) và bàn giao AI (#118). Mốc đề xuất trước đó là `75f177a` chưa có giao diện mới. Lượt kiểm tra ngày 13/12/2026 chạy 5 bài qua Gateway với `AI_ENGINE=rule`, và cả 5 đạt ([ss103-5c37de3.txt](assets/ban-ung-vien-tuan-15/ss103-5c37de3.txt)).
+
+| Bài kiểm tra | Kết quả |
+| --- | --- |
+| `smoke_core` | Đạt đăng nhập, phiên, thành viên, chat, phân trang và Swagger |
+| `smoke_user_calendar` | Đạt tạo, sửa, xóa và quyền riêng tư của lịch cá nhân |
+| `smoke_analysis_outcomes` | Cả 3 outcome `completed` và khớp dữ liệu PostgreSQL |
+| `check_live_contract` | 23 thao tác live khớp OpenAPI |
+| `test:live:w14` | Ba phiên qua proxy Web và Gateway thật, các mã `401`, `403`, `409`, `412`, `428` đúng kỳ vọng |
+
+Phạm vi lượt này có giới hạn rõ: chạy bằng `rule`, chưa đo tải, chưa chạy Qwen, chưa thao tác bằng trình duyệt và chưa gửi Telegram thật. Phần hồi quy trọn bộ và việc gắn tag thuộc #109 và #110.
+
+### 3.3. Rà soát bảo mật (Issue #106)
+
+Rà soát chạy trên cùng `5c37de3`, tập trung vào Core và Gateway ([15-ra-soat-bao-mat-tuan-15.md](15-ra-soat-bao-mat-tuan-15.md)). Phần này trình bày theo mô hình mối đe dọa ngắn: ranh giới tin cậy, kiểm soát đã xác minh và rủi ro tồn dư.
+
+#### Ranh giới tin cậy
+
+- Trình duyệt là bên không được tin cậy. Mọi quyền và dữ liệu client gửi lên đều được Core kiểm tra lại. Access token nằm trong `sessionStorage`, refresh token nằm trong cookie `HttpOnly`.
+- Gateway Nginx là điểm vào duy nhất từ bên ngoài và chuyển tiếp mọi yêu cầu tới Core.
+- Mạng nội bộ Compose chứa Core DB, Redis, AI Service và Notification. Các dịch vụ này không mở qua Gateway công khai, và `AI_API_KEY` để trống trong cấu hình demo.
+
+#### Kiểm soát đã xác minh
+
+Kịch bản demo dùng một lịch hoạt động lúc `09:00 UTC` ở phiên bản 1 và gửi cùng một `PATCH` với bốn danh tính khác nhau:
+
+- Không có phiên bị `401 UNAUTHENTICATED`.
+- `member` bị `403 FORBIDDEN`.
+- `owner` gửi `startsAt` thiếu múi giờ bị `422 VALIDATION_ERROR`.
+- `owner` gửi yêu cầu hợp lệ nhận `200` với `ETag: "v2"`.
+
+Sau mỗi ca bị từ chối, script đọc lại toàn bộ bản ghi lịch qua API và xác nhận nó vẫn là `09:00 UTC`, `active`, phiên bản 1, nên việc từ chối không để lại thay đổi nào. Ba `requestId` từ Gateway khớp log Core, và `smoke_core --include-week14` chạy lại vẫn đạt ([gateway-permissions.json](assets/kiem-thu-tuan-15/issue-106/gateway-permissions.json), [core-denials.txt](assets/kiem-thu-tuan-15/issue-106/core-denials.txt)).
+
+#### Rủi ro tồn dư
+
+Báo cáo #106 chỉ ra bốn nhóm rủi ro mà bản ứng viên chưa xử lý. Hai nhóm đầu tương ứng Unrestricted Resource Consumption và Security Misconfiguration trong OWASP API Security Top 10 [3].
+
+- Thiếu rate limiting ở Gateway. Đăng nhập và phân tích AI đều tốn tài nguyên và hiện không có trần tần suất, đây là điểm quan trọng nhất cho vận hành.
+- Thiếu HTTPS và cờ `Secure`. Cookie refresh có `HttpOnly` và `SameSite=Lax`, nhưng demo chạy HTTP loopback, nên khi triển khai ra ngoài máy phải bật HTTPS và `COOKIE_SECURE=true`.
+- Lưu access token ở `sessionStorage`. JavaScript cùng origin đọc được token này, nên cần thêm CSP.
+- Log Nginx thiếu `requestId`. Access log chưa mang `requestId` của Core nên khó nối log hai tầng.
+
+### 3.4. Kịch bản chuyển API v1 sang v2 (Issue #107)
+
+Bài toán được chọn có thật: đổi tên `startsAt` thành `startTime` trong danh sách lịch phòng. Đổi ngay trên v1 sẽ vi phạm OpenAPI (schema đang `additionalProperties: false`), và tệ hơn, Web hiện tại sẽ hỏng dù HTTP vẫn trả `200`.
+
+`normalizeReminder` đọc `data.startsAt`, không thấy thì ném `ApiRequestError` với `status=502` và `code=INVALID_RESPONSE`, và mã `502` này do Web tự tạo sau khi đã đọc JSON. Lỗi này khó thấy nhất ở phía Gateway, vì log Nginx chỉ ghi `200` ([14-chuyen-doi-api-v1-v2.md](14-chuyen-doi-api-v1-v2.md)).
+
+Phương án nhóm đề xuất là mở `GET /api/v2/groups/{groupId}/reminders` song song với v1, định nghĩa riêng `ReminderPageV2` và `ReminderV2`, giữ nguyên `POST`, `PATCH` và dữ liệu lưu trong Core.
+
+Web chọn phiên bản bằng một cờ cấu hình chỉ cho `listReminders`, đọc `startTime` ở trang v2 rồi chuyển sang `startsAt` trước khi gọi `normalizeReminder`, và bỏ cursor cũ mỗi khi đổi phiên bản.
+
+Bài minh họa `tests/check_api_versioning.mjs` chạy sáu ca ngoại tuyến và cả sáu đạt ([compatibility-results.txt](assets/api-versioning/compatibility-results.txt)).
+
+Trong đó ca 02 xác nhận lỗi `502 INVALID_RESPONSE` tái hiện được, ca 04 xác nhận Web có bước chuyển đổi đọc đúng v2 và giữ cursor, ca 05 xác nhận quay về v1 cho cùng nội dung, ID và `version`.
+
+Phạm vi cần nói rõ: repo vẫn chỉ phục vụ v1, mẫu v2 và hàm chuyển đổi chỉ tồn tại trong bài minh họa, và chưa có lượt chạy v2 qua Gateway hay trên trình duyệt.
+
+Kế hoạch phát hành đi qua năm bước: chuẩn bị, chạy song song, theo dõi, xử lý sự cố và ngừng hỗ trợ. Điều kiện gỡ v1 là hết hạn thông báo, các bên đã xác nhận chuyển đổi và không còn lưu lượng v1 hợp lệ. Theo dõi phải đặt ở hai nơi, p95 và tỷ lệ 5xx theo đường dẫn ở Gateway, `INVALID_RESPONSE` ở Web, vì như ca 02 cho thấy một nơi riêng lẻ có thể không thấy lỗi.
+
+### 3.5. Quickstart và tài liệu API (Issue #108)
+
+[15-quickstart-api.md](15-quickstart-api.md) dẫn người mới đi trọn một luồng từ khởi động bản ứng viên, xác thực, gửi hội thoại `@AI`, theo `Location` đến đọc lịch nhắc, kèm các ví dụ copy-paste cho PowerShell và Swagger UI.
+
+Tài liệu ghi khớp 31/31 thao tác (27 live và 4 Admin) với OpenAPI trên nhánh hiện tại và 23/23 thao tác live trên `5c37de3`, đồng thời có script `tests/check_api_docs_examples.py`. TV2 viết bản đầu ở `4fea110`, TV4 hoàn thiện luồng copy-paste đến reminder v2 (`65feb9c`) và ghi lại lượt xác minh độc lập qua Gateway (`a6724d9`), tất cả hợp nhất qua PR #126.
+
+`[CHỜ BỔ SUNG TỪ #110]` Tag phát hành và ghi chú release cuối kỳ.
 
 ---
 
-## 5. Kiểm thử tổng hợp, Hiệu năng & Notification (TV4)
+## 4. Giao diện Web (TV2)
 
-### 5.1. Phần đã hoàn thiện và xác minh trên `main`
+Web được kiểm thử ở ba tầng ([08-kiem-thu-web-tuan-14.md](08-kiem-thu-web-tuan-14.md)). Tầng một là unit test client và component trên Vitest với jsdom. Tầng hai diễn tập UI toàn màn hình bằng React Testing Library với Core mô phỏng theo OpenAPI. Tầng ba chạy hành trình thật qua Vite proxy, Gateway, Core, AI và PostgreSQL.
 
-- **Notification Service (`N01`–`N05`, PR `#39`, `#40`, `#43`, `#83`, `#86`, `#95`, `#96`, `#98`):**
-  - Chuẩn hóa hợp đồng sự kiện `ReminderEvent` (`services/notification/REMINDER_EVENT_CONTRACT.md`) cho 3 sự kiện tạo, đổi và hủy lịch.
-  - Lưu trữ `deliveries` theo khóa `(reminderId, version, userId)`, áp dụng sự kiện đúng thứ tự phiên bản lịch, tự động hủy lượt gửi của phiên bản cũ, xử lý retry với HTTP `429`/lỗi tạm thời và bỏ qua người nhận chưa liên kết Telegram.
-  - Bộ `unittest` + PostgreSQL đạt **34/34 test** ở PR `#98`; tuần 13 xác nhận 2 lượt gửi thử Telegram thật được Telegram Bot API chấp nhận (`#30`).
-- **Kiểm thử tích hợp Gateway `N06` & Tổng hợp Tuần 14 `N07` (PR `#99`, `#100`):**
-  - Kịch bản `node tests/smoke_notification_w14.mjs` ([09-kiem-thu-tich-hop-gateway-tuan-14.md](09-kiem-thu-tich-hop-gateway-tuan-14.md), [11-bao-cao-kiem-thu-tuan-14.md](11-bao-cao-kiem-thu-tuan-14.md)) chạy **2/2 lượt đạt** trên Docker (Nginx, Core, AI, PostgreSQL 17, Redis 7, worker dùng bot mô phỏng).
-  - Truy vết liên thông đầy đủ `triggerMessageId → runId → reminderId → eventId → delivery`: ở mỗi lượt, v1 ghi nhận `1 sent` (đã liên kết) + `1 skipped` (chưa liên kết), sau khi đổi giờ sang v2 và hủy ở v3 thì 2 lượt v2 chuyển `cancelled`; các ca từ chối `401`, `403`, `409`, `412`, `428`, `422` đều trả đúng mã và `requestId`.
-- **Hiệu năng độ trễ bất đồng bộ `@AI` (dẫn chéo TV3 — `#105`):**
-  - Như trình bày ở Mục 2.4, đo 27 lượt end-to-end qua Gateway xác nhận `acceptMs` luôn ở mức `18–47 ms` (không nghẽn Gateway/Core); tổng thời gian người dùng chờ `totalMs` trung bình là `170,18 ms` ở chế độ `rule`, `2.027,19 ms` ở `hybrid warm` (GPU) và `13.582,83 ms` ở lượt đầu `hybrid cold` (GPU).
+Hành trình `W05-01` đến `W05-09` đi qua ba phiên độc lập `owner`, `member` và `outsider`: đăng nhập, tạo và tham gia phòng, gửi hội thoại chốt giờ, kích hoạt `@AI`, theo dõi trạng thái bằng `Location`, hiển thị thẻ lịch và tin căn cứ, đổi giờ từ v1 sang v2, hủy ở v3, nhánh hỏi lại và chặn `outsider` bằng `403`.
 
-### 5.2. Kiểm thử tải, hồi quy cuối kỳ & xác minh Telegram thật Tuần 15
+Kết quả Tuần 14 là 59/59 test Vitest trên 10 tệp và 2/2 lượt live. Hai lỗi hồi quy đáng nhớ đều do tầng tích hợp bộc lộ. Ở PR #84, phản hồi `GET` v1 đến muộn sau `PATCH` v2 làm màn hình quay về giờ cũ, nên Web phải giữ phiên bản mới nhất và có test riêng `reminder-version-races.test.jsx`.
 
-> **[Chờ TV4 bổ sung từ #104 (T15-01 đo tải Gateway), #109 (T15-02 hồi quy bản ứng viên), #115 (T15-09 xác minh Telegram thật)]**
-> - Kết quả đo tải API Gateway (Locust / kịch bản chịu tải: RPS, p50/p95/p99, tỷ lệ lỗi và điểm nghẽn) từ `#104`.
-> - Kết quả chạy hồi quy toàn luồng trên commit/tag bản ứng viên cuối kỳ từ `#109`.
-> - Bằng chứng gửi nhắc tự động qua Telegram thật khi lịch đến hạn (giờ dự kiến, giờ nhận thực tế, đối soát `deliveries` trong DB và ảnh đã che thông tin nhạy cảm) từ `#115`.
+Ở PR #85, Core trả `03:00 UTC` cho cùng thời điểm `10:00 UTC+07` khiến phép so chuỗi giờ báo sai, nên Web chuyển sang so theo thời điểm và yêu cầu offset rõ ràng ([11-bao-cao-kiem-thu-tuan-14.md](11-bao-cao-kiem-thu-tuan-14.md)).
 
----
+Tuần 15 có ba thay đổi lớn ở Web:
 
-## 6. Vòng đời API (API Lifecycle)
+- PR #117 làm lại giao diện (`AuthScreen`, `RoomSidebar`, `ChatPanel`, `RemindersPanel`, `MembersPanel`) và thêm màn Lịch cá nhân với `UserCalendarPanel`, `CalendarManualForm`, `CalendarAiFromChatPanel` và `useUserCalendar`. Commit `312426a` sửa cơ chế phục hồi polling theo phiên.
+- PR #119 gộp nhánh redesign vào `main`.
+- PR #120 thêm quản lý thành viên phòng (đổi tên, rời phòng, xóa thành viên, chuyển chủ phòng, tự xóa phòng khi còn 1 người), kèm `room-member-management.test.jsx` ở Web và `test_room_membership_management.py` ở Core. Commit `a1a0a20` sau đó sửa các race về tư cách thành viên khi xóa phòng, trong luồng Telegram và ở Web.
 
-SmartSchedule áp dụng quy trình **Design-First** xuyên suốt từ Tuần 12 đến Tuần 15:
+Số lượng test Web sau các PR trên chưa được chạy lại thành một bản tổng hợp, nên báo cáo không nêu con số mới thay cho 59/59 của Tuần 14. Phần hành trình ba phiên bằng trình duyệt thật cũng chưa có ảnh chụp.
 
-1. **Thiết kế và đóng băng hợp đồng (Tuần 12–13):** Đặc tả đồng thời bảng nghiệp vụ ở [03-api-contract.md](03-api-contract.md) và đặc tả máy đọc ở [api/openapi.yaml](api/openapi.yaml) với tiền tố phiên bản `/api/v1`, chuẩn lỗi thống nhất `{code, message, requestId}`, phân trang cursor và cơ chế `Idempotency-Key` / `If-Match` / `ETag`.
-2. **Phát triển song song theo hợp đồng (Tuần 13–14):** Tách ranh giới bằng dữ liệu mẫu ([05-trien-khai-song-song.md](05-trien-khai-song-song.md)), hợp đồng nội bộ Core–AI (`schemas.py`) và hợp đồng sự kiện Core–Notification (`REMINDER_EVENT_CONTRACT.md`) giúp Core, Web, AI và Notification triển khai độc lập mà vẫn khớp schema khi ghép nối.
-3. **Kiểm định tự động hợp đồng live (Tuần 14):** Dùng `tests/check_live_contract.py` đối chiếu trực tiếp `/openapi.json` của Core live qua Nginx Gateway với `03-api-contract.md` và `openapi.yaml`, kết hợp kiểm tra Swagger UI (`smoke_swagger_ui.py`) cho đủ 17 thao tác MVP ([10-ma-tran-api-tuan-14.md](10-ma-tran-api-tuan-14.md)).
-4. **Tiến hóa hợp đồng có kiểm soát (Tuần 15):** Khi bổ sung tính năng Lịch cá nhân và tạo tay lịch phòng ở PR `#117`, nhóm cập nhật đồng bộ cả `03-api-contract.md`, `openapi.yaml`, `check_live_contract.py` và bộ test tương ứng — giữ nguyên tương thích ngược cho toàn bộ 17 thao tác `/api/v1` hiện có.
+`[CHỜ BỔ SUNG TỪ #109]` Kết quả Vitest, `npm run build` và lượt live trên bản ứng viên cuối kỳ, gồm cả `user-calendar.test.jsx` và `room-member-management.test.jsx`.
 
-> **[Chờ TV1 bổ sung từ #106 (T15-03 security review), #107 (T15-04 v1->v2), #108 (T15-05 quickstart/API docs), #110 (T15-06 tag phát hành)]**
-> - Quy ước versioning, deprecation và lộ trình chuyển tiếp `v1 → v2` (`#107`).
-> - Quy trình xuất bản tài liệu API / quickstart (`#108`) và đánh tag phát hành (`#110`).
+`[CHỜ BỔ SUNG TỪ #116]` Bộ ảnh hoặc clip hành trình Web ba phiên (`owner`, `member`, `outsider`) và màn Lịch cá nhân.
 
 ---
 
-## 7. Hạn chế, Bài học kinh nghiệm & Hướng phát triển
+## 5. Kiểm thử, hiệu năng và Notification (TV4)
 
-### 7.1. Hạn chế hiện hữu
+### 5.1. Notification Service
 
-- **Giới hạn của bộ luật AI mặc định (`rule`):** Chưa phân giải tốt ngày/giờ tương đối (`"tối mai"`, `"thứ 6 tuần sau"` — `L-01`), tiếng Việt không dấu/teencode mạnh (`L-02`), hội thoại hoàn toàn thiếu năm (`L-03`) và tiêu đề lịch mới suy luận 2 nhãn cố định (`"Họp nhóm"` / `"Lịch hẹn nhóm"` — `L-04`).
-- **Giới hạn của `Qwen2.5:3b` zero-shot ở chế độ `hybrid`:** Dù đạt `17/17` hợp lệ hợp đồng nhờ tầng `validate_pair`, mô hình gốc vẫn bị ảo giác tự điền ngày/giờ còn thiếu ở `AI-16`, `AI-17`, ảo giác `leadMinutes=15` ở `AI-13`, và dao động ngày ở `AI-04`; ngoài ra lượt `cold start` trên máy chỉ có CPU dễ chạm timeout `60s`.
-- **Phạm vi ngoài MVP và hạng mục đang hoàn thiện Tuần 15:** Các use case quản trị Admin (`/admin/users...`), đa ngôn ngữ và kênh thông báo ngoài Telegram chưa nằm trong bản phát hành MVP. Các phần đo tải Gateway (`#104`), rà soát bảo mật (`#106`), chiến lược `v1 → v2` (`#107`), hồi quy bản ứng viên (`#109`) và bằng chứng Telegram thật đến hạn (`#115`) đang chờ ghép kết quả chính thức.
+Notification làm việc theo sự kiện. Core phát `ReminderEvent` sau khi lưu lịch, theo hợp đồng ở [REMINDER_EVENT_CONTRACT.md](../services/notification/REMINDER_EVENT_CONTRACT.md) với ba loại tạo, đổi và hủy.
+
+Worker lưu `deliveries` theo khóa `(reminderId, version, userId)`, áp dụng sự kiện đúng thứ tự phiên bản và hủy lượt gửi của phiên bản cũ, nên một lịch đổi giờ không còn nhắc theo giờ cũ. Người nhận chưa liên kết Telegram bị bỏ qua có ghi trạng thái `skipped`, còn lỗi tạm thời như HTTP `429` được thử lại có giới hạn.
+
+Bộ `unittest` kèm PostgreSQL đạt 34/34 ở PR #98 (`#66`–`#70`), và Tuần 13 có hai lượt gửi thử Telegram thật được Telegram Bot API chấp nhận (`#30`).
+
+Tích hợp qua Gateway (N06, PR #99) truy vết một luồng dài: `triggerMessageId → runId → reminderId → eventId → delivery`. Kịch bản `smoke_notification_w14.mjs` chạy 2/2 lượt đạt trên Docker.
+
+Ở mỗi lượt, v1 ghi 1 lượt `sent` (người đã liên kết) và 1 `skipped` (người chưa liên kết), sau khi đổi giờ sang v2 rồi hủy ở v3 thì hai lượt v2 chuyển `cancelled`.
+
+Các ca từ chối `401`, `403`, `409`, `412`, `428` và `422` đều đúng mã và có `requestId` ([09-kiem-thu-tich-hop-gateway-tuan-14.md](09-kiem-thu-tich-hop-gateway-tuan-14.md)). Báo cáo Tuần 14 ghi thẳng một điều còn thiếu: chưa có ảnh nhận tin Telegram kèm đối soát DB cho trường hợp lịch tự đến hạn, vì N06 dùng bot mô phỏng.
+
+### 5.2. Đo tải API danh sách lịch qua Gateway (Issue #104, PR #121)
+
+Workload là `GET /api/v1/groups/{groupId}/reminders?status=active&limit=20` qua Nginx Gateway. Script `benchmark_gateway_reminders.py` tạo một phòng mới với 50 lịch hoạt động, rồi chạy tuần tự 1, 5 và 15 client đồng thời.
+
+Mỗi mức làm nóng 5 giây rồi đo 15 giây với timeout 5 giây, và một phản hồi chỉ được tính là đạt khi trả `200`, đủ 20 lịch và có cursor trang sau.
+
+Lượt thử đầu chạy trên `a1d6b9b`, lượt chính thức chạy ngày 13/12/2026 trên `5c37de3` với cùng script và cùng ba mức tải ([issue-104/README.md](assets/kiem-thu-tuan-15/issue-104/README.md)).
+
+| Client | Mốc | Yêu cầu | p50 (ms) | p95 (ms) | Throughput (req/s) | Lỗi |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | `5c37de3` | 202 | 61.340 | 136.781 | 13.462 | 0% |
+| 5 | `5c37de3` | 514 | 137.680 | 227.457 | 34.066 | 0% |
+| 15 | `5c37de3` | 552 | 375.388 | 676.095 | 36.094 | 0% |
+| 1 | `a1d6b9b` (thử) | 276 | 49.228 | 84.059 | 18.359 | 0% |
+| 5 | `a1d6b9b` (thử) | 697 | 103.032 | 151.486 | 46.344 | 0% |
+| 15 | `a1d6b9b` (thử) | 836 | 264.649 | 346.641 | 55.181 | 0% |
+
+Cả hai lượt đều không có lỗi ở bất kỳ mức nào, nên Gateway và Core giữ đúng chức năng dưới 15 client. Điểm đáng bàn là hình dạng đường cong. Trên bản ứng viên, từ 5 lên 15 client throughput chỉ tăng từ 34.066 lên 36.094 req/s (khoảng 6%) trong khi p95 tăng từ 227.457 lên 676.095 ms, gần 3 lần.
+
+Throughput gần như phẳng còn độ trễ tăng gần tuyến tính theo số client là dấu hiệu một tài nguyên dùng chung đã bão hòa, và các request chỉ xếp hàng chờ nhau.
+
+Nhóm nghi ngờ đường mở kết nối PostgreSQL, vì Core mở kết nối DB trong dependency của mỗi request ([database.py](../services/core/app/database.py)), nhưng chưa đo riêng thời gian mở kết nối nên đây vẫn là giả thuyết.
+
+Bước kế tiếp hợp lý là đo phần này, và nếu nó chiếm tỷ trọng lớn thì thử connection pool rồi chạy lại cùng workload.
+
+Lượt ứng viên có throughput thấp hơn lượt thử ở cả ba mức, dù hai SHA dùng cùng mã Core, Gateway và Compose trên đường đo. Báo cáo #104 không kết luận hồi quy, vì cả hai lượt chạy trên máy phát triển có tải nền chưa cô lập. Số đo của #104 cũng không so trực tiếp được với #105: tải ở #104 là 1–15 client đọc liên tục, còn #105 đo từng lượt phân tích tuần tự.
+
+### 5.3. Đối chiếu hai bộ số đo hiệu năng
+
+Hai phép đo cho thấy hai nơi khác nhau có thể nghẽn. Ở luồng `@AI`, `acceptMs` ổn định 17–39 ms nên đường tiếp nhận chạy ổn, và độ trễ lớn nằm ở bước suy luận của mô hình, nơi polling giúp người dùng không bị chặn.
+
+Ở luồng đọc lịch, độ trễ tăng theo số client và nghẽn nằm trong Core hoặc DB, nơi người dùng chờ trực tiếp vì đây là request đồng bộ. Vì vậy bước tối ưu tiếp theo nên nhắm vào đường đọc đồng bộ ở Core.
+
+### 5.4. Đe dọa tính hợp lệ (Threats to Validity)
+
+Các số đo ở mục 2.4 và 5.2 cần đọc cùng những giới hạn dưới đây.
+
+Tính hợp lệ nội tại:
+
+- Cả hai bộ số đo chạy trên một máy phát triển có tải nền chưa cô lập. Trình đo, Docker và các container khác dùng chung máy, nên chỉ so sánh được các mức trong cùng một lượt đo.
+- Pha `hybrid cold` có cỡ mẫu rất nhỏ, 1 lượt cho mỗi kịch bản và 3 lượt tổng cộng. Với cỡ mẫu này p95 gần như trùng giá trị lớn nhất, và con số 60.33 s là một quan sát chứ chưa phải một phân phối.
+
+Tính hợp lệ ngoại suy:
+
+- Tập 17 hội thoại mẫu do chính nhóm biên soạn, nên kết quả 17/17 của `rule` chưa nói được gì về hội thoại tự do của người dùng ngoài nhóm.
+- Phép đo #105 chỉ dùng 3 hội thoại mẫu và một máy có GPU. Kết quả cold start và warm trên máy chỉ có CPU khác hẳn, như lượt PR #97 ở mục 2.3.
+
+Tính hợp lệ đo lường:
+
+- Chu kỳ poll 0.1 s (`rule`) và 0.2 s (`hybrid`) cộng thêm sai số tối đa bằng một chu kỳ vào `postAcceptMs` và `totalMs`.
+- `acceptMs` tính trên kết nối loopback, nên không gồm độ trễ mạng thật giữa client và Gateway.
+
+### 5.5. Hạng mục chờ bổ sung
+
+`[CHỜ BỔ SUNG TỪ #109]` Kết quả chạy hồi quy toàn luồng trên bản ứng viên cuối kỳ.
+
+`[CHỜ BỔ SUNG TỪ #115]` Bằng chứng gửi nhắc tự động qua Telegram thật khi lịch đến hạn: giờ dự kiến, giờ nhận thực tế, đối soát `deliveries` trong DB và ảnh đã che thông tin nhạy cảm.
+
+---
+
+## 6. Vòng đời API
+
+Quy trình đi theo bốn giai đoạn. Tuần 12–13 đóng băng hợp đồng: bảng nghiệp vụ và OpenAPI viết đồng thời, tiền tố `/api/v1`, schema lỗi chung `{code, message, requestId}`, phân trang cursor, và ba cơ chế điều kiện là `Idempotency-Key`, `If-Match` và `ETag`.
+
+Tuần 13–14 phát triển song song nhờ ranh giới bằng dữ liệu mẫu: hội thoại mẫu trong [05-trien-khai-song-song.md](05-trien-khai-song-song.md), `schemas.py` giữa Core và AI, và hợp đồng `ReminderEvent` giữa Core và Notification. Nhờ đó Web, AI và Notification không phải chờ Core hoàn tất.
+
+Cuối Tuần 14 là kiểm định hợp đồng live bằng `check_live_contract.py` và Swagger UI.
+
+Tuần 15 là lần thử tiến hóa hợp đồng có kiểm soát. Khi thêm lịch cá nhân, `POST /groups/{groupId}/reminders` và các thao tác quản lý thành viên, nhóm cập nhật cùng lúc `03-api-contract.md`, `openapi.yaml`, `check_live_contract.py` và bộ test, giữ nguyên 17 thao tác gốc.
+
+Số thao tác tăng từ 17 lên 23 rồi 27 mà không thao tác cũ nào đổi hình dạng. Chỉ khi một thay đổi phá vỡ tương thích, như `startsAt` thành `startTime`, nhóm mới cần v2 theo kịch bản ở mục 3.4. Phần còn thiếu của vòng đời là bước phát hành: tag và ghi chú release thuộc #110.
+
+---
+
+## 7. Hạn chế, bài học và hướng phát triển
+
+### 7.1. Hạn chế
+
+Bộ luật `rule` đạt 17/17 trên tập mẫu nhưng tập mẫu do chính nhóm viết, nên con số này chỉ cho biết độ khớp với những tình huống nhóm đã nghĩ tới, còn độ phủ ngoài thực tế chưa được đo. Các giới hạn đã ghi nhận:
+
+- Ngày giờ tương đối như "tối mai" hay "thứ 6 tuần sau" (`L-01`).
+- Tiếng Việt không dấu và teencode mạnh (`L-02`).
+- Hội thoại thiếu năm (`L-03`).
+- Tiêu đề lịch mới chỉ có hai nhãn cố định (`L-04`).
+
+`qwen2.5:3b` xử lý được một phần các ca này nhưng tự điền ngày giờ còn thiếu ở `AI-16` và `AI-17`, và cold start có thể kéo dài tới mức chạm timeout 60 giây như lượt đo #105.
+
+Ở phía vận hành, báo cáo #106 liệt kê những việc bản ứng viên chưa có:
+
+- Chưa có rate limiting ở Gateway.
+- Cookie chưa bật `Secure` vì demo dùng HTTP.
+- Access token nằm trong `sessionStorage`.
+- Log Gateway chưa mang `requestId`.
+
+Số đo #104 cho thấy độ trễ đọc lịch tăng theo số client, với giả thuyết về kết nối DB chưa được kiểm chứng. Các số đo hiệu năng đều lấy trên một máy phát triển có tải nền, nên chỉ so sánh trong cùng lượt đo.
+
+Bốn việc kiểm chứng còn mở:
+
+- Telegram thật khi lịch đến hạn (#115).
+- Hồi quy trọn bộ trên bản cuối (#109).
+- Hành trình Web ba phiên bằng trình duyệt (#116).
+- Gắn tag phát hành (#110).
+
+Các use case Admin, đa ngôn ngữ và kênh thông báo khác nằm ngoài MVP và không được triển khai.
 
 ### 7.2. Bài học kinh nghiệm
 
-1. **Hợp đồng rõ ràng và kiểm tra 2 lớp tại biên dịch vụ giảm mạnh lỗi tích hợp:** Việc ép `extra="forbid"` + `validate_pair` tại biên Core–AI và `check_live_contract.py` tại biên Gateway–Core giúp phát hiện ngay sai lệch (như lệch định dạng thời điểm UTC vs UTC+07 ở `#85` hay race condition phiên bản ở `#84`) thay vì để lỗi lan sang tầng khác.
-2. **Thiết kế bất đồng bộ và chống trùng ngay ở tầng dữ liệu:** Kết hợp `202 Accepted` + `Location` với hàng đợi PostgreSQL (`FOR UPDATE SKIP LOCKED`, lease/fencing token, `Idempotency-Key`) giữ `acceptMs` dưới `50 ms` ngay cả khi AI chạy LLM mất hàng chục giây, đồng thời tránh tạo trùng lịch khi người dùng bấm lại hoặc mạng retry.
-3. **Đánh giá trung thực trên dữ liệu thật trước khi bật LLM mặc định:** So sánh định lượng `rule` vs `qwen2.5:3b` trên 17 hội thoại và đo `cold`/`warm` giúp nhóm đưa ra quyết định kỹ thuật có căn cứ (giữ `rule` làm mặc định, `hybrid` kèm fallback để demo có kiểm soát) thay vì bật LLM một cách cảm tính.
+Kiểm tra hợp đồng ở hai biên cho kết quả rõ nhất. Tại biên Core và AI, `extra="forbid"` cùng `validate_pair` biến một mô hình không đáng tin thành một thành phần có thể chấp nhận được, vì kết quả sai cấu trúc bị chặn trước khi chạm vào DB. Tại biên Gateway và Core, `check_live_contract.py` bắt các sai lệch mà test đơn vị không thấy, ví dụ lệch múi giờ ở PR #85 hay cursor ở PR #93.
+
+Đặt tính đúng đắn ở tầng dữ liệu rẻ hơn đặt ở tầng ứng dụng. Ba lớp chống trùng trong PostgreSQL chạy đúng cả khi người dùng bấm hai lần, mạng retry hoặc Core khởi động lại giữa chừng, điều mà kiểm tra trong code khó bảo đảm khi có nhiều tiến trình.
+
+Đo trên dữ liệu thật đổi được quyết định. Bản nháp #105 ghi ở commit `90f647f` (đo trên `a1d6b9b`) cho cold start 13.58 s và không fallback, còn lượt chính thức trên `5c37de3` chạm 60.33 s và phải fallback. Nếu nhóm dừng ở bản nháp, khuyến nghị "nạp sẵn model trước demo" sẽ được viết nhẹ hơn thực tế. Khoảng chênh giữa hai lượt cũng cho thấy một phép đo cold start đơn lẻ không đủ để hứa một con số.
+
+Một bài học về quy trình: phần lớn lỗi tích hợp trong Tuần 14–15 (PR #84, #85, #120) là race condition và lệch định dạng chỉ xuất hiện khi chạy cả stack. Các bài kiểm thử qua Gateway nên được chạy sớm hơn, ngay khi từng dịch vụ xong, chứ không để dồn về cuối tuần.
 
 ### 7.3. Hướng phát triển
 
-1. **Fine-tune LoRA tiếng Việt cho `Qwen2.5` (trọng tâm nâng cấp AI Service):**
-   - Mở rộng tập dữ liệu hội thoại đặt lịch tiếng Việt có gán nhãn (bao phủ đa dạng ngày tương đối, teencode không dấu, nhiều lượt đổi ý/phản đối, tin ngoài lề và các ca cố tình thiếu ngày hoặc thiếu giờ).
-   - Huấn luyện adapter **LoRA** cho `Qwen2.5` (`3B`/`7B`) với đầu ra JSON tuân thủ chặt `AnalyzeResult`, tập trung triệt tiêu hai nhóm lỗi đã quan sát ở bản zero-shot: tự bịa ngày/giờ khi thiếu dữ kiện (`AI-16`, `AI-17`) và ảo giác `leadMinutes` (`AI-13`).
-   - Đánh giá đối chiếu 3 mô hình (`rule` vs `Qwen2.5 base` vs `Qwen2.5 LoRA`) trên cùng bộ test tách biệt (train/val/test) và tối ưu lượng tử hóa / warm-pool để giảm độ trễ suy luận.
-2. **Hoàn thiện quản trị và mở rộng kênh thông báo:** Triển khai 4 API quản trị Admin đã có trong OpenAPI, hỗ trợ thêm kênh gửi nhắc ngoài Telegram (Email, Web Push, Zalo/Slack) trên cùng kiến trúc sự kiện `ReminderEvent`.
-3. **Tăng cường vận hành và quan sát hệ thống (Observability):** Chuẩn hóa log có cấu trúc gắn `requestId` xuyên suốt Gateway → Core → AI → Notification, bổ sung dashboard metrics (Prometheus/Grafana) theo dõi độ trễ hàng đợi phân tích, tỷ lệ fallback AI và tỷ lệ gửi Telegram thành công.
+Hướng có giá trị nhất là fine-tune LoRA tiếng Việt cho Qwen2.5. Hai nhóm lỗi đã đo của bản zero-shot, tự điền ngày giờ khi thiếu dữ kiện (`AI-16`, `AI-17`) và `leadMinutes` ảo (`AI-13`), đều là lỗi hành vi mà dữ liệu huấn luyện đúng chủ đề có thể sửa. Các bước đề xuất:
+
+- Mở rộng tập dữ liệu. Hiện chỉ có 17 hội thoại, quá ít để huấn luyện và vừa đủ để làm tập đánh giá. Cần thêm hội thoại gán nhãn với ngày tương đối, tiếng Việt không dấu, nhiều lượt đổi ý và phản đối, tin ngoài lề, và đặc biệt là các ca cố ý thiếu ngày hoặc thiếu giờ để mô hình học cách hỏi lại khi thiếu dữ kiện.
+- Huấn luyện adapter LoRA cho Qwen2.5 3B hoặc 7B với đầu ra ép theo `AnalyzeResult`, chia tập train, validation và test tách biệt, và so ba cấu hình `rule`, Qwen gốc, Qwen LoRA trên cùng bộ test.
+- Đặt trước tiêu chí thành công: không còn ca tự điền dữ kiện thiếu, và `totalMs` warm không tệ hơn mức 1909.73 ms đã đo.
+
+Ở tầng API, có ba việc sát nhất:
+
+- Đo thời gian mở kết nối DB để kiểm chứng giả thuyết ở mục 5.2, và nếu đúng thì dùng connection pool.
+- Thêm rate limiting cho đăng nhập và phân tích AI tại Gateway (trả `429`) với ngưỡng chọn từ số đo tải.
+- Hiện thực hóa v2 của danh sách lịch theo kịch bản #107 qua Gateway, có theo dõi `INVALID_RESPONSE` ở Web.
+
+Ở mức sản phẩm, nhóm có thể:
+
+- Thêm kênh thông báo khác trên cùng kiến trúc `ReminderEvent`.
+- Thay polling `Location` bằng Server-Sent Events.
+- Dùng log có cấu trúc gắn `requestId` xuyên Gateway, Core, AI, Notification, kèm dashboard theo dõi tỷ lệ fallback AI và tỷ lệ gửi Telegram thành công.
 
 ---
 
 ## 8. Bảng đóng góp cá nhân
 
-Các mục dưới đây tổng hợp dựa trên lịch sử commit/PR đã merge vào `main` (`a1d6b9b`) và các nhánh Tuần 15 của TV3. Phần Tuần 15 của TV1, TV2, TV4 để khung chờ thành viên tự điền đúng PR/commit/review sau khi hoàn tất.
+Bảng đối chiếu từ `git log origin/main` (tên tác giả commit) và các PR đã merge. Cột Đóng góp ghi mã Issue, PR và commit theo từng tuần, cột Bằng chứng dẫn tới tài liệu và log trong repo. Link PR có dạng `https://github.com/TKNwork/HK1_2627_INT3505E2_nhom3/pull/<số>`, link commit có dạng `.../commit/<sha>`. `TKNwork` là tài khoản của TV4 đồng thời là chủ repository: TV4 thực hiện merge hầu hết PR và là tác giả của các commit tích hợp, sửa lỗi sau review.
 
-| Thành viên | Vai trò chính | Đóng góp đã xác nhận (Issue / PR / Commit) | Bằng chứng cụ thể |
+| Thành viên | Vai trò | Đóng góp đã merge trên `main` | Bằng chứng |
 | --- | --- | --- | --- |
-| **TV1** (`Đặng Trần Tiến`, phối hợp điều phối `TKNwork`) | Core Service, CSDL, hợp đồng API & tích hợp Gateway | - Tuần 13: Nền tảng tài khoản, phiên, phòng, thành viên, chat (`#16`, `#21`, PR `#35`, `#44`, commit `b585b40`, `e2ae9b2`).<br>- Tuần 14: Lưu trữ `analysis_runs`/`reminders` (`#46`, PR `#87`, `192ec5f`), tiếp nhận phân tích & chống trùng 3 lớp (`#47`, `1fcaee7`), gọi AI & công bố kết quả (`#48`, `c79a0ed`), lọc/phân trang lịch (`#49`, PR `#90`, `cb01e45`), đổi/hủy lịch với `If-Match` (`#50`, `c0cad0b`), phát sự kiện Notification (`#51`, PR `#92`, `e230493`), đối chiếu 17 thao tác Swagger live (`#52`, PR `#93`, `f84c12a`), tích hợp Core MVP lên `main` (PR `#101`, `49f2db0`).<br>- *[Chờ TV1 bổ sung PR/commit/review Tuần 15 từ `#106`, `#107`, `#108`, `#110`]* | [06-kiem-thu-core-tuan-13.md](06-kiem-thu-core-tuan-13.md), [07-luu-tru-core-tuan-14.md](07-luu-tru-core-tuan-14.md), [08-tiep-nhan-phan-tich-core-tuan-14.md](08-tiep-nhan-phan-tich-core-tuan-14.md), [10-ma-tran-api-tuan-14.md](10-ma-tran-api-tuan-14.md). |
-| **TV2** (`DungHz`) | Web React & kiểm thử hành trình UI | - Tuần 13: Màn hình đăng nhập, phòng chat, thêm thành viên bằng `userId` và bộ test nền (PR `#42`, `edc1ae4`).<br>- Tuần 14: Kích hoạt `@AI` (`#54`, PR `#74`, `3a989fd`), poll trạng thái `Location` (`#55`, PR `#81`, `4d37c05`), hiển thị thẻ lịch & tin căn cứ (`#56`, PR `#82`, `952ae03`), đổi/hủy lịch + xử lý xung đột `412` (`#57`, PR `#84`, `1a2838b`), diễn tập UI 3 vai trò & live E2E (`#58`, PR `#85`, `9b453d3`).<br>- Tuần 15 (đã merge): Redesign UI toàn bộ ứng dụng và thêm tính năng Lịch cá nhân (PR `#117`, `4768370`, `3b854c6`).<br>- *[Chờ TV2 bổ sung kết quả nghiệm thu Web cuối kỳ và PR/review Tuần 15]* | [08-kiem-thu-web-tuan-14.md](08-kiem-thu-web-tuan-14.md), PR `#117` (`a1d6b9b`). |
-| **TV3** (`MinhTuan16-02` / `MinhTuan`) | AI Service, đánh giá định lượng & tổng hợp báo cáo cuối kỳ | - Tuần 13: Chốt schema Core–AI (`#26`, PR `#36`, `8ed8d98`), xử lý hội thoại chốt giờ (`#27`, PR `#37`, `725bf69`), xử lý nhánh cần hỏi lại (`#28`, PR `#38`, `466dd74`).<br>- Tuần 14: Tập 17 hội thoại tiếng Việt `vn_dataset.json` (`#60`, PR `#75`, `562d1fd`), giữ chi tiết khi đổi giờ (`#61`, PR `#76`, `6a9af70`), quy tắc phân biệt hỏi lại/`no_action` (`#62`, PR `#77`, `ee3b340`), kiểm thử hợp đồng 3 nhóm lỗi (`#63`, PR `#78`, `17d1bd7`), script đánh giá & báo cáo lỗi `B-01..B-10` (`#64`, PR `#79`, `7062863`), tài liệu kiến trúc AI & README (`#65`, PR `#80`, `99f3cbe`).<br>- Tuần 15: Tích hợp `context_builder` + Hybrid Ollama `qwen2.5:3b` có fallback tự động (PR `#97`, merge `75f177a`, commit `38f5702`); chốt kiểm thử & bàn giao Hybrid (`#102` / PR `#118`, nhánh `docs/t15-11-hybrid-handover`); xây dựng script & đo thời gian xử lý bất đồng bộ `@AI` 3 pha `rule`/`hybrid cold`/`hybrid warm` (`#105`, nhánh `feat/t15-12-async-ai-latency`); tổng hợp báo cáo kỹ thuật cuối kỳ (`#111`, nhánh `docs/t15-07-final-technical-report`). | [05-trien-khai-song-song.md](05-trien-khai-song-song.md#kiến-trúc-ai-và-quyết-định-triển-khai-65), [12-kiem-thu-ai-tuan-15.md](12-kiem-thu-ai-tuan-15.md), [assets/kiem-thu-ai-tuan-15/](assets/kiem-thu-ai-tuan-15/pytest-ai.txt), `13-do-thoi-gian-xu-ly-ai-tuan-15.md` (`#105`), [14-bao-cao-ky-thuat-cuoi-ky.md](14-bao-cao-ky-thuat-cuoi-ky.md). |
-| **TV4** (`TKNwork`) | Notification Service, kiểm thử tích hợp & review/merge toàn hệ thống | - Tuần 13: Liên kết tài khoản Telegram (`#29`, PR `#39`, `1bdeef2`), gửi tin thử Telegram (`#30`, PR `#40`, `9f6e836`), hợp đồng sự kiện `ReminderEvent` (`#31`, PR `#43`, `a856ae9`), mở rộng smoke kiểm thử Core (`#32`, PR `#45`, `b762991`).<br>- Tuần 14: Lưu `deliveries` (`#66`, PR `#83`, `023fc0e`), consumer Redis (`#67`, PR `#86`, `a353810`), áp dụng sự kiện theo phiên bản (`#68`, PR `#95`, `ff64555`), hủy lượt gửi cũ trước khi gửi (`#69`, PR `#96`, `4768ec0`), gửi nhắc theo người nhận & retry (`#70`, PR `#98`, `8e7b17a`), kiểm thử tích hợp Gateway `N06` (`#71`, PR `#99`, `56d8ff3`), báo cáo kiểm thử Tuần 14 `N07` (`#72`, PR `#100`, `25237ab`); đồng thời review và sửa lỗi hồi quy tích hợp ở các PR `#84`, `#85`, `#97`, `#101`, `#117`.<br>- *[Chờ TV4 bổ sung PR/commit/review Tuần 15 từ `#104`, `#109`, `#115`]* | [09-kiem-thu-tich-hop-gateway-tuan-14.md](09-kiem-thu-tich-hop-gateway-tuan-14.md), [11-bao-cao-kiem-thu-tuan-14.md](11-bao-cao-kiem-thu-tuan-14.md), [assets/kiem-thu-tuan-14/](assets/kiem-thu-tuan-14/n06-gateway-integration.log). |
+| TV1 (Đặng Trần Tiến) | Core, CSDL, hợp đồng API, bản ứng viên | Tuần 13: 8 endpoint nền tảng (`#14`–`#21`, commit `6c74a64` đến `e2ae9b2`, PR #35, #44). Tuần 14: lưu trữ run và lịch (`#46`, `192ec5f`, PR #87), tiếp nhận phân tích và chống trùng (`#47`, `1fcaee7`), gọi AI (`#48`, `c79a0ed`), lọc và phân trang (`#49`, PR #90), đổi và hủy bằng `If-Match` (`#50`, `c0cad0b`), phát sự kiện (`#51`, PR #92), đối chiếu Swagger live (`#52`, PR #93). Tuần 15: chốt bản ứng viên `5c37de3` (#103, `6c5e23b`, PR #122), kịch bản v1 sang v2 (#107, `69feb78`, PR #123), rà soát bảo mật (#106, `21dfab6`, PR #127). `[CHỜ BỔ SUNG TỪ #110]` tag phát hành | [07-luu-tru-core-tuan-14.md](07-luu-tru-core-tuan-14.md), [10-ma-tran-api-tuan-14.md](10-ma-tran-api-tuan-14.md), [13-ban-ung-vien-tuan-15.md](13-ban-ung-vien-tuan-15.md), [14-chuyen-doi-api-v1-v2.md](14-chuyen-doi-api-v1-v2.md), [15-ra-soat-bao-mat-tuan-15.md](15-ra-soat-bao-mat-tuan-15.md) |
+| TV2 (DungHz) | Web React | Tuần 13: đăng nhập, phòng chat, thêm thành viên (`edc1ae4`, PR #42). Tuần 14: kích hoạt `@AI` (`#54`, `3a989fd`, PR #74), poll `Location` (`#55`, `4d37c05`, PR #81), thẻ lịch (`#56`, `952ae03`, PR #82), đổi và hủy (`#57`, `1a2838b`, PR #84), hành trình ba vai trò (`#58`, `9b453d3`, PR #85). Tuần 15: giao diện mới và lịch cá nhân (`4768370`, `3b854c6`, PR #117, #119), quản lý thành viên phòng (`59098e7`, PR #120), quickstart và tài liệu OpenAPI (#108, `4fea110`, PR #126). `[CHỜ BỔ SUNG TỪ #116]` hành trình Web ba phiên | [08-kiem-thu-web-tuan-14.md](08-kiem-thu-web-tuan-14.md), [15-quickstart-api.md](15-quickstart-api.md) |
+| TV3 (MinhTuan) | AI Service, đo độ trễ, báo cáo cuối kỳ | Tuần 13: schema Core–AI (`#26`, `8ed8d98`, PR #36), hội thoại đã chốt (`#27`, `725bf69`, PR #37), cần hỏi lại (`#28`, `466dd74`, PR #38). Tuần 14: tập 17 hội thoại (`562d1fd`, PR #75), giữ chi tiết khi đổi giờ (`6a9af70`, PR #76), luật hỏi lại và `no_action` (`ee3b340`, PR #77), test hợp đồng (`17d1bd7`, PR #78), script đánh giá (`7062863`, PR #79), kiến trúc AI (`99f3cbe`, PR #80). Tuần 15: Hybrid `qwen2.5:3b` có fallback (`38f5702`, PR #97), bàn giao (#102, `f8119a2`, PR #118), đo độ trễ bất đồng bộ 3 pha (#105, `90f647f`, `7462d7b`, PR #125), báo cáo này (#111) | [12-kiem-thu-ai-tuan-15.md](12-kiem-thu-ai-tuan-15.md), [13-do-thoi-gian-xu-ly-ai-tuan-15.md](13-do-thoi-gian-xu-ly-ai-tuan-15.md), [05-trien-khai-song-song.md](05-trien-khai-song-song.md) |
+| TV4 (TKNwork) | Notification, kiểm thử tích hợp, review và merge | Tuần 13: liên kết Telegram (`1bdeef2`, PR #39), gửi thử (`9f6e836`, PR #40), hợp đồng sự kiện (`a856ae9`, PR #43), mở rộng smoke Core (`b762991`, PR #45). Tuần 14: Notification N01–N05 (`023fc0e`, `a353810`, `ff64555`, `4768ec0`, `8e7b17a`, PR #83, #86, #95, #96, #98), tích hợp Gateway N06 (`56d8ff3`, PR #99), báo cáo N07 (`25237ab`, PR #100). Tuần 15: đo tải Gateway (#104, `2ca00f6`, `23001d4`, PR #121). Sửa sau review ở các PR #97, #101, #117, #120, #125 (`7cec000`, `fe8001d`, `312426a`, `a1a0a20`, `8c05ce7`). Xác minh độc lập quickstart (#108, `65feb9c`, `a6724d9`, PR #126). `[CHỜ BỔ SUNG TỪ #109]` hồi quy bản ứng viên, `[CHỜ BỔ SUNG TỪ #115]` Telegram thật | [09-kiem-thu-tich-hop-gateway-tuan-14.md](09-kiem-thu-tich-hop-gateway-tuan-14.md), [11-bao-cao-kiem-thu-tuan-14.md](11-bao-cao-kiem-thu-tuan-14.md), [issue-104/README.md](assets/kiem-thu-tuan-15/issue-104/README.md) |
+
+---
+
+## 9. Tài liệu tham khảo
+
+1. R. Fielding, M. Nottingham, J. Reschke (biên tập), "HTTP Semantics", RFC 9110, IETF, 2022. https://www.rfc-editor.org/rfc/rfc9110
+2. OpenAPI Initiative, "OpenAPI Specification v3.1.1", 2024. https://spec.openapis.org/oas/v3.1.1.html
+3. OWASP, "OWASP API Security Top 10 2023". https://owasp.org/API-Security/editions/2023/en/0x00-header/
+4. PostgreSQL Global Development Group, "SELECT, mục The Locking Clause (`FOR UPDATE`, `SKIP LOCKED`)", PostgreSQL 17 Documentation. https://www.postgresql.org/docs/17/sql-select.html
+5. Qwen Team, "Qwen2.5 Technical Report", arXiv:2412.15115, 2024. https://arxiv.org/abs/2412.15115
