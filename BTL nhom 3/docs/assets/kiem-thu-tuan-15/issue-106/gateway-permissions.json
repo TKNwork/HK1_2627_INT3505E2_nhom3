@@ -1,0 +1,129 @@
+{
+  "commit": "5c37de35ecf84b56dde156d99fdc5b6adf0550fd",
+  "finishedAtUtc": "2026-12-14T03:52:07+00:00",
+  "gateway": "http://127.0.0.1:19106",
+  "listPath": "/api/v1/groups/eddf2d6b-6196-4ba2-af5b-b215709b375e/reminders",
+  "patchPath": "/api/v1/groups/eddf2d6b-6196-4ba2-af5b-b215709b375e/reminders/a7c57b03-e2fd-4912-b9b3-6149be454e99",
+  "before": {
+    "httpStatus": 200,
+    "server": "nginx/1.31.10",
+    "reminder": {
+      "id": "a7c57b03-e2fd-4912-b9b3-6149be454e99",
+      "groupId": "eddf2d6b-6196-4ba2-af5b-b215709b375e",
+      "title": "Security review 106",
+      "startsAt": "2030-01-02T09:00:00+00:00",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "location": null,
+      "leadMinutes": 15,
+      "status": "active",
+      "version": 1
+    }
+  },
+  "memberReadHttpStatus": 200,
+  "denials": [
+    {
+      "case": "no_session",
+      "actor": "anonymous",
+      "ifMatch": "\"v1\"",
+      "payload": {
+        "startsAt": "2030-01-02T10:00:00Z"
+      },
+      "httpStatus": 401,
+      "server": "nginx/1.31.10",
+      "code": "UNAUTHENTICATED",
+      "requestId": "8f984cb6-5076-43d1-8870-fc8b31f06dfe",
+      "after": {
+        "httpStatus": 200,
+        "server": "nginx/1.31.10",
+        "reminder": {
+          "id": "a7c57b03-e2fd-4912-b9b3-6149be454e99",
+          "groupId": "eddf2d6b-6196-4ba2-af5b-b215709b375e",
+          "title": "Security review 106",
+          "startsAt": "2030-01-02T09:00:00+00:00",
+          "timezone": "Asia/Ho_Chi_Minh",
+          "location": null,
+          "leadMinutes": 15,
+          "status": "active",
+          "version": 1
+        }
+      }
+    },
+    {
+      "case": "member_edit",
+      "actor": "member",
+      "ifMatch": "\"v1\"",
+      "payload": {
+        "startsAt": "2030-01-02T10:00:00Z"
+      },
+      "httpStatus": 403,
+      "server": "nginx/1.31.10",
+      "code": "FORBIDDEN",
+      "requestId": "c3d3772f-fa24-4c7a-bed0-0f06e507f38e",
+      "after": {
+        "httpStatus": 200,
+        "server": "nginx/1.31.10",
+        "reminder": {
+          "id": "a7c57b03-e2fd-4912-b9b3-6149be454e99",
+          "groupId": "eddf2d6b-6196-4ba2-af5b-b215709b375e",
+          "title": "Security review 106",
+          "startsAt": "2030-01-02T09:00:00+00:00",
+          "timezone": "Asia/Ho_Chi_Minh",
+          "location": null,
+          "leadMinutes": 15,
+          "status": "active",
+          "version": 1
+        }
+      }
+    },
+    {
+      "case": "invalid_starts_at",
+      "actor": "owner",
+      "ifMatch": "\"v1\"",
+      "payload": {
+        "startsAt": "2030-01-02T10:00:00"
+      },
+      "httpStatus": 422,
+      "server": "nginx/1.31.10",
+      "code": "VALIDATION_ERROR",
+      "requestId": "ffb07f77-b02f-4b69-9f1d-359f582e2736",
+      "after": {
+        "httpStatus": 200,
+        "server": "nginx/1.31.10",
+        "reminder": {
+          "id": "a7c57b03-e2fd-4912-b9b3-6149be454e99",
+          "groupId": "eddf2d6b-6196-4ba2-af5b-b215709b375e",
+          "title": "Security review 106",
+          "startsAt": "2030-01-02T09:00:00+00:00",
+          "timezone": "Asia/Ho_Chi_Minh",
+          "location": null,
+          "leadMinutes": 15,
+          "status": "active",
+          "version": 1
+        }
+      }
+    }
+  ],
+  "ownerControl": {
+    "httpStatus": 200,
+    "ifMatch": "\"v1\"",
+    "payload": {
+      "startsAt": "2030-01-02T10:00:00Z"
+    },
+    "etag": "\"v2\"",
+    "after": {
+      "httpStatus": 200,
+      "server": "nginx/1.31.10",
+      "reminder": {
+        "id": "a7c57b03-e2fd-4912-b9b3-6149be454e99",
+        "groupId": "eddf2d6b-6196-4ba2-af5b-b215709b375e",
+        "title": "Security review 106",
+        "startsAt": "2030-01-02T10:00:00+00:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": null,
+        "leadMinutes": 15,
+        "status": "active",
+        "version": 2
+      }
+    }
+  }
+}

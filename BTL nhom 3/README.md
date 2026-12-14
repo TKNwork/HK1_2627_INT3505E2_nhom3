@@ -47,6 +47,7 @@ Mở repo hoặc thư mục `BTL nhom 3` trong Codex. Với issue đã chốt, d
 
 ## Tài liệu dự án
 
+- [Rà soát bảo mật và demo phân quyền tuần 15](docs/15-ra-soat-bao-mat-tuan-15.md) ghi ca 401, 403, 422 qua Gateway và cách đối chiếu lịch trước và sau khi bị từ chối.
 - [Chuyển API danh sách lịch từ v1 sang v2](docs/14-chuyen-doi-api-v1-v2.md) minh họa tác động lên Web khi đổi `startsAt` thành `startTime`. Chạy `node tests/check_api_versioning.mjs` từ `BTL nhom 3` để xem sáu ca tương thích ngoại tuyến.
 - [Project brief](docs/01-project-brief.md) mô tả bài toán, người dùng, bên sử dụng API, các use case và phạm vi MVP.
 - [Resource model và kiến trúc](docs/02-thiet-ke.md) mô tả tài nguyên API, kiến trúc hệ thống và công nghệ. Tài liệu có sơ đồ kiến trúc, sơ đồ tài nguyên, ERD của Core DB và Notification DB, cùng lược đồ bảng của hai cơ sở dữ liệu.
