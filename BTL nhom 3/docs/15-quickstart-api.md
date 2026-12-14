@@ -582,4 +582,4 @@ Sau đó mở `http://127.0.0.1:8012/docs/api/`, chọn **Authorize** với toke
 | --- | --- | --- |
 | Viết quickstart + hoàn thiện `openapi.yaml` + tổng quan API | TV2 (`DungHz`) | Đã hoàn thiện tài liệu, ví dụ OpenAPI và script kiểm chứng `tests/check_api_docs_examples.py`. |
 | Review hợp đồng API | TV1 (`Foster57`) | Chờ TV1 rà soát diff trên `docs/api/openapi.yaml`, `docs/03-api-contract.md` và `docs/15-quickstart-api.md`. |
-| Thành viên khác chạy thử Quickstart trên `5c37de3` | Thành viên kiểm chứng chéo | Chờ chạy thực tế qua Docker Compose (`5c37de3`) và ghi `groupId` / `Location` / `reminderId` xác nhận trước khi bàn giao cho `#110`. |
+| Thành viên khác chạy thử Quickstart trên `5c37de3` | Thành viên kiểm chứng chéo | Đã kiểm chứng qua Gateway trên `5c37de3` ở chế độ `rule`. `groupId` `4581c668-2279-46af-9ccb-46d87ab33b44`, `Location` `/api/v1/groups/4581c668-2279-46af-9ccb-46d87ab33b44/analysis-runs/3ed07dc0-a5e7-4715-8442-7a501356f0b3`, `reminderId` `bf0477c3-ad0e-44a6-a7a4-78a6cb7545e1`. Kết quả `completed/scheduled`, đổi giờ tới `11:00` và nhận `ETag: "v2"`. |
