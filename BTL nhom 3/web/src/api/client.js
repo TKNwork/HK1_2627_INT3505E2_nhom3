@@ -3,6 +3,8 @@
  * Luôn gọi đường dẫn tương đối /api/v1/... qua proxy Vite hoặc Gateway.
  */
 
+import { canonicalizeIanaTimeZone } from '../utils/reminderFormat.js';
+
 const API_BASE = '/api/v1';
 const SESSION_STORAGE_KEY = 'smartschedule.session.v1';
 const AI_MENTION_PATTERN = /(?:^|[\s([{"'“‘])@ai(?=$|[\s,:;!?)\]}"'”’\u2026]|\.(?=$|\s))/iu;
@@ -948,7 +950,7 @@ export const coreApi = {
     const normalizedGroupId = typeof groupId === 'string' ? groupId.trim() : '';
     const normalizedTitle = typeof title === 'string' ? title.trim() : '';
     const normalizedStartsAt = typeof startsAt === 'string' ? startsAt.trim() : '';
-    const normalizedTimezone = typeof timezone === 'string' ? timezone.trim() : '';
+    const normalizedTimezone = canonicalizeIanaTimeZone(timezone);
     const normalizedLead = Number(leadMinutes);
 
     if (!normalizedGroupId) {
@@ -1081,7 +1083,7 @@ export const coreApi = {
     const normalizedTitle = typeof title === 'string' ? title.trim() : '';
     const normalizedDate = typeof date === 'string' ? date.trim() : '';
     const normalizedTime = typeof time === 'string' ? time.trim() : '';
-    const normalizedTimezone = typeof timezone === 'string' ? timezone.trim() : '';
+    const normalizedTimezone = canonicalizeIanaTimeZone(timezone);
 
     if (!normalizedTitle) {
       throw new ApiRequestError({
@@ -1177,7 +1179,12 @@ export const coreApi = {
       }
       body.time = normalizedTime;
     }
-    if ('timezone' in patch) body.timezone = patch.timezone;
+    if ('timezone' in patch) {
+      body.timezone =
+        typeof patch.timezone === 'string'
+          ? canonicalizeIanaTimeZone(patch.timezone)
+          : patch.timezone;
+    }
     if ('category' in patch) body.category = patch.category;
     if ('priority' in patch) body.priority = patch.priority;
     if ('done' in patch) body.done = Boolean(patch.done);

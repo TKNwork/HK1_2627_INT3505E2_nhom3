@@ -7,7 +7,6 @@ import json
 import re
 from typing import Literal
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import Field, field_validator, model_validator
@@ -16,6 +15,7 @@ from .auth import room_user, signing_key
 from .database import database
 from .errors import ApiError, not_found
 from .rooms import RequestBody, group_id_from_path, require_membership
+from .timezones import normalize_iana_timezone
 
 router = APIRouter(prefix="/api/v1", tags=["Lịch cá nhân"])
 
@@ -57,14 +57,7 @@ def _parse_plain_time_value(value: str) -> time:
 
 
 def _validate_iana_timezone(value: str) -> str:
-    cleaned = value.strip() if isinstance(value, str) else ""
-    if not cleaned:
-        raise ValueError("Múi giờ không được để trống.")
-    try:
-        ZoneInfo(cleaned)
-    except Exception as exc:  # noqa: BLE001
-        raise ValueError("Múi giờ phải là tên IANA hợp lệ.") from exc
-    return cleaned
+    return normalize_iana_timezone(value)
 
 
 def _parse_query_plain_date(raw: str | None) -> date | None:
