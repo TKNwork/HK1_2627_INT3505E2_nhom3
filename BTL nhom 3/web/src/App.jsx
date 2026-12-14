@@ -662,7 +662,6 @@ export default function App({
             </span>
             <span>SmartSchedule</span>
           </button>
-          <span className="topbar-tag">Web · Tuần 14</span>
         </div>
 
         <div className="topbar-user">
