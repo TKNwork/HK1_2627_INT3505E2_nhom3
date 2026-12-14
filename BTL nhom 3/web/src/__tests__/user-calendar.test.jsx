@@ -3,7 +3,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@te
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App, { parseGroupIdFromPath, parseViewFromPath } from '../App.jsx';
-import { coreApi } from '../api/client.js';
+import { coreApi, saveStoredSession } from '../api/client.js';
 import { useUserCalendar } from '../hooks/useUserCalendar.js';
 import {
   addDaysPlainDate,
@@ -19,6 +19,7 @@ import { getViewerTimeZone } from '../utils/reminderFormat.js';
 import {
   DEMO_CALENDAR_USERS,
   clearCalendarMemoryFallback,
+  createDemoSession,
 } from '../utils/userCalendarStorage.js';
 
 function createMemoryStorage() {
@@ -83,6 +84,12 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
   const viewerTz = getViewerTimeZone();
   const todayIso = getTodayPlainDate(viewerTz).iso;
 
+  function renderDemoCalendarApp(userId = DEMO_CALENDAR_USERS[0].id) {
+    saveStoredSession(createDemoSession(userId));
+    window.history.pushState({}, '', '/calendar');
+    return render(<App />);
+  }
+
   beforeEach(() => {
     const mockStorage = createMemoryStorage();
     vi.stubGlobal('localStorage', mockStorage);
@@ -141,14 +148,20 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
     expect(result.current.mutating).toBe(false);
   });
 
+  it('màn hình đăng nhập không còn hiển thị mục Mở Demo bảng lịch (không cần backend)', () => {
+    render(<App />);
+
+    expect(screen.queryByTestId('start-calendar-demo-btn')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Mở Demo bảng lịch/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/không cần backend/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Chủ phòng demo' })).toBeInTheDocument();
+  });
+
   it('vào Demo Mode không gọi backend, hiển thị đúng hôm nay là ngày gì và các công việc hôm nay', async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
 
-    const user = userEvent.setup();
-    render(<App />);
-
-    await user.click(screen.getByTestId('start-calendar-demo-btn'));
+    renderDemoCalendarApp();
 
     expect(await screen.findByTestId('user-calendar-panel')).toBeInTheDocument();
     expect(window.location.pathname).toBe('/calendar');
@@ -172,9 +185,7 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
     vi.stubGlobal('fetch', fetchSpy);
 
     const user = userEvent.setup();
-    render(<App />);
-
-    await user.click(screen.getByTestId('start-calendar-demo-btn'));
+    renderDemoCalendarApp();
     await screen.findByTestId('user-calendar-panel');
 
     // Thêm một công việc riêng vào lịch của Chủ phòng demo
@@ -222,9 +233,7 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
   it('truy cập các ngày khác bằng click ô lịch, nút Ngày sau/trước, chuyển tháng, ô chọn ngày và Về hôm nay', async () => {
     vi.stubGlobal('fetch', vi.fn());
     const user = userEvent.setup();
-    render(<App />);
-
-    await user.click(screen.getByTestId('start-calendar-demo-btn'));
+    renderDemoCalendarApp();
     await screen.findByTestId('user-calendar-panel');
 
     const tomorrowIso = addDaysPlainDate(todayIso, 1);
@@ -282,9 +291,7 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
   it('thêm, đánh dấu hoàn thành, xóa công việc và khôi phục lịch mẫu', async () => {
     vi.stubGlobal('fetch', vi.fn());
     const user = userEvent.setup();
-    render(<App />);
-
-    await user.click(screen.getByTestId('start-calendar-demo-btn'));
+    renderDemoCalendarApp();
     await screen.findByTestId('user-calendar-panel');
 
     const emptyDayIso = addDaysPlainDate(todayIso, 3);
@@ -347,9 +354,7 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
   it('hỗ trợ điều hướng bàn phím 2D (Arrow keys) bên trong bảng lịch tháng', async () => {
     vi.stubGlobal('fetch', vi.fn());
     const user = userEvent.setup();
-    render(<App />);
-
-    await user.click(screen.getByTestId('start-calendar-demo-btn'));
+    renderDemoCalendarApp();
     await screen.findByTestId('user-calendar-panel');
 
     const todayBtn = screen.getByTestId(`calendar-day-${todayIso}`);

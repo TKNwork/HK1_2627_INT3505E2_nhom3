@@ -2,6 +2,10 @@
 
 SmartSchedule được thiết kế để chuyển cuộc trao đổi trong phòng chat thành lịch nhắc chung. Khi thành viên gọi `@AI`, hệ thống phân tích các đề xuất, thay đổi và lời chốt. Core tạo lịch nhắc khi đủ thông tin hoặc trả về câu hỏi làm rõ. Theo thiết kế, Notification Service gửi thông báo qua Telegram cho các thành viên đã liên kết bot.
 
+## Bản bảo vệ tuần 15
+
+[Hướng dẫn cho cả nhóm (#103)](docs/13-ban-ung-vien-tuan-15.md) ghim commit `5c37de3`, cách tạo dữ liệu mẫu và chạy kiểm thử qua Gateway bằng Docker Compose. Dùng mốc này khi đối chiếu kết quả giữa các thành viên. Người mới bắt đầu dùng API xem [Quickstart và tổng quan API (#108)](docs/15-quickstart-api.md).
+
 ## Chạy nền tảng tuần 13
 
 Cần Docker Desktop với Docker Compose v2 trở lên và Python 3.12 để chạy bộ kiểm tra từ máy host. Từ bản clone mới, chạy trong PowerShell:
@@ -43,6 +47,9 @@ Mở repo hoặc thư mục `BTL nhom 3` trong Codex. Với issue đã chốt, d
 
 ## Tài liệu dự án
 
+- [Quickstart và tổng quan API (#108)](docs/15-quickstart-api.md) hướng dẫn người mới khởi động bản ứng viên `5c37de3`, xác thực, gọi `@AI`, theo `Location` và đọc lịch; kèm đối tượng sử dụng, use case, giá trị, KPI và lộ trình phát triển.
+- [Rà soát bảo mật và demo phân quyền tuần 15](docs/15-ra-soat-bao-mat-tuan-15.md) ghi ca 401, 403, 422 qua Gateway và cách đối chiếu lịch trước và sau khi bị từ chối.
+- [Chuyển API danh sách lịch từ v1 sang v2](docs/14-chuyen-doi-api-v1-v2.md) minh họa tác động lên Web khi đổi `startsAt` thành `startTime`. Chạy `node tests/check_api_versioning.mjs` từ `BTL nhom 3` để xem sáu ca tương thích ngoại tuyến.
 - [Project brief](docs/01-project-brief.md) mô tả bài toán, người dùng, bên sử dụng API, các use case và phạm vi MVP.
 - [Resource model và kiến trúc](docs/02-thiet-ke.md) mô tả tài nguyên API, kiến trúc hệ thống và công nghệ. Tài liệu có sơ đồ kiến trúc, sơ đồ tài nguyên, ERD của Core DB và Notification DB, cùng lược đồ bảng của hai cơ sở dữ liệu.
 - [Hợp đồng API](docs/03-api-contract.md) mô tả các endpoint của Core Service, quyền truy cập, cấu trúc phản hồi, mã lỗi và quy ước phân trang.
@@ -53,10 +60,10 @@ Mở repo hoặc thư mục `BTL nhom 3` trong Codex. Với issue đã chốt, d
 
 ## Tài liệu demo API
 
-Thư mục `docs/api/` chứa bản Swagger dùng để minh họa hợp đồng API và các phản hồi mẫu trong buổi review tuần 12.
+Thư mục `docs/api/` chứa đặc tả OpenAPI 3.1.1 và bản Swagger UI dùng cho cả backend thật tại `http://127.0.0.1:8080/docs` (27 thao tác live trên nhánh hiện tại; 23 thao tác live trên mốc ứng viên `5c37de3`) lẫn chế độ mock ngoại tuyến với Prism tại `http://127.0.0.1:8012/docs/api/`.
 
-- [docs/api/index.html](docs/api/index.html) là trang Swagger UI. Xem cách mở ở phần bên dưới.
-- [docs/api/openapi.yaml](docs/api/openapi.yaml) là đặc tả OpenAPI của Core Service được Swagger UI nạp để trình bày các endpoint và ví dụ.
+- [docs/api/index.html](docs/api/index.html) là trang Swagger UI cho chế độ mock Prism (có bộ chọn **Kịch bản AI**). Xem cách mở ở phần bên dưới.
+- [docs/api/openapi.yaml](docs/api/openapi.yaml) là đặc tả OpenAPI của Core Service được cả Core (`/openapi.json`, `/docs`) và Swagger UI demo nạp để trình bày các endpoint và ví dụ.
 
 ## Chạy mock và mở Swagger UI trên Windows
 

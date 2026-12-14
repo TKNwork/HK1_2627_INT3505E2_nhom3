@@ -124,6 +124,7 @@ Worker dùng `TELEGRAM_BOT_TOKEN` và `TELEGRAM_BOT_USERNAME` trong `.env` local
 
 - `scheduled_at` là giờ gửi dự kiến. Tin hiển thị **giờ nhắc** theo UTC+07:00 cùng mã phòng và mã lịch. Hợp đồng sự kiện hiện chưa có giờ họp hoặc tiêu đề.
 - `sent_at` là thời điểm worker ghi nhận Telegram đã chấp nhận tin. `attempt_count` đếm số lần gửi đã bắt đầu. Người chưa liên kết được ghi `skipped/not_linked` và không phát sinh lần gọi.
+- Khi gửi Telegram, Core và Notification worker dùng chung `NOTIFICATION_INTERNAL_API_KEY`. Worker kiểm tra tư cách thành viên hiện tại qua Core trước mỗi lần gửi. Lượt của người đã rời phòng hoặc bị xóa được ghi `cancelled/membership_removed` mà không đổi phiên bản lịch. Khi Core tạm thời không xác minh được, lượt tiếp tục ở `pending` và kiểm tra lại sau 30 giây.
 - Khi Telegram trả `429`, thử tối đa ba lần tổng cộng. `next_attempt_at` lấy khoảng chờ lớn hơn giữa backoff (5 giây rồi 10 giây) và `retry_after`. Mỗi lần thử kiểm tra lại phiên bản đã áp dụng trước khi gọi Telegram. Các lỗi 4xx lâu dài như `403` kết thúc ở `failed`.
 - Worker ghi `sending` trước khi gọi Telegram và giữ khóa cùng lịch cho đến khi lưu kết quả. Nếu timeout, phản hồi không đủ để xác nhận, hoặc worker chết sau khi ghi `sending`, kết quả thành `unknown` và cần đối chiếu chat demo trước khi xử lý tiếp. Worker chỉ tự retry khi biết Telegram đã từ chối yêu cầu. Phát lại lượt đã lưu `sent` không gọi bot lần nữa.
 

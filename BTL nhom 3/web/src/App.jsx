@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   coreApi,
   loadStoredSession,
@@ -368,9 +368,22 @@ export default function App({
     fetchMyGroups(session.accessToken);
   }, [session?.accessToken, session?.user?.id, verifyingSession, isDemoSession, fetchMyGroups]);
 
+  const roomContext = useMemo(
+    () => ({ token: session?.accessToken, groupId: selectedGroupId }),
+    [session?.accessToken, selectedGroupId],
+  );
+  const activeRoomRef = useRef(roomContext);
+  useLayoutEffect(() => {
+    activeRoomRef.current = roomContext;
+    return () => {
+      activeRoomRef.current = null;
+    };
+  }, [roomContext]);
+
   const fetchMembers = useCallback(
     async (activeToken, activeGroupId, { cursor = null, append = false } = {}) => {
-      if (!activeToken || !activeGroupId) return;
+      const scope = activeRoomRef.current;
+      if (!activeToken || !activeGroupId || scope?.token !== activeToken || scope.groupId !== activeGroupId) return;
       setLoadingMembers(true);
       setMembersError(null);
       try {
@@ -378,10 +391,12 @@ export default function App({
           cursor,
           limit: 50,
         });
+        if (activeRoomRef.current !== scope) return;
         const incoming = page?.items || [];
         setMembers((prev) => (append ? mergeUniqueById(prev, incoming) : incoming));
         setMembersNextCursor(page?.nextCursor ?? null);
       } catch (err) {
+        if (activeRoomRef.current !== scope) return;
         if (err.status === 401) {
           await handleSessionExpired(err.message);
           return;
@@ -398,7 +413,7 @@ export default function App({
           setMembersNextCursor(null);
         }
       } finally {
-        setLoadingMembers(false);
+        if (activeRoomRef.current === scope) setLoadingMembers(false);
       }
     },
     [handleSessionExpired],
@@ -408,6 +423,10 @@ export default function App({
   useEffect(() => {
     let cancelled = false;
     async function loadRoomContext() {
+      setMembers([]);
+      setMembersNextCursor(null);
+      setMembersError(null);
+      setLoadingMembers(false);
       if (!session?.accessToken || verifyingSession || !selectedGroupId) {
         setGroupDetail(null);
         setRoomError(null);
@@ -618,7 +637,6 @@ export default function App({
       <main>
         <AuthScreen
           onAuthenticated={handleAuthenticated}
-          onStartDemoMode={handleStartDemoMode}
           sessionNotice={sessionNotice}
         />
       </main>
@@ -710,7 +728,7 @@ export default function App({
       </header>
 
       {headerNotice && (
-        <div className="topbar-notice" role="status">
+        <div className="topbar-notice" role="status" data-testid="topbar-notice">
           <InfoIcon size={15} />
           <span>{headerNotice}</span>
         </div>
@@ -800,6 +818,15 @@ export default function App({
               onEvidenceContextChange={setChatEvidenceContext}
               onJumpToReminder={handleJumpToReminder}
               onOpenCalendar={navigateToCalendar}
+              onGroupRenamed={(updatedGroup) => {
+                setGroupDetail(updatedGroup);
+                setGroups((prev) =>
+                  prev.map((item) =>
+                    item.id === updatedGroup.id ? { ...item, name: updatedGroup.name } : item,
+                  ),
+                );
+                setHeaderNotice(`Đã đổi tên phòng thành "${updatedGroup.name}".`);
+              }}
               isDemo={isDemoSession}
               onSessionExpired={handleSessionExpired}
             />
@@ -848,6 +875,7 @@ export default function App({
                   token={session.accessToken}
                   groupId={selectedGroupId}
                   groupDetail={groupDetail}
+                  currentUserId={session.user.id}
                   members={members}
                   membersNextCursor={membersNextCursor}
                   loadingMembers={loadingMembers}
@@ -859,6 +887,65 @@ export default function App({
                       append: true,
                     })
                   }
+                  onOwnershipTransferred={async (_updatedMembership, targetMemberName) => {
+                    const currentId = selectedGroupId;
+                    if (activeRoomRef.current?.token !== roomContext.token) return;
+                    setGroups((prev) =>
+                      prev.map((item) => {
+                        if (item.id !== currentId) return item;
+                        const { inviteCode: _ignored, ...rest } = item;
+                        return { ...rest, myRole: 'member' };
+                      }),
+                    );
+                    if (activeRoomRef.current !== roomContext) return;
+                    setGroupDetail((prev) => {
+                      if (!prev || prev.id !== currentId) return prev;
+                      const { inviteCode: _ignored, ...rest } = prev;
+                      return { ...rest, myRole: 'member' };
+                    });
+                    setHeaderNotice(`Đã chuyển quyền chủ phòng cho ${targetMemberName}.`);
+                    try {
+                      const refreshedDetail = await coreApi.getGroup(session.accessToken, currentId);
+                      if (activeRoomRef.current === roomContext) setGroupDetail(refreshedDetail);
+                    } catch {
+                      // Giữ vai trò đã cập nhật nếu chưa tải lại được phòng.
+                    }
+                    if (activeRoomRef.current !== roomContext) return;
+                    await Promise.all([
+                      fetchMembers(session.accessToken, currentId),
+                      fetchMyGroups(session.accessToken),
+                    ]);
+                  }}
+                  onMemberRemoved={async (result, removedMember) => {
+                    const currentId = selectedGroupId;
+                    if (result.groupDeleted) {
+                      const removedName = removedMember?.displayName || 'thành viên';
+                      setGroups((prev) => prev.filter((item) => item.id !== currentId));
+                      setGroupDetail(null);
+                      setRoomError(null);
+                      setMembers([]);
+                      setMembersNextCursor(null);
+                      navigateToGroup(null);
+                      setHeaderNotice(
+                        `Đã xóa ${removedName} khỏi phòng. Vì phòng chỉ còn 1 người nên phòng đã tự động bị xóa.`,
+                      );
+                      await fetchMyGroups(session.accessToken);
+                    } else {
+                      await fetchMembers(session.accessToken, currentId);
+                    }
+                  }}
+                  onGroupLeft={async () => {
+                    const currentId = selectedGroupId;
+                    const leftRoomName = groupDetail?.name || 'phòng chat';
+                    setGroups((prev) => prev.filter((item) => item.id !== currentId));
+                    setGroupDetail(null);
+                    setRoomError(null);
+                    setMembers([]);
+                    setMembersNextCursor(null);
+                    navigateToGroup(null);
+                    setHeaderNotice(`Bạn đã rời khỏi "${leftRoomName}".`);
+                    await fetchMyGroups(session.accessToken);
+                  }}
                   onSessionExpired={handleSessionExpired}
                 />
               </aside>

@@ -3,8 +3,9 @@ from datetime import datetime
 import secrets
 from uuid import UUID
 
+import psycopg
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .auth import room_user
 from .database import database
@@ -21,7 +22,23 @@ class GroupInput(RequestBody):
     name: str = Field(min_length=1)
 
 
+class UpdateGroupInput(RequestBody):
+    name: str = Field(min_length=1, max_length=120)
+
+    @field_validator("name")
+    @classmethod
+    def _clean_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Tên phòng không được để trống.")
+        return cleaned
+
+
 class MembershipInput(RequestBody):
+    userId: UUID
+
+
+class TransferOwnerInput(RequestBody):
     userId: UUID
 
 
@@ -39,6 +56,13 @@ def group_id_from_path(raw_id):
         return UUID(raw_id)
     except ValueError:
         raise not_found("Không tìm thấy phòng.") from None
+
+
+def user_id_from_path(raw_id):
+    try:
+        return UUID(raw_id)
+    except ValueError:
+        raise not_found("Không tìm thấy thành viên trong phòng.") from None
 
 
 def encode_cursor(timestamp: datetime, item_id: UUID) -> str:
@@ -107,6 +131,77 @@ def require_membership(connection, group_id, user_id, *, owner=False):
     return record
 
 
+def lock_group_and_require_membership(
+    connection,
+    group_id,
+    user_id,
+    *,
+    owner=False,
+    owner_message="Chỉ chủ phòng có quyền thực hiện thao tác này.",
+):
+    group = connection.execute(
+        "SELECT id, name, invite_code FROM groups WHERE id = %s FOR UPDATE",
+        (group_id,),
+    ).fetchone()
+    if group is None:
+        raise not_found("Không tìm thấy phòng.")
+    membership = connection.execute(
+        "SELECT id, group_id, user_id, role, joined_at FROM memberships WHERE group_id = %s AND user_id = %s",
+        (group_id, user_id),
+    ).fetchone()
+    if membership is None:
+        raise forbidden("Cần tư cách thành viên trong phòng.")
+    if owner and membership["role"] != "owner":
+        raise forbidden(owner_message)
+    return group, membership
+
+
+def delete_group_cascade(connection, group_id):
+    connection.execute(
+        """UPDATE reminders
+           SET status = 'cancelled', version = version + 1, updated_at = now()
+           WHERE group_id = %s AND status = 'active'""",
+        (group_id,),
+    )
+    connection.execute(
+        "UPDATE user_calendar_events SET group_id = NULL, updated_at = now() WHERE group_id = %s",
+        (group_id,),
+    )
+    connection.execute("DELETE FROM reminders WHERE group_id = %s", (group_id,))
+    connection.execute("DELETE FROM analysis_runs WHERE group_id = %s", (group_id,))
+    connection.execute(
+        "UPDATE messages SET reply_to_id = NULL WHERE group_id = %s AND reply_to_id IS NOT NULL",
+        (group_id,),
+    )
+    connection.execute("DELETE FROM messages WHERE group_id = %s", (group_id,))
+    connection.execute("DELETE FROM memberships WHERE group_id = %s", (group_id,))
+    connection.execute("DELETE FROM groups WHERE id = %s", (group_id,))
+
+
+def remove_membership_and_cleanup(connection, group_id, target_user_id):
+    removed = connection.execute(
+        "DELETE FROM memberships WHERE group_id = %s AND user_id = %s RETURNING id",
+        (group_id, target_user_id),
+    ).fetchone()
+    if removed is None:
+        raise not_found("Không tìm thấy thành viên trong phòng.")
+    remaining_row = connection.execute(
+        "SELECT count(*) AS count FROM memberships WHERE group_id = %s",
+        (group_id,),
+    ).fetchone()
+    remaining = remaining_row["count"]
+    group_deleted = remaining <= 1
+    if group_deleted:
+        delete_group_cascade(connection, group_id)
+        remaining = 0
+    return {
+        "groupId": group_id,
+        "removedUserId": target_user_id,
+        "groupDeleted": group_deleted,
+        "remainingMemberCount": remaining,
+    }
+
+
 @router.post("/groups", status_code=201, operation_id="createGroup")
 def create_group(body: GroupInput, user_id=Depends(room_user), connection=Depends(database)):
     group = connection.execute(
@@ -126,6 +221,28 @@ def get_group(groupId: str, user_id=Depends(room_user), connection=Depends(datab
     return group_response(record)
 
 
+@router.patch("/groups/{groupId}", operation_id="updateGroup")
+def update_group(
+    groupId: str,
+    body: UpdateGroupInput,
+    user_id=Depends(room_user),
+    connection=Depends(database),
+):
+    group_id = group_id_from_path(groupId)
+    lock_group_and_require_membership(
+        connection,
+        group_id,
+        user_id,
+        owner=True,
+        owner_message="Chỉ chủ phòng có quyền đổi tên phòng.",
+    )
+    updated = connection.execute(
+        "UPDATE groups SET name = %s WHERE id = %s RETURNING id, name, invite_code",
+        (body.name, group_id),
+    ).fetchone()
+    return group_response({**updated, "role": "owner"})
+
+
 @router.post("/memberships", status_code=201, operation_id="joinGroup")
 def join_group(body: JoinGroupInput, user_id=Depends(room_user), connection=Depends(database)):
     group = connection.execute(
@@ -133,7 +250,11 @@ def join_group(body: JoinGroupInput, user_id=Depends(room_user), connection=Depe
     ).fetchone()
     if group is None:
         raise not_found("Không tìm thấy mã mời.")
-    return insert_member(connection, group["id"], user_id, "Tài khoản đã tham gia phòng.")
+    try:
+        return insert_member(connection, group["id"], user_id, "Tài khoản đã tham gia phòng.")
+    except psycopg.errors.ForeignKeyViolation:
+        connection.rollback()
+        raise not_found("Không tìm thấy mã mời.") from None
 
 
 @router.get("/me/groups", operation_id="listMyGroups")
@@ -214,7 +335,83 @@ def add_member(groupId: str, body: MembershipInput, user_id=Depends(room_user), 
     ).fetchone()
     if target is None:
         raise not_found("Không tìm thấy tài khoản đích.")
-    return insert_member(connection, group_id, body.userId, "Tài khoản đã là thành viên của phòng.")
+    try:
+        return insert_member(connection, group_id, body.userId, "Tài khoản đã là thành viên của phòng.")
+    except psycopg.errors.ForeignKeyViolation:
+        connection.rollback()
+        raise not_found("Không tìm thấy phòng.") from None
+
+
+@router.delete("/groups/{groupId}/memberships/me", operation_id="leaveGroup")
+def leave_group(groupId: str, user_id=Depends(room_user), connection=Depends(database)):
+    group_id = group_id_from_path(groupId)
+    _, membership = lock_group_and_require_membership(connection, group_id, user_id)
+    if membership["role"] == "owner":
+        raise ApiError(
+            409,
+            "CONFLICT",
+            "Chủ phòng không thể tự rời phòng. Hãy chuyển quyền chủ phòng cho thành viên khác trước.",
+        )
+    return remove_membership_and_cleanup(connection, group_id, user_id)
+
+
+@router.delete("/groups/{groupId}/memberships/{userId}", operation_id="removeGroupMember")
+def remove_member(groupId: str, userId: str, user_id=Depends(room_user), connection=Depends(database)):
+    group_id = group_id_from_path(groupId)
+    lock_group_and_require_membership(
+        connection,
+        group_id,
+        user_id,
+        owner=True,
+        owner_message="Chỉ chủ phòng có quyền xóa thành viên khỏi phòng.",
+    )
+    target_user_id = user_id_from_path(userId)
+    if target_user_id == user_id:
+        raise ApiError(
+            409,
+            "CONFLICT",
+            "Chủ phòng không thể tự xóa chính mình khỏi phòng. Hãy chuyển quyền chủ phòng trước.",
+        )
+    return remove_membership_and_cleanup(connection, group_id, target_user_id)
+
+
+@router.patch("/groups/{groupId}/owner", operation_id="transferGroupOwnership")
+def transfer_ownership(
+    groupId: str,
+    body: TransferOwnerInput,
+    user_id=Depends(room_user),
+    connection=Depends(database),
+):
+    group_id = group_id_from_path(groupId)
+    lock_group_and_require_membership(
+        connection,
+        group_id,
+        user_id,
+        owner=True,
+        owner_message="Chỉ chủ phòng có quyền chuyển quyền chủ phòng.",
+    )
+    if body.userId == user_id:
+        raise ApiError(409, "CONFLICT", "Tài khoản này đã là chủ phòng hiện tại.")
+    target = connection.execute(
+        """SELECT m.id, m.group_id, m.user_id, m.role, m.joined_at, u.display_name
+           FROM memberships m
+           JOIN users u ON u.id = m.user_id
+           WHERE m.group_id = %s AND m.user_id = %s AND u.deleted_at IS NULL""",
+        (group_id, body.userId),
+    ).fetchone()
+    if target is None:
+        raise not_found("Không tìm thấy thành viên đích trong phòng.")
+    connection.execute(
+        "UPDATE memberships SET role = 'member' WHERE group_id = %s AND user_id = %s AND role = 'owner'",
+        (group_id, user_id),
+    )
+    promoted = connection.execute(
+        """UPDATE memberships SET role = 'owner'
+           WHERE group_id = %s AND user_id = %s
+           RETURNING id, group_id, user_id, role, joined_at""",
+        (group_id, body.userId),
+    ).fetchone()
+    return membership_response(promoted, display_name=target["display_name"])
 
 
 def message_response(row):

@@ -42,6 +42,9 @@ class TelegramDeliveryTests(unittest.TestCase):
         )
         self.linked = self.event.recipientUserIds[0]
         self.link(self.linked, 123)
+        membership = patch("telegram_delivery.is_group_member", return_value=True)
+        self.membership = membership.start()
+        self.addCleanup(membership.stop)
         self.bot = Mock()
         self.bot.call.return_value = {"message_id": 1}
 
@@ -100,6 +103,41 @@ class TelegramDeliveryTests(unittest.TestCase):
         self.assertEqual(list_due_deliveries(), [])
         for candidate in candidates:
             self.assertFalse(self.run_candidate(candidate))
+        self.bot.call.assert_called_once()
+
+    def test_cancels_only_the_departed_member_without_resending(self):
+        departed = uuid4()
+        self.link(departed, 456)
+        self.event.recipientUserIds.append(departed)
+        apply_reminder_event(self.event)
+        self.membership.side_effect = lambda group_id, user_id: user_id != departed
+
+        candidates = list_due_deliveries()
+        for candidate in candidates:
+            self.assertTrue(self.run_candidate(candidate))
+
+        removed = self.delivery(departed)
+        self.assertEqual((removed["status"], removed["attempt_count"], removed["result_detail"]),
+                         ("cancelled", 0, "membership_removed"))
+        self.assertEqual(self.delivery(self.linked)["status"], "sent")
+        self.assertEqual(self.bot.call.call_args.args[1]["chat_id"], 123)
+        for candidate in candidates:
+            self.assertFalse(self.run_candidate(candidate))
+        self.bot.call.assert_called_once()
+
+    def test_retries_when_core_membership_is_unavailable(self):
+        apply_reminder_event(self.event)
+        candidate, = list_due_deliveries()
+        self.membership.side_effect = [OSError("Core unavailable"), True]
+        self.assertTrue(self.run_candidate(candidate))
+        result = self.delivery(self.linked)
+        self.assertEqual((result["status"], result["attempt_count"], result["result_detail"]),
+                         ("pending", 0, "membership_check_unavailable"))
+        self.bot.call.assert_not_called()
+        self.assertFalse(self.run_candidate(candidate))
+        self.make_retry_due()
+        self.assertTrue(self.run_candidate(candidate))
+        self.assertEqual(self.delivery(self.linked)["status"], "sent")
         self.bot.call.assert_called_once()
 
     def test_rate_limit_uses_delayed_retry_and_stops_at_limit(self):
