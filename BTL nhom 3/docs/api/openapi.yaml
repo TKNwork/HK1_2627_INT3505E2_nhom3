@@ -5,8 +5,14 @@ info:
   description: 'Hợp đồng API của Core Service cho SmartSchedule.
 
 
+    **Đối tượng sử dụng** — Ứng dụng Web React (`web/`), client/script tích hợp qua Gateway (`/api/v1`), thành viên phòng (`owner`, `member`) và tài khoản quản trị (`admin`, phạm vi ngoài MVP).
+
+
+    **Luồng Quickstart (5 bước)** — (1) Đăng nhập `POST /sessions` với tài khoản seed `owner@smartschedule.example.com` để lấy `accessToken` Bearer -> (2) Tạo phòng `POST /groups` -> (3) Gửi hội thoại `@AI` qua `POST /groups/{groupId}/messages` -> (4) Gọi `POST /groups/{groupId}/analysis-runs` kèm header `Idempotency-Key` để nhận `202` và header `Location` -> (5) Poll `GET` theo `Location` đến `completed` rồi đọc lịch tại `GET /groups/{groupId}/reminders`. Xem hướng dẫn đầy đủ trong `docs/15-quickstart-api.md`.
+
+
     **Phiên bản** — Đường dẫn dùng /api/v1. Thay đổi tương thích tiếp tục áp dụng trong v1. Thay đổi phá
-    vỡ hợp đồng dùng /api/v2 và công bố thời gian chuyển đổi.
+    vỡ hợp đồng dùng /api/v2 và công bố thời gian chuyển đổi (xem kịch bản chuyển đổi tại `docs/14-chuyen-doi-api-v1-v2.md`).
 
 
     **Phân quyền** — Admin quản lý tài khoản. User sử dụng phòng chat theo tư cách thành viên. Core thực
@@ -26,11 +32,17 @@ security:
 - bearerAuth: []
 tags:
 - name: Tài khoản và phiên
+  description: Đăng ký, đăng nhập lấy Bearer accessToken, làm mới phiên qua cookie HttpOnly và đăng xuất.
 - name: Quản trị
+  description: Các thao tác quản trị tài khoản (phạm vi ngoài MVP, chỉ có trong đặc tả OpenAPI).
 - name: Phòng chat
+  description: Tạo phòng, đổi tên phòng, tham gia bằng mã mời, thêm/xóa/rời thành viên, chuyển quyền chủ phòng và gửi/đọc tin nhắn phòng.
 - name: Phân tích AI
+  description: Kích hoạt phân tích hội thoại bất đồng bộ (202 + Location) có Idempotency-Key và theo dõi kết quả.
 - name: Lịch nhắc
+  description: Tạo tay, liệt kê và cập nhật/hủy lịch nhắc chung của phòng với khóa lạc quan If-Match/ETag.
 - name: Lịch cá nhân
+  description: Bảng lịch tổng hợp cá nhân + phòng (/me/calendar) và CRUD sự kiện cá nhân (/me/calendar-events).
 paths:
   /users:
     post:
@@ -62,6 +74,10 @@ paths:
                   format: password
                   minLength: 1
               additionalProperties: false
+            example:
+              displayName: Thành viên mới
+              email: newmember@smartschedule.example.com
+              password: SmartSchedule-demo-13
       responses:
         '201':
           description: Tạo thành công.
@@ -69,6 +85,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
+              example:
+                id: eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee
+                displayName: Thành viên mới
+                email: newmember@smartschedule.example.com
+                systemRole: user
+                status: active
         '409':
           description: Email đã tồn tại.
           content:
@@ -120,6 +142,9 @@ paths:
                 email: *id001
                 password: *id002
               additionalProperties: false
+            example:
+              email: owner@smartschedule.example.com
+              password: SmartSchedule-demo-13
       responses:
         '201':
           description: Tạo thành công.
@@ -127,9 +152,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Session'
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.quickstart.demo
+                tokenType: Bearer
+                expiresIn: 900
+                user:
+                  id: dddddddd-dddd-4ddd-8ddd-dddddddddddd
+                  displayName: Chủ phòng demo
+                  email: owner@smartschedule.example.com
+                  systemRole: user
+                  status: active
           headers:
             Set-Cookie: &id003
               description: Thiết lập hoặc xóa cookie refreshToken tùy thao tác.
+              example: refreshToken=demo-refresh-token; HttpOnly; Path=/api/v1/sessions; SameSite=Lax
               schema:
                 type: string
         '401':
@@ -189,6 +225,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Session'
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.quickstart.refreshed
+                tokenType: Bearer
+                expiresIn: 900
+                user:
+                  id: dddddddd-dddd-4ddd-8ddd-dddddddddddd
+                  displayName: Chủ phòng demo
+                  email: owner@smartschedule.example.com
+                  systemRole: user
+                  status: active
           headers:
             Set-Cookie: *id003
         '401':
@@ -225,6 +271,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
+              example:
+                id: dddddddd-dddd-4ddd-8ddd-dddddddddddd
+                displayName: Chủ phòng demo
+                email: owner@smartschedule.example.com
+                systemRole: user
+                status: active
         '401':
           description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
           content:
@@ -319,6 +371,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserPage'
+              example:
+                items:
+                - id: dddddddd-dddd-4ddd-8ddd-dddddddddddd
+                  displayName: Chủ phòng demo
+                  email: owner@smartschedule.example.com
+                  systemRole: user
+                  status: active
+                nextCursor: null
         '400':
           description: Tham số truy vấn không hợp lệ.
           content:
@@ -386,6 +446,8 @@ paths:
               properties:
                 status: *id005
               additionalProperties: false
+            example:
+              status: locked
       responses:
         '200':
           description: Thành công.
@@ -393,6 +455,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
+              example:
+                id: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+                displayName: Thành viên demo
+                email: member@smartschedule.example.com
+                systemRole: user
+                status: locked
         '401':
           description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
           content:
@@ -462,6 +530,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
+              example:
+                id: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+                displayName: Thành viên demo
+                email: member@smartschedule.example.com
+                systemRole: user
+                status: active
         '401': &adminUserUnauthenticated
           description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
           content:
@@ -551,6 +625,8 @@ paths:
               properties:
                 name: *id004
               additionalProperties: false
+            example:
+              name: Nhóm Quickstart
       responses:
         '201':
           description: Tạo thành công.
@@ -558,6 +634,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Group'
+              example:
+                id: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                name: Nhóm Quickstart
+                myRole: owner
+                inviteCode: demo-invite-code-1234
         '401':
           description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
           content:
@@ -616,6 +697,8 @@ paths:
               properties:
                 inviteCode: *id004
               additionalProperties: false
+            example:
+              inviteCode: demo-invite-code-1234
       responses:
         '201':
           description: Tạo thành công.
@@ -623,6 +706,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Membership'
+              example:
+                id: cccccccc-cccc-4ccc-8ccc-cccccccccccc
+                groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                userId: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+                role: member
+                joinedAt: '2026-11-25T02:00:00Z'
         '401':
           description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
           content:
@@ -701,6 +790,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GroupPage'
+              example:
+                items:
+                - id: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                  name: Nhóm Quickstart
+                  myRole: owner
+                  inviteCode: demo-invite-code-1234
+                nextCursor: null
         '400':
           description: Tham số truy vấn không hợp lệ.
           content:
@@ -761,6 +857,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Group'
+              example:
+                id: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                name: Nhóm Quickstart
+                myRole: owner
+                inviteCode: demo-invite-code-1234
         '401':
           description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
           content:
@@ -827,6 +928,8 @@ paths:
                   minLength: 1
                   maxLength: 120
               additionalProperties: false
+            example:
+              name: Nhóm Quickstart (đã đổi tên)
       responses:
         '200':
           description: Đã cập nhật tên phòng.
@@ -834,6 +937,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Group'
+              example:
+                id: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                name: Nhóm Quickstart (đã đổi tên)
+                myRole: owner
+                inviteCode: demo-invite-code-1234
         '401':
           description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
           content:
@@ -907,6 +1015,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MembershipPage'
+              example:
+                items:
+                - id: 44444444-4444-4444-8444-444444444444
+                  groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                  userId: dddddddd-dddd-4ddd-8ddd-dddddddddddd
+                  role: owner
+                  joinedAt: '2026-11-25T01:55:00Z'
+                  displayName: Chủ phòng demo
+                nextCursor: null
         '400':
           description: Tham số truy vấn không hợp lệ.
           content:
@@ -1082,6 +1199,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MembershipRemovalResult'
+              examples:
+                memberLeft:
+                  summary: Thành viên rời phòng (phòng còn từ 2 người trở lên)
+                  value:
+                    groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                    removedUserId: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+                    groupDeleted: false
+                    remainingMemberCount: 2
+                groupAutoDeleted:
+                  summary: Thành viên rời phòng khiến phòng chỉ còn 1 người nên tự động xóa
+                  value:
+                    groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                    removedUserId: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+                    groupDeleted: true
+                    remainingMemberCount: 0
         '401':
           description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
           content:
@@ -1159,6 +1291,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MembershipRemovalResult'
+              examples:
+                memberRemoved:
+                  summary: Đã xóa thành viên (phòng còn từ 2 người trở lên)
+                  value:
+                    groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                    removedUserId: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+                    groupDeleted: false
+                    remainingMemberCount: 2
+                groupAutoDeleted:
+                  summary: Xóa thành viên khiến phòng chỉ còn 1 người nên tự động xóa
+                  value:
+                    groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                    removedUserId: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+                    groupDeleted: true
+                    remainingMemberCount: 0
         '401':
           description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
           content:
@@ -1235,6 +1382,8 @@ paths:
               properties:
                 userId: *id008
               additionalProperties: false
+            example:
+              userId: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
       responses:
         '200':
           description: Đã chuyển quyền chủ phòng.
@@ -1242,6 +1391,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Membership'
+              example:
+                id: cccccccc-cccc-4ccc-8ccc-cccccccccccc
+                groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                userId: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+                role: owner
+                joinedAt: '2026-11-25T02:00:00Z'
         '401':
           description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
           content:
@@ -1420,6 +1575,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessagePage'
+              example:
+                items:
+                - id: 22222222-2222-4222-8222-222222222222
+                  groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                  senderType: user
+                  senderId: dddddddd-dddd-4ddd-8ddd-dddddddddddd
+                  text: '@AI nhắc cả nhóm họp lúc 10h, trước 15 phút.'
+                  replyToId: null
+                  seq: 4
+                  sentAt: '2026-11-25T02:01:00Z'
+                nextCursor: null
         '400':
           description: Tham số truy vấn không hợp lệ.
           content:
@@ -1494,6 +1660,7 @@ paths:
         description: Header đơn bắt buộc (1–128 ký tự). Dùng lại cùng khóa và cùng payload đã chuẩn hóa
           trong phạm vi cùng tài khoản và phòng sẽ trả lại run cũ kèm trạng thái hiện tại, không xếp xử
           lý lần hai; khác payload trả 409 CONFLICT.
+        example: quickstart-run-01
         schema:
           type: string
           minLength: 1
@@ -1613,6 +1780,7 @@ paths:
           headers:
             X-Request-ID:
               description: ID tra log của run.
+              example: 55555555-5555-4555-8555-555555555555
               schema: {type: string, format: uuid}
           content:
             application/json:
@@ -1640,6 +1808,26 @@ paths:
                     outcome: needs_clarification
                     reminderId: null
                     question: Nhóm chọn họp 8h30 hay 10h?
+                noAction:
+                  summary: Hội thoại không dẫn đến lịch nhắc
+                  value:
+                    id: 11111111-1111-4111-8111-111111111111
+                    status: completed
+                    evidenceMessageIds: []
+                    errorCode: null
+                    outcome: no_action
+                    reminderId: null
+                    question: null
+                failed:
+                  summary: Lần phân tích gặp lỗi xử lý AI
+                  value:
+                    id: 11111111-1111-4111-8111-111111111111
+                    status: failed
+                    evidenceMessageIds: []
+                    errorCode: AI_ANALYSIS_FAILED
+                    outcome: null
+                    reminderId: null
+                    question: null
         '401':
           description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
           content:
@@ -1725,6 +1913,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserCalendar'
+              example:
+                personalEvents:
+                - id: 66666666-6666-4666-8666-666666666666
+                  source: manual
+                  title: Chuẩn bị slide bảo vệ
+                  date: '2026-12-02'
+                  time: '08:30'
+                  timezone: Asia/Ho_Chi_Minh
+                  category: personal
+                  priority: high
+                  done: false
+                  location: null
+                  note: Kiểm tra số liệu bản ứng viên
+                  leadMinutes: 15
+                  groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                  groupName: Nhóm Quickstart
+                  createdAt: '2026-11-25T02:05:00Z'
+                  updatedAt: '2026-11-25T02:05:00Z'
+                roomReminders:
+                - id: 33333333-3333-4333-8333-333333333333
+                  groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                  groupName: Nhóm Quickstart
+                  myRole: owner
+                  title: Họp nhóm
+                  startsAt: '2026-12-02T03:00:00+00:00'
+                  timezone: Asia/Ho_Chi_Minh
+                  location: null
+                  leadMinutes: 15
+                  status: active
+                  version: 1
+                  origin: ai
+                  analysisRunId: 11111111-1111-4111-8111-111111111111
+                  evidenceMessageIds:
+                  - 22222222-2222-4222-8222-222222222222
         '400':
           description: Tham số truy vấn không hợp lệ.
           content:
@@ -1827,6 +2049,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CalendarEventPage'
+              example:
+                items:
+                - id: 66666666-6666-4666-8666-666666666666
+                  source: manual
+                  title: Chuẩn bị slide bảo vệ
+                  date: '2026-12-02'
+                  time: '08:30'
+                  timezone: Asia/Ho_Chi_Minh
+                  category: personal
+                  priority: high
+                  done: false
+                  location: null
+                  note: Kiểm tra số liệu bản ứng viên
+                  leadMinutes: 15
+                  groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                  groupName: Nhóm Quickstart
+                  createdAt: '2026-11-25T02:05:00Z'
+                  updatedAt: '2026-11-25T02:05:00Z'
+                nextCursor: null
         '400':
           description: Tham số truy vấn không hợp lệ.
           content:
@@ -1925,6 +2166,16 @@ paths:
                   - *id008
                   - type: 'null'
               additionalProperties: false
+            example:
+              title: Chuẩn bị slide bảo vệ
+              date: '2026-12-02'
+              time: '08:30'
+              timezone: Asia/Ho_Chi_Minh
+              category: personal
+              priority: high
+              note: Kiểm tra số liệu bản ứng viên
+              leadMinutes: 15
+              groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
       responses:
         '201':
           description: Tạo thành công.
@@ -1932,6 +2183,23 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CalendarEvent'
+              example:
+                id: 66666666-6666-4666-8666-666666666666
+                source: manual
+                title: Chuẩn bị slide bảo vệ
+                date: '2026-12-02'
+                time: '08:30'
+                timezone: Asia/Ho_Chi_Minh
+                category: personal
+                priority: high
+                done: false
+                location: null
+                note: Kiểm tra số liệu bản ứng viên
+                leadMinutes: 15
+                groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                groupName: Nhóm Quickstart
+                createdAt: '2026-11-25T02:05:00Z'
+                updatedAt: '2026-11-25T02:05:00Z'
         '401':
           description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
           content:
@@ -2046,6 +2314,8 @@ paths:
                   - *id008
                   - type: 'null'
               additionalProperties: false
+            example:
+              done: true
       responses:
         '200':
           description: Thành công.
@@ -2053,6 +2323,23 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CalendarEvent'
+              example:
+                id: 66666666-6666-4666-8666-666666666666
+                source: manual
+                title: Chuẩn bị slide bảo vệ
+                date: '2026-12-02'
+                time: '08:30'
+                timezone: Asia/Ho_Chi_Minh
+                category: personal
+                priority: high
+                done: true
+                location: null
+                note: Kiểm tra số liệu bản ứng viên
+                leadMinutes: 15
+                groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                groupName: Nhóm Quickstart
+                createdAt: '2026-11-25T02:05:00Z'
+                updatedAt: '2026-11-25T02:10:00Z'
         '401':
           description: Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực.
           content:
@@ -2199,6 +2486,12 @@ paths:
                   minimum: 0
                   maximum: 10080
               additionalProperties: false
+            example:
+              title: Họp chốt sprint
+              startsAt: '2026-12-03T09:00:00+07:00'
+              timezone: Asia/Ho_Chi_Minh
+              location: Phòng B204
+              leadMinutes: 15
       responses:
         '201':
           description: Tạo thành công.
@@ -2206,9 +2499,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Reminder'
+              example:
+                id: 77777777-7777-4777-8777-777777777777
+                groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                title: Họp chốt sprint
+                startsAt: '2026-12-03T02:00:00+00:00'
+                timezone: Asia/Ho_Chi_Minh
+                location: Phòng B204
+                leadMinutes: 15
+                status: active
+                version: 1
           headers:
             ETag:
               description: ETag mạnh của phiên bản lịch vừa tạo.
+              example: '"v1"'
               schema:
                 type: string
                 pattern: ^"v[1-9][0-9]*"$
@@ -2305,6 +2609,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReminderPage'
+              example:
+                items:
+                - id: 33333333-3333-4333-8333-333333333333
+                  groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                  title: Họp nhóm
+                  startsAt: '2026-12-02T03:00:00+00:00'
+                  timezone: Asia/Ho_Chi_Minh
+                  location: null
+                  leadMinutes: 15
+                  status: active
+                  version: 1
+                nextCursor: null
         '400':
           description: Tham số truy vấn không hợp lệ.
           content:
@@ -2379,6 +2695,7 @@ paths:
         required: true
         description: ETag mạnh của phiên bản lịch, ví dụ "v2". Có thể tạo từ trường version trong danh
           sách lịch.
+        example: '"v1"'
         schema:
           type: string
           pattern: ^"v[1-9][0-9]*"$
@@ -2403,6 +2720,15 @@ paths:
                     enum:
                     - cancelled
                 additionalProperties: false
+            examples:
+              reschedule:
+                summary: Đổi giờ họp sang 11h00 (+07:00)
+                value:
+                  startsAt: '2026-12-02T11:00:00+07:00'
+              cancel:
+                summary: Hủy lịch nhắc
+                value:
+                  status: cancelled
       responses:
         '200':
           description: Thành công.
@@ -2410,9 +2736,35 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Reminder'
+              examples:
+                rescheduled:
+                  summary: Đã đổi giờ (version tăng lên 2)
+                  value:
+                    id: 33333333-3333-4333-8333-333333333333
+                    groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                    title: Họp nhóm
+                    startsAt: '2026-12-02T04:00:00+00:00'
+                    timezone: Asia/Ho_Chi_Minh
+                    location: null
+                    leadMinutes: 15
+                    status: active
+                    version: 2
+                cancelled:
+                  summary: Đã hủy lịch (version tăng lên 3)
+                  value:
+                    id: 33333333-3333-4333-8333-333333333333
+                    groupId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+                    title: Họp nhóm
+                    startsAt: '2026-12-02T04:00:00+00:00'
+                    timezone: Asia/Ho_Chi_Minh
+                    location: null
+                    leadMinutes: 15
+                    status: cancelled
+                    version: 3
           headers:
             ETag:
               description: ETag mạnh của phiên bản lịch sau cập nhật.
+              example: '"v2"'
               schema:
                 type: string
                 pattern: ^"v[1-9][0-9]*"$
