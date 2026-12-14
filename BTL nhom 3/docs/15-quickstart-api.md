@@ -496,16 +496,33 @@ do {
   if ($run.status -in @('completed', 'failed')) { break }
   Start-Sleep -Milliseconds 250
 } while ((Get-Date) -lt $deadline)
+if ($run.status -ne 'completed' -or $run.outcome -ne 'scheduled' -or -not $run.reminderId) {
+  throw "Không nhận được lịch ở $location ($($run.status), $($run.outcome))."
+}
+
 $reminders = Invoke-RestMethod -Method Get -Uri "$base/api/v1/groups/$($group.id)/reminders?status=active&limit=20" -Headers $headers
+$reminder = $reminders.items | Where-Object { $_.id -eq $run.reminderId } | Select-Object -First 1
+if (-not $reminder -or $reminder.version -ne 1) { throw 'Không tìm thấy lịch vừa tạo ở v1.' }
+$patchedResp = Invoke-WebRequest -Method Patch `
+  -Uri "$base/api/v1/groups/$($group.id)/reminders/$($reminder.id)" `
+  -Headers @{ Authorization = $headers.Authorization; 'If-Match' = '"v1"' } `
+  -ContentType 'application/json' -Body (@{ startsAt = '2026-12-02T11:00:00+07:00' } | ConvertTo-Json)
+$updated = $patchedResp.Content | ConvertFrom-Json
+$etag = [string]$patchedResp.Headers['ETag']
+if ($updated.id -ne $run.reminderId -or $updated.version -ne 2 -or $etag -ne '"v2"') {
+  throw 'Kết quả đổi giờ không khớp lịch đã tạo hoặc phiên bản v2.'
+}
+
 [pscustomobject]@{
   userEmail  = $me.email
   groupId    = $group.id
   location   = $location
   status     = $run.status
   outcome    = $run.outcome
-  reminderId = $run.reminderId
-  startsAt   = $reminders.items[0].startsAt
-  version    = $reminders.items[0].version
+  reminderId = $updated.id
+  startsAt   = $updated.startsAt
+  version    = $updated.version
+  etag       = $etag
 } | Format-List
 ```
 
