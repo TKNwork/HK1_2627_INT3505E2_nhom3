@@ -1,11 +1,17 @@
 """Real PostgreSQL integration tests for room member removal, ownership transfer, leave, and auto-delete."""
 
 from concurrent.futures import ThreadPoolExecutor
+from queue import Queue
 from threading import Barrier
+from time import monotonic, sleep
 from uuid import uuid4
+
+import pytest
 
 from test_analysis_runs_postgres import pg, world  # noqa: F401
 from test_core_storage_postgres import create_reminder, create_run
+
+from app import analysis_queue, rooms
 
 
 def test_postgres_ownership_transfer_and_auto_delete_cascade(world):
@@ -175,3 +181,77 @@ def test_postgres_concurrent_transfer_and_leave_preserves_invariants(world):
             (world.group,),
         ).fetchall()
         assert len(owners) == 1
+
+
+def test_postgres_auto_delete_while_analysis_worker_applies_result(world):
+    with world.connect() as db:
+        run_id = create_run(db, world.owner_id, world.group, world.trigger, key=str(uuid4()))
+        db.execute("UPDATE analysis_runs SET status = 'queued' WHERE id = %s", (run_id,))
+        claimed = analysis_queue.claim_next_run(db)
+        assert claimed["id"] == run_id
+
+    worker_pid = Queue()
+
+    def finish():
+        with world.connect() as db:
+            worker_pid.put(db.info.backend_pid)
+
+            def apply(connection, run):
+                connection.execute(
+                    "UPDATE groups SET last_message_seq = last_message_seq + 1 WHERE id = %s",
+                    (run["group_id"],),
+                )
+                analysis_queue.mark_failed("TEST_RESULT")(connection, run)
+
+            return analysis_queue.finish_claimed_run(db, run_id, claimed["claim_token"], apply)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with world.connect() as deleting:
+            deleting.execute("SET LOCAL lock_timeout = '2s'")
+            deleting.execute("SELECT id FROM groups WHERE id = %s FOR UPDATE", (world.group,))
+            finished = pool.submit(finish)
+            pid = worker_pid.get(timeout=5)
+            deadline = monotonic() + 5
+            while deleting.info.backend_pid not in deleting.execute(
+                "SELECT pg_blocking_pids(%s) AS blockers", (pid,)
+            ).fetchone()["blockers"]:
+                assert not finished.done()
+                assert monotonic() < deadline, "worker did not wait on the group lock"
+                sleep(0.01)
+            rooms.remove_membership_and_cleanup(deleting, world.group, world.member_id)
+
+        assert finished.result(timeout=5) == "missing"
+    assert world.runs(where="id = %s", params=(run_id,)) == []
+
+
+@pytest.mark.parametrize("self_leave", [True, False])
+def test_postgres_notification_membership_after_removal(world, monkeypatch, self_leave):
+    monkeypatch.setenv("NOTIFICATION_INTERNAL_API_KEY", "local-membership-test")
+    headers = {"X-Internal-Api-Key": "local-membership-test"}
+    assert world.client.post(
+        f"/api/v1/groups/{world.group}/memberships",
+        headers=world.auth(world.owner),
+        json={"userId": world.outsider_id},
+    ).status_code == 201
+
+    def membership(user_id, auth=headers):
+        return world.client.get(f"/internal/v1/groups/{world.group}/members/{user_id}", headers=auth)
+
+    assert membership(world.member_id, {}).status_code == 401
+    before = membership(world.member_id)
+    assert before.status_code == 200
+    assert before.json() == {"member": True}
+    target = "me" if self_leave else world.member_id
+    actor = world.member if self_leave else world.owner
+    removed = world.client.delete(
+        f"/api/v1/groups/{world.group}/memberships/{target}",
+        headers=world.auth(actor),
+    )
+    assert removed.status_code == 200
+    assert removed.json()["remainingMemberCount"] == 2
+
+    after = membership(world.member_id)
+    assert after.status_code == 200
+    assert after.json() == {"member": False}
+    assert membership(world.owner_id).json() == {"member": True}
+    assert membership(world.outsider_id).json() == {"member": True}

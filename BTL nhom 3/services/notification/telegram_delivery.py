@@ -1,4 +1,7 @@
+import json
+import os
 from datetime import timedelta, timezone
+from urllib.request import Request, urlopen
 
 from telegram_bot import TelegramError
 
@@ -17,6 +20,23 @@ def save_result(connection, delivery, status, detail, *, retry_in=None):
     )
 
 
+def is_group_member(group_id, user_id):
+    base_url = os.environ.get("CORE_INTERNAL_URL", "http://core:8000").rstrip("/")
+    key = os.environ.get("NOTIFICATION_INTERNAL_API_KEY", "")
+    if not key:
+        raise OSError("Notification internal API key is missing")
+    request = Request(
+        f"{base_url}/internal/v1/groups/{group_id}/members/{user_id}",
+        headers={"X-Internal-Api-Key": key},
+    )
+    with urlopen(request, timeout=2) as response:
+        payload = json.load(response)
+    member = payload.get("member") if isinstance(payload, dict) else None
+    if type(member) is not bool:
+        raise ValueError("Invalid Core membership response")
+    return member
+
+
 def send_telegram_reminder(connection, delivery, bot):
     link = connection.execute(
         "SELECT telegram_chat_id FROM telegram_links WHERE user_id = %s AND linked_at IS NOT NULL",
@@ -24,6 +44,15 @@ def send_telegram_reminder(connection, delivery, bot):
     ).fetchone()
     if link is None:
         save_result(connection, delivery, "skipped", "not_linked")
+        return
+
+    try:
+        member = is_group_member(delivery["group_id"], delivery["user_id"])
+    except (OSError, ValueError):
+        save_result(connection, delivery, "pending", "membership_check_unavailable", retry_in=30)
+        return
+    if not member:
+        save_result(connection, delivery, "cancelled", "membership_removed")
         return
 
     attempt = delivery["attempt_count"] + 1
