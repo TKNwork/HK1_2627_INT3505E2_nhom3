@@ -4,7 +4,6 @@ import json
 import re
 from typing import Annotated, Literal
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import AwareDatetime, BeforeValidator, Field, field_validator
@@ -13,6 +12,7 @@ from .auth import room_user, signing_key
 from .database import database
 from .errors import ApiError, forbidden, invalid_input, not_found
 from .rooms import RequestBody, decode_cursor, encode_cursor, group_id_from_path, require_membership
+from .timezones import normalize_iana_timezone
 
 router = APIRouter(prefix="/api/v1", tags=["Lịch nhắc"])
 
@@ -92,12 +92,10 @@ class CreateReminderInput(RequestBody):
     @field_validator("timezone")
     @classmethod
     def _clean_timezone(cls, value: str) -> str:
-        cleaned = value.strip()
-        try:
-            ZoneInfo(cleaned)
-        except Exception as exc:  # noqa: BLE001
-            raise ValueError("timezone phải là tên múi giờ IANA hợp lệ.") from exc
-        return cleaned
+        return normalize_iana_timezone(
+            value,
+            invalid_message="timezone phải là tên múi giờ IANA hợp lệ.",
+        )
 
     @field_validator("location")
     @classmethod

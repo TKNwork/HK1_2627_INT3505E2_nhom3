@@ -239,3 +239,33 @@ def test_manual_room_reminder_and_aggregated_ai_calendar(world):
     # Outsider sees neither room reminder
     outsider_cal = world.client.get("/api/v1/me/calendar", headers=outsider_headers).json()
     assert outsider_cal["roomReminders"] == []
+
+
+def test_legacy_iana_timezone_alias_accepted_and_canonicalized(world):
+    owner_headers = world.auth(world.owner)
+
+    ev = world.client.post(
+        "/api/v1/me/calendar-events",
+        headers=owner_headers,
+        json={
+            "title": "Họp múi giờ cũ",
+            "date": "2026-12-20",
+            "time": "09:00",
+            "timezone": "Asia/Saigon",
+        },
+    )
+    assert ev.status_code == 201, ev.text
+    assert ev.json()["timezone"] == "Asia/Ho_Chi_Minh"
+
+    reminder = world.client.post(
+        f"/api/v1/groups/{world.group}/reminders",
+        headers=owner_headers,
+        json={
+            "title": "Nhắc nhóm múi giờ cũ",
+            "startsAt": "2026-12-20T09:00:00+07:00",
+            "timezone": "Asia/Saigon",
+            "leadMinutes": 15,
+        },
+    )
+    assert reminder.status_code == 201, reminder.text
+    assert reminder.json()["timezone"] == "Asia/Ho_Chi_Minh"

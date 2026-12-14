@@ -21,8 +21,10 @@ import { parseGroupIdFromPath } from '../App.jsx';
 import { findMatchingClarificationMessage } from '../components/ChatPanel.jsx';
 import {
   buildReminderStartsAtWithOffset,
+  canonicalizeIanaTimeZone,
   computeReminderSchedule,
   extractReminderWallClock,
+  getViewerTimeZone,
   sortReminders,
 } from '../utils/reminderFormat.js';
 
@@ -1150,5 +1152,82 @@ describe('API Client & Helpers Contract Tests', () => {
     expect(transferred.role).toBe('owner');
     expect(JSON.parse(fetchSpy.mock.calls[3][1].body)).toEqual({ userId: memberId });
     expect(fetchSpy.mock.calls[1][1].headers.Authorization).toBe('Bearer tok-1');
+  });
+
+  it('chuẩn hóa alias múi giờ IANA cũ (Asia/Saigon -> Asia/Ho_Chi_Minh) ở helper, schedule và API client', async () => {
+    expect(canonicalizeIanaTimeZone('Asia/Saigon')).toBe('Asia/Ho_Chi_Minh');
+    expect(canonicalizeIanaTimeZone('Asia/Calcutta')).toBe('Asia/Kolkata');
+
+    const resolvedSpy = vi
+      .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone: 'Asia/Saigon' });
+    expect(getViewerTimeZone()).toBe('Asia/Ho_Chi_Minh');
+    resolvedSpy.mockRestore();
+
+    const schedule = computeReminderSchedule(
+      {
+        id: '33333333-3333-4333-8333-333333333333',
+        groupId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        title: 'Họp nhóm',
+        startsAt: '2026-12-20T09:00:00+07:00',
+        timezone: 'Asia/Ho_Chi_Minh',
+        leadMinutes: 15,
+      },
+      { viewerTimeZone: 'Asia/Saigon' },
+    );
+    expect(schedule.valid).toBe(true);
+    expect(schedule.timezone).toBe('Asia/Ho_Chi_Minh');
+    expect(schedule.localEquivalent).toBeNull();
+
+    const fetchSpy = vi.fn(async (url) => {
+      const path = new URL(url, 'http://localhost').pathname;
+      if (path === '/api/v1/me/calendar-events') {
+        return new Response(
+          JSON.stringify({
+            id: '44444444-4444-4444-8444-444444444444',
+            source: 'manual',
+            title: 'Họp',
+            date: '2026-12-20',
+            time: '09:00',
+            timezone: 'Asia/Ho_Chi_Minh',
+            category: 'personal',
+            priority: 'medium',
+            done: false,
+            leadMinutes: 15,
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          id: '55555555-5555-4555-8555-555555555555',
+          groupId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          title: 'Họp phòng',
+          startsAt: '2026-12-20T09:00:00+07:00',
+          timezone: 'Asia/Ho_Chi_Minh',
+          leadMinutes: 15,
+          status: 'active',
+          version: 1,
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json', ETag: '"v1"' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    await coreApi.createCalendarEvent('tok-1', {
+      title: 'Họp',
+      date: '2026-12-20',
+      time: '09:00',
+      timezone: 'Asia/Saigon',
+    });
+    expect(JSON.parse(fetchSpy.mock.calls[0][1].body).timezone).toBe('Asia/Ho_Chi_Minh');
+
+    await coreApi.createReminder('tok-1', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', {
+      title: 'Họp phòng',
+      startsAt: '2026-12-20T09:00:00+07:00',
+      timezone: 'Asia/Saigon',
+      leadMinutes: 15,
+    });
+    expect(JSON.parse(fetchSpy.mock.calls[1][1].body).timezone).toBe('Asia/Ho_Chi_Minh');
   });
 });

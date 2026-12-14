@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App, { parseGroupIdFromPath, parseViewFromPath } from '../App.jsx';
 import { coreApi, saveStoredSession } from '../api/client.js';
+import CalendarManualForm from '../components/CalendarManualForm.jsx';
 import { useUserCalendar } from '../hooks/useUserCalendar.js';
 import {
   addDaysPlainDate,
@@ -833,5 +834,38 @@ describe('Bảng lịch cá nhân theo từng user (Demo Mode & Core API)', () =
     const agendaList = await screen.findByTestId('calendar-agenda-list');
     expect(await within(agendaList).findByText('Họp nhóm từ phân tích AI')).toBeInTheDocument();
     expect(within(agendaList).getByText('2 tin căn cứ')).toBeInTheDocument();
+  });
+
+  it('CalendarManualForm tự chuẩn hóa viewerTimeZone Asia/Saigon thành Asia/Ho_Chi_Minh khi khởi tạo và gửi form', async () => {
+    const onSubmitPersonal = vi.fn().mockResolvedValue({});
+    const user = userEvent.setup();
+
+    render(
+      <CalendarManualForm
+        mode="create"
+        defaultDate="2026-12-20"
+        viewerTimeZone="Asia/Saigon"
+        onSubmitPersonal={onSubmitPersonal}
+      />,
+    );
+
+    const tzSelect = screen.getByTestId('calendar-task-tz-select');
+    expect(tzSelect.value).toBe('Asia/Ho_Chi_Minh');
+    expect(
+      Array.from(tzSelect.options).some((opt) => opt.value === 'Asia/Saigon'),
+    ).toBe(false);
+
+    await user.type(screen.getByTestId('calendar-task-title-input'), 'Họp');
+    await user.click(screen.getByTestId('calendar-task-submit-btn'));
+
+    await waitFor(() => {
+      expect(onSubmitPersonal).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Họp',
+          date: '2026-12-20',
+          timezone: 'Asia/Ho_Chi_Minh',
+        }),
+      );
+    });
   });
 });

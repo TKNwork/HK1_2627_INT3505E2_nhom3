@@ -45,6 +45,15 @@ def register_error_handlers(app: FastAPI):
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError):
+        logger.warning(
+            "validation_failed method=%s path=%s errors=%s",
+            request.method,
+            request.url.path,
+            [
+                (".".join(str(p) for p in item.get("loc", ())), item.get("type"))
+                for item in error.errors()
+            ],
+        )
         if any(item["loc"][0] == "query" for item in error.errors()):
             return error_response(ApiError(400, "INVALID_QUERY", "Tham số truy vấn không hợp lệ."), request)
         return error_response(invalid_input(), request)

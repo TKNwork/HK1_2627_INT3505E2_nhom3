@@ -2,6 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { isValidPlainDateIso } from '../utils/calendarDate.js';
 import {
   buildReminderStartsAtWithOffset,
+  canonicalizeIanaTimeZone,
   computeReminderSchedule,
   isValidIanaTimeZone,
 } from '../utils/reminderFormat.js';
@@ -54,17 +55,19 @@ export default function CalendarManualForm({
   onSubmitRoomReminder = null,
   onCancel = null,
 }) {
-  const effectiveDefaultTz = isValidIanaTimeZone(viewerTimeZone)
-    ? viewerTimeZone
+  const normalizedViewerTz = canonicalizeIanaTimeZone(viewerTimeZone);
+  const effectiveDefaultTz = isValidIanaTimeZone(normalizedViewerTz)
+    ? normalizedViewerTz
     : 'Asia/Ho_Chi_Minh';
 
   const [scope, setScope] = useState('personal');
   const [title, setTitle] = useState(() => initialItem?.title || '');
   const [dateValue, setDateValue] = useState(() => initialItem?.date || defaultDate || '');
   const [timeValue, setTimeValue] = useState(() => initialItem?.time || '09:00');
-  const [timezone, setTimezone] = useState(
-    () => initialItem?.timezone || effectiveDefaultTz,
-  );
+  const [timezone, setTimezone] = useState(() => {
+    const initialTz = canonicalizeIanaTimeZone(initialItem?.timezone);
+    return isValidIanaTimeZone(initialTz) ? initialTz : effectiveDefaultTz;
+  });
   const [category, setCategory] = useState(() => initialItem?.category || 'personal');
   const [priority, setPriority] = useState(() => initialItem?.priority || 'medium');
   const [leadMinutes, setLeadMinutes] = useState(() =>

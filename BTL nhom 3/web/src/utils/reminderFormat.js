@@ -10,6 +10,34 @@ const DISPLAY_LOCALE = 'vi-VN';
 const WALL_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const WALL_TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
+const LEGACY_IANA_TIMEZONE_ALIASES = Object.freeze({
+  'Africa/Asmera': 'Africa/Asmara',
+  'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+  'America/Catamarca': 'America/Argentina/Catamarca',
+  'America/Cordoba': 'America/Argentina/Cordoba',
+  'America/Godthab': 'America/Nuuk',
+  'America/Indianapolis': 'America/Indiana/Indianapolis',
+  'America/Jujuy': 'America/Argentina/Jujuy',
+  'America/Louisville': 'America/Kentucky/Louisville',
+  'America/Mendoza': 'America/Argentina/Mendoza',
+  'Asia/Calcutta': 'Asia/Kolkata',
+  'Asia/Katmandu': 'Asia/Kathmandu',
+  'Asia/Rangoon': 'Asia/Yangon',
+  'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+  'Atlantic/Faeroe': 'Atlantic/Faroe',
+  'Europe/Kiev': 'Europe/Kyiv',
+  'Pacific/Enderbury': 'Pacific/Kanton',
+  'Pacific/Ponape': 'Pacific/Pohnpei',
+  'Pacific/Truk': 'Pacific/Chuuk',
+});
+
+export function canonicalizeIanaTimeZone(timeZone) {
+  if (typeof timeZone !== 'string') return '';
+  const trimmed = timeZone.trim();
+  if (!trimmed) return '';
+  return LEGACY_IANA_TIMEZONE_ALIASES[trimmed] || trimmed;
+}
+
 function pad2(value) {
   return String(value).padStart(2, '0');
 }
@@ -72,8 +100,13 @@ export function isValidIanaTimeZone(timeZone) {
 
 export function getViewerTimeZone() {
   try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return isValidIanaTimeZone(tz) ? tz : null;
+    const raw = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const canonical = canonicalizeIanaTimeZone(raw);
+    return isValidIanaTimeZone(canonical)
+      ? canonical
+      : isValidIanaTimeZone(raw)
+        ? raw.trim()
+        : null;
   } catch {
     return null;
   }
@@ -143,8 +176,8 @@ export function formatLeadMinutesLabel(leadMinutes) {
  */
 export function extractReminderWallClock(startsAt, timeZone) {
   const rawStartsAt = typeof startsAt === 'string' ? startsAt.trim() : '';
-  const rawTimezone = typeof timeZone === 'string' ? timeZone.trim() : '';
-  const effectiveTimeZone = isValidIanaTimeZone(rawTimezone) ? rawTimezone : 'UTC';
+  const canonicalTimezone = canonicalizeIanaTimeZone(timeZone);
+  const effectiveTimeZone = isValidIanaTimeZone(canonicalTimezone) ? canonicalTimezone : 'UTC';
 
   if (!rawStartsAt) {
     return { valid: false, date: '', time: '', timeZone: effectiveTimeZone };
@@ -190,8 +223,8 @@ export function extractReminderWallClock(startsAt, timeZone) {
 export function buildReminderStartsAtWithOffset({ date, time, timeZone }) {
   const normalizedDate = typeof date === 'string' ? date.trim() : '';
   const normalizedTime = typeof time === 'string' ? time.trim() : '';
-  const rawTimezone = typeof timeZone === 'string' ? timeZone.trim() : '';
-  const effectiveTimeZone = isValidIanaTimeZone(rawTimezone) ? rawTimezone : 'UTC';
+  const canonicalTimezone = canonicalizeIanaTimeZone(timeZone);
+  const effectiveTimeZone = isValidIanaTimeZone(canonicalTimezone) ? canonicalTimezone : 'UTC';
 
   const dateMatch = WALL_DATE_PATTERN.exec(normalizedDate);
   if (!dateMatch) {
@@ -311,6 +344,8 @@ export function buildReminderStartsAtWithOffset({ date, time, timeZone }) {
 export function computeReminderSchedule(reminder, { viewerTimeZone = getViewerTimeZone() } = {}) {
   const rawStartsAt = typeof reminder?.startsAt === 'string' ? reminder.startsAt.trim() : '';
   const rawTimezone = typeof reminder?.timezone === 'string' ? reminder.timezone.trim() : '';
+  const canonicalTimezone = canonicalizeIanaTimeZone(rawTimezone);
+  const canonicalViewerTz = canonicalizeIanaTimeZone(viewerTimeZone);
   const leadMinutes =
     Number.isInteger(reminder?.leadMinutes) && reminder.leadMinutes >= 0
       ? reminder.leadMinutes
@@ -320,8 +355,8 @@ export function computeReminderSchedule(reminder, { viewerTimeZone = getViewerTi
       ? reminder.location.trim()
       : null;
 
-  const hasValidTz = isValidIanaTimeZone(rawTimezone);
-  const effectiveTimeZone = hasValidTz ? rawTimezone : 'UTC';
+  const hasValidTz = isValidIanaTimeZone(canonicalTimezone);
+  const effectiveTimeZone = hasValidTz ? canonicalTimezone : 'UTC';
   const hasNativeTemporal =
     typeof globalThis.Temporal?.Instant?.from === 'function';
 
@@ -336,21 +371,21 @@ export function computeReminderSchedule(reminder, { viewerTimeZone = getViewerTi
       const offsetLabel = formatOffsetLabel(new Date(startInstant.epochMilliseconds), effectiveTimeZone);
       const timezoneLabel = hasValidTz
         ? offsetLabel
-          ? `${rawTimezone} (${offsetLabel})`
-          : rawTimezone
+          ? `${canonicalTimezone} (${offsetLabel})`
+          : canonicalTimezone
         : rawTimezone || 'UTC';
 
       let localEquivalent = null;
       if (
         hasValidTz &&
-        viewerTimeZone &&
-        isValidIanaTimeZone(viewerTimeZone) &&
-        viewerTimeZone !== effectiveTimeZone
+        canonicalViewerTz &&
+        isValidIanaTimeZone(canonicalViewerTz) &&
+        canonicalViewerTz !== effectiveTimeZone
       ) {
-        const localStart = startZdt.withTimeZone(viewerTimeZone);
-        const localRemind = remindZdt.withTimeZone(viewerTimeZone);
+        const localStart = startZdt.withTimeZone(canonicalViewerTz);
+        const localRemind = remindZdt.withTimeZone(canonicalViewerTz);
         localEquivalent = {
-          timeZone: viewerTimeZone,
+          timeZone: canonicalViewerTz,
           meetingDateTime: formatZonedPartsWithTemporal(localStart).dateTimeText,
           remindDateTime: formatZonedPartsWithTemporal(localRemind).dateTimeText,
         };
@@ -368,7 +403,7 @@ export function computeReminderSchedule(reminder, { viewerTimeZone = getViewerTi
         remindDateTime: remind.dateTimeText,
         leadMinutes,
         leadLabel: formatLeadMinutesLabel(leadMinutes),
-        timezone: rawTimezone || effectiveTimeZone,
+        timezone: hasValidTz ? canonicalTimezone : rawTimezone || effectiveTimeZone,
         timezoneLabel,
         location,
         localEquivalent,
@@ -405,21 +440,21 @@ export function computeReminderSchedule(reminder, { viewerTimeZone = getViewerTi
   const offsetLabel = formatOffsetLabel(startDate, effectiveTimeZone);
   const timezoneLabel = hasValidTz
     ? offsetLabel
-      ? `${rawTimezone} (${offsetLabel})`
-      : rawTimezone
+      ? `${canonicalTimezone} (${offsetLabel})`
+      : canonicalTimezone
     : rawTimezone || 'UTC';
 
   let localEquivalent = null;
   if (
     hasValidTz &&
-    viewerTimeZone &&
-    isValidIanaTimeZone(viewerTimeZone) &&
-    viewerTimeZone !== effectiveTimeZone
+    canonicalViewerTz &&
+    isValidIanaTimeZone(canonicalViewerTz) &&
+    canonicalViewerTz !== effectiveTimeZone
   ) {
     localEquivalent = {
-      timeZone: viewerTimeZone,
-      meetingDateTime: formatDatePartsWithIntl(startDate, viewerTimeZone).dateTimeText,
-      remindDateTime: formatDatePartsWithIntl(remindDate, viewerTimeZone).dateTimeText,
+      timeZone: canonicalViewerTz,
+      meetingDateTime: formatDatePartsWithIntl(startDate, canonicalViewerTz).dateTimeText,
+      remindDateTime: formatDatePartsWithIntl(remindDate, canonicalViewerTz).dateTimeText,
     };
   }
 
@@ -435,7 +470,7 @@ export function computeReminderSchedule(reminder, { viewerTimeZone = getViewerTi
     remindDateTime: remind.dateTimeText,
     leadMinutes,
     leadLabel: formatLeadMinutesLabel(leadMinutes),
-    timezone: rawTimezone || effectiveTimeZone,
+    timezone: hasValidTz ? canonicalTimezone : rawTimezone || effectiveTimeZone,
     timezoneLabel,
     location,
     localEquivalent,
