@@ -1,0 +1,64 @@
+{
+  "issue": 115,
+  "candidate": "5c37de35ecf84b56dde156d99fdc5b6adf0550fd",
+  "transport": "Telegram Bot API (real)",
+  "project": "ss115-proof",
+  "gateway": "http://127.0.0.1:19275",
+  "performedAtUtc": "2026-12-14T08:33:57.107393+00:00",
+  "groupId": "475953e3-ab77-4428-bc54-40b16e831355",
+  "reminderId": "0ab05196-185c-429d-972c-f217d440bb87",
+  "startsAtUtc": "2026-12-14T08:33:52+00:00",
+  "leadMinutes": 0,
+  "recipientSetup": "Existing private demo owner link reused in isolated DB. Demo member intentionally unlinked.",
+  "beforeDue": [
+    {
+      "recipient": "member-demo",
+      "version": 1,
+      "status": "pending",
+      "attempt_count": 0,
+      "result_detail": null,
+      "scheduled_at": "2026-12-14T08:33:52+00:00",
+      "sent_at": null
+    },
+    {
+      "recipient": "owner-demo",
+      "version": 1,
+      "status": "pending",
+      "attempt_count": 0,
+      "result_detail": null,
+      "scheduled_at": "2026-12-14T08:33:52+00:00",
+      "sent_at": null
+    }
+  ],
+  "outbox": [
+    {
+      "eventId": "58147b78-fc2b-4cf9-948a-c57f2d9f17a3",
+      "version": 1,
+      "type": "reminder.created",
+      "sendAt": "2026-12-14T08:33:52+00:00",
+      "publishedAt": "2026-12-14T08:33:21.549221+00:00"
+    }
+  ],
+  "deliveries": [
+    {
+      "recipient": "member-demo",
+      "version": 1,
+      "status": "skipped",
+      "attempt_count": 0,
+      "result_detail": "not_linked",
+      "scheduled_at": "2026-12-14T08:33:52+00:00",
+      "sent_at": null
+    },
+    {
+      "recipient": "owner-demo",
+      "version": 1,
+      "status": "sent",
+      "attempt_count": 1,
+      "result_detail": "telegram_accepted",
+      "scheduled_at": "2026-12-14T08:33:52+00:00",
+      "sent_at": "2026-12-14T08:33:53.32698+00:00"
+    }
+  ],
+  "deliveryChecksPassed": true,
+  "telegramClientScreenshot": "pending"
+}

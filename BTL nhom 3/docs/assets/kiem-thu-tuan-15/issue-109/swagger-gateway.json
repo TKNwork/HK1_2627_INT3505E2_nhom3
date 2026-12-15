@@ -1,0 +1,1541 @@
+{
+  "sha": "5c37de35ecf84b56dde156d99fdc5b6adf0550fd",
+  "gateway": "http://127.0.0.1:19480",
+  "operations": 23,
+  "utc": "2026-12-15T12:05:34.247075+00:00",
+  "setup": [
+    {
+      "step": "Đăng nhập seed owner",
+      "role": "none",
+      "method": "POST",
+      "path": "/api/v1/sessions",
+      "expected": 201,
+      "status": 201,
+      "headers": {},
+      "response": {
+        "user": {
+          "id": "8361ed95-37b5-40e6-a392-400cc916ec01",
+          "email": "owner@smartschedule.example.com",
+          "status": "active"
+        }
+      },
+      "requestBody": {
+        "email": "owner@smartschedule.example.com"
+      }
+    },
+    {
+      "step": "Xác nhận phiên owner",
+      "role": "owner",
+      "method": "GET",
+      "path": "/api/v1/me",
+      "expected": 200,
+      "status": 200,
+      "headers": {},
+      "response": {
+        "id": "8361ed95-37b5-40e6-a392-400cc916ec01",
+        "email": "owner@smartschedule.example.com",
+        "status": "active"
+      }
+    },
+    {
+      "step": "Đăng nhập seed member",
+      "role": "none",
+      "method": "POST",
+      "path": "/api/v1/sessions",
+      "expected": 201,
+      "status": 201,
+      "headers": {},
+      "response": {
+        "user": {
+          "id": "ad842988-ba5c-4d70-816d-cf27948627d8",
+          "email": "member@smartschedule.example.com",
+          "status": "active"
+        }
+      },
+      "requestBody": {
+        "email": "member@smartschedule.example.com"
+      }
+    },
+    {
+      "step": "Xác nhận phiên member",
+      "role": "member",
+      "method": "GET",
+      "path": "/api/v1/me",
+      "expected": 200,
+      "status": 200,
+      "headers": {},
+      "response": {
+        "id": "ad842988-ba5c-4d70-816d-cf27948627d8",
+        "email": "member@smartschedule.example.com",
+        "status": "active"
+      }
+    },
+    {
+      "step": "Đăng nhập seed outsider",
+      "role": "none",
+      "method": "POST",
+      "path": "/api/v1/sessions",
+      "expected": 201,
+      "status": 201,
+      "headers": {},
+      "response": {
+        "user": {
+          "id": "4d423794-7724-43d6-ac7f-cd9da989d0ff",
+          "email": "outsider@smartschedule.example.com",
+          "status": "active"
+        }
+      },
+      "requestBody": {
+        "email": "outsider@smartschedule.example.com"
+      }
+    },
+    {
+      "step": "Xác nhận phiên outsider",
+      "role": "outsider",
+      "method": "GET",
+      "path": "/api/v1/me",
+      "expected": 200,
+      "status": 200,
+      "headers": {},
+      "response": {
+        "id": "4d423794-7724-43d6-ac7f-cd9da989d0ff",
+        "email": "outsider@smartschedule.example.com",
+        "status": "active"
+      }
+    }
+  ],
+  "cases": [
+    {
+      "number": 1,
+      "title": "Chat → @AI → lịch",
+      "result": "ĐẠT",
+      "conclusion": "runId a1c0e41b-e628-4c2f-acc1-bc971199ffb0 → reminderId dffe5f04-1e11-4f6d-b75e-0f2f0813b4b5; 2026-12-02T10:00:00+07:00, nhắc trước 15 phút.",
+      "steps": [
+        {
+          "step": "Tạo phòng resolved",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "a394d0ec-1de7-445e-817d-8fb17a6bc792",
+            "myRole": "owner"
+          },
+          "requestBody": {
+            "name": "Diễn tập resolved 6e8a1958"
+          }
+        },
+        {
+          "step": "Gửi tin 1 · Họp ngày 02/12/2026 lúc 8h30 nhé?",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/a394d0ec-1de7-445e-817d-8fb17a6bc792/messages",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "fbc41ede-2df7-4051-8bce-29764489c871",
+            "groupId": "a394d0ec-1de7-445e-817d-8fb17a6bc792",
+            "senderType": "user",
+            "text": "Họp ngày 02/12/2026 lúc 8h30 nhé?",
+            "seq": 1,
+            "replyToId": null
+          },
+          "requestBody": {
+            "text": "Họp ngày 02/12/2026 lúc 8h30 nhé?"
+          }
+        },
+        {
+          "step": "Gửi tin 2 · Chuyển sang 10h được không?",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/a394d0ec-1de7-445e-817d-8fb17a6bc792/messages",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "38bd521d-27d1-4dee-b89a-8cc0a7bd1e3b",
+            "groupId": "a394d0ec-1de7-445e-817d-8fb17a6bc792",
+            "senderType": "user",
+            "text": "Chuyển sang 10h được không?",
+            "seq": 2,
+            "replyToId": null
+          },
+          "requestBody": {
+            "text": "Chuyển sang 10h được không?"
+          }
+        },
+        {
+          "step": "Gửi tin 3 · Chốt 10h ngày 02/12, nhắc trước 15 phút.",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/a394d0ec-1de7-445e-817d-8fb17a6bc792/messages",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "58861737-4424-4fc4-9d93-e670b0e4252c",
+            "groupId": "a394d0ec-1de7-445e-817d-8fb17a6bc792",
+            "senderType": "user",
+            "text": "Chốt 10h ngày 02/12, nhắc trước 15 phút.",
+            "seq": 3,
+            "replyToId": null
+          },
+          "requestBody": {
+            "text": "Chốt 10h ngày 02/12, nhắc trước 15 phút."
+          }
+        },
+        {
+          "step": "Gửi tin 4 · @AI tạo lịch giúp nhóm.",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/a394d0ec-1de7-445e-817d-8fb17a6bc792/messages",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "328d9af9-56ce-45c6-8a29-107a07adb476",
+            "groupId": "a394d0ec-1de7-445e-817d-8fb17a6bc792",
+            "senderType": "user",
+            "text": "@AI tạo lịch giúp nhóm.",
+            "seq": 4,
+            "replyToId": null
+          },
+          "requestBody": {
+            "text": "@AI tạo lịch giúp nhóm."
+          }
+        },
+        {
+          "step": "Kích hoạt AI",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/a394d0ec-1de7-445e-817d-8fb17a6bc792/analysis-runs",
+          "expected": 202,
+          "status": 202,
+          "headers": {
+            "Location": "/api/v1/groups/a394d0ec-1de7-445e-817d-8fb17a6bc792/analysis-runs/a1c0e41b-e628-4c2f-acc1-bc971199ffb0"
+          },
+          "response": {
+            "id": "a1c0e41b-e628-4c2f-acc1-bc971199ffb0",
+            "status": "queued"
+          },
+          "requestHeaders": {
+            "Idempotency-Key": "defense-resolved-6e8a1958"
+          },
+          "requestBody": {
+            "triggerMessageId": "328d9af9-56ce-45c6-8a29-107a07adb476"
+          }
+        },
+        {
+          "step": "Poll Location",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/a394d0ec-1de7-445e-817d-8fb17a6bc792/analysis-runs/a1c0e41b-e628-4c2f-acc1-bc971199ffb0",
+          "expected": 200,
+          "status": 200,
+          "headers": {
+            "X-Request-ID": "bd9c6b20-1cf9-4e95-8370-61a75462fd5a"
+          },
+          "response": {
+            "id": "a1c0e41b-e628-4c2f-acc1-bc971199ffb0",
+            "status": "processing",
+            "outcome": null,
+            "reminderId": null,
+            "question": null,
+            "errorCode": null,
+            "evidenceMessageIds": []
+          }
+        },
+        {
+          "step": "Poll Location",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/a394d0ec-1de7-445e-817d-8fb17a6bc792/analysis-runs/a1c0e41b-e628-4c2f-acc1-bc971199ffb0",
+          "expected": 200,
+          "status": 200,
+          "headers": {
+            "X-Request-ID": "bd9c6b20-1cf9-4e95-8370-61a75462fd5a"
+          },
+          "response": {
+            "id": "a1c0e41b-e628-4c2f-acc1-bc971199ffb0",
+            "status": "completed",
+            "outcome": "scheduled",
+            "reminderId": "dffe5f04-1e11-4f6d-b75e-0f2f0813b4b5",
+            "question": null,
+            "errorCode": null,
+            "evidenceMessageIds": [
+              "58861737-4424-4fc4-9d93-e670b0e4252c"
+            ]
+          }
+        },
+        {
+          "step": "Đọc lịch đã lưu",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/a394d0ec-1de7-445e-817d-8fb17a6bc792/reminders?status=active",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [
+              {
+                "id": "dffe5f04-1e11-4f6d-b75e-0f2f0813b4b5",
+                "groupId": "a394d0ec-1de7-445e-817d-8fb17a6bc792",
+                "title": "Họp nhóm",
+                "startsAt": "2026-12-02T03:00:00+00:00",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "leadMinutes": 15,
+                "status": "active",
+                "version": 1
+              }
+            ],
+            "nextCursor": null
+          }
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Hỏi lại và bỏ qua",
+      "result": "ĐẠT",
+      "conclusion": "AI hỏi: Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12? | Ngoài lề: no_action, không sinh lịch hoặc câu hỏi.",
+      "steps": [
+        {
+          "step": "Tạo phòng clarify",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "74d4351b-9ce5-47a3-bff9-fae04655e98f",
+            "myRole": "owner"
+          },
+          "requestBody": {
+            "name": "Diễn tập clarify 6e8a1958"
+          }
+        },
+        {
+          "step": "Gửi tin 1 · Họp ngày 02/12/2026 lúc 8h30 nhé?",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/74d4351b-9ce5-47a3-bff9-fae04655e98f/messages",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "28831240-ca42-4ca0-9638-0e15b7f05375",
+            "groupId": "74d4351b-9ce5-47a3-bff9-fae04655e98f",
+            "senderType": "user",
+            "text": "Họp ngày 02/12/2026 lúc 8h30 nhé?",
+            "seq": 1,
+            "replyToId": null
+          },
+          "requestBody": {
+            "text": "Họp ngày 02/12/2026 lúc 8h30 nhé?"
+          }
+        },
+        {
+          "step": "Gửi tin 2 · Mình chỉ họp được lúc 10h.",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/74d4351b-9ce5-47a3-bff9-fae04655e98f/messages",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "f07084b8-b959-4ca1-ae5a-777535ac9e38",
+            "groupId": "74d4351b-9ce5-47a3-bff9-fae04655e98f",
+            "senderType": "user",
+            "text": "Mình chỉ họp được lúc 10h.",
+            "seq": 2,
+            "replyToId": null
+          },
+          "requestBody": {
+            "text": "Mình chỉ họp được lúc 10h."
+          }
+        },
+        {
+          "step": "Gửi tin 3 · @AI nhóm họp lúc nào?",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/74d4351b-9ce5-47a3-bff9-fae04655e98f/messages",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "fd48edc7-9021-49df-bb2e-ce488ce772a4",
+            "groupId": "74d4351b-9ce5-47a3-bff9-fae04655e98f",
+            "senderType": "user",
+            "text": "@AI nhóm họp lúc nào?",
+            "seq": 3,
+            "replyToId": null
+          },
+          "requestBody": {
+            "text": "@AI nhóm họp lúc nào?"
+          }
+        },
+        {
+          "step": "Kích hoạt AI",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/74d4351b-9ce5-47a3-bff9-fae04655e98f/analysis-runs",
+          "expected": 202,
+          "status": 202,
+          "headers": {
+            "Location": "/api/v1/groups/74d4351b-9ce5-47a3-bff9-fae04655e98f/analysis-runs/990a10b8-f7f8-48f7-8ac4-3f6c5d54c69a"
+          },
+          "response": {
+            "id": "990a10b8-f7f8-48f7-8ac4-3f6c5d54c69a",
+            "status": "queued"
+          },
+          "requestHeaders": {
+            "Idempotency-Key": "defense-clarify-6e8a1958"
+          },
+          "requestBody": {
+            "triggerMessageId": "fd48edc7-9021-49df-bb2e-ce488ce772a4"
+          }
+        },
+        {
+          "step": "Poll Location",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/74d4351b-9ce5-47a3-bff9-fae04655e98f/analysis-runs/990a10b8-f7f8-48f7-8ac4-3f6c5d54c69a",
+          "expected": 200,
+          "status": 200,
+          "headers": {
+            "X-Request-ID": "6d5b391f-b509-48ec-b0d0-90313051b87c"
+          },
+          "response": {
+            "id": "990a10b8-f7f8-48f7-8ac4-3f6c5d54c69a",
+            "status": "processing",
+            "outcome": null,
+            "reminderId": null,
+            "question": null,
+            "errorCode": null,
+            "evidenceMessageIds": []
+          }
+        },
+        {
+          "step": "Poll Location",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/74d4351b-9ce5-47a3-bff9-fae04655e98f/analysis-runs/990a10b8-f7f8-48f7-8ac4-3f6c5d54c69a",
+          "expected": 200,
+          "status": 200,
+          "headers": {
+            "X-Request-ID": "6d5b391f-b509-48ec-b0d0-90313051b87c"
+          },
+          "response": {
+            "id": "990a10b8-f7f8-48f7-8ac4-3f6c5d54c69a",
+            "status": "completed",
+            "outcome": "needs_clarification",
+            "reminderId": null,
+            "question": "Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12?",
+            "errorCode": null,
+            "evidenceMessageIds": [
+              "28831240-ca42-4ca0-9638-0e15b7f05375",
+              "f07084b8-b959-4ca1-ae5a-777535ac9e38"
+            ]
+          }
+        },
+        {
+          "step": "Đọc lại tin hỏi",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/74d4351b-9ce5-47a3-bff9-fae04655e98f/messages",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [
+              {
+                "id": "28831240-ca42-4ca0-9638-0e15b7f05375",
+                "groupId": "74d4351b-9ce5-47a3-bff9-fae04655e98f",
+                "senderType": "user",
+                "text": "Họp ngày 02/12/2026 lúc 8h30 nhé?",
+                "seq": 1,
+                "replyToId": null
+              },
+              {
+                "id": "f07084b8-b959-4ca1-ae5a-777535ac9e38",
+                "groupId": "74d4351b-9ce5-47a3-bff9-fae04655e98f",
+                "senderType": "user",
+                "text": "Mình chỉ họp được lúc 10h.",
+                "seq": 2,
+                "replyToId": null
+              },
+              {
+                "id": "fd48edc7-9021-49df-bb2e-ce488ce772a4",
+                "groupId": "74d4351b-9ce5-47a3-bff9-fae04655e98f",
+                "senderType": "user",
+                "text": "@AI nhóm họp lúc nào?",
+                "seq": 3,
+                "replyToId": null
+              },
+              {
+                "id": "5437738c-f150-41ea-89fb-d727ca943ed8",
+                "groupId": "74d4351b-9ce5-47a3-bff9-fae04655e98f",
+                "senderType": "ai",
+                "text": "Nhóm chọn họp lúc 8h30 hay 10h ngày 02/12?",
+                "seq": 4,
+                "replyToId": "fd48edc7-9021-49df-bb2e-ce488ce772a4"
+              }
+            ],
+            "nextCursor": null
+          }
+        },
+        {
+          "step": "Đọc danh sách lịch",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/74d4351b-9ce5-47a3-bff9-fae04655e98f/reminders",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [],
+            "nextCursor": null
+          }
+        },
+        {
+          "step": "Tạo phòng no_action",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "842cfe11-3e7d-4e38-a5f7-ed2383e69c9a",
+            "myRole": "owner"
+          },
+          "requestBody": {
+            "name": "Diễn tập no_action 6e8a1958"
+          }
+        },
+        {
+          "step": "Gửi tin 1 · Mọi người gửi link slide vào nhóm nhé.",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/842cfe11-3e7d-4e38-a5f7-ed2383e69c9a/messages",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "35e8eb8a-d186-4b4a-9a0f-3da5816f548c",
+            "groupId": "842cfe11-3e7d-4e38-a5f7-ed2383e69c9a",
+            "senderType": "user",
+            "text": "Mọi người gửi link slide vào nhóm nhé.",
+            "seq": 1,
+            "replyToId": null
+          },
+          "requestBody": {
+            "text": "Mọi người gửi link slide vào nhóm nhé."
+          }
+        },
+        {
+          "step": "Gửi tin 2 · Mình vừa đẩy bản mới lên Drive rồi.",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/842cfe11-3e7d-4e38-a5f7-ed2383e69c9a/messages",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "953f1942-13b0-4816-b35b-41df1d0ecf18",
+            "groupId": "842cfe11-3e7d-4e38-a5f7-ed2383e69c9a",
+            "senderType": "user",
+            "text": "Mình vừa đẩy bản mới lên Drive rồi.",
+            "seq": 2,
+            "replyToId": null
+          },
+          "requestBody": {
+            "text": "Mình vừa đẩy bản mới lên Drive rồi."
+          }
+        },
+        {
+          "step": "Gửi tin 3 · @AI xem giúp nhóm có lịch nào chưa.",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/842cfe11-3e7d-4e38-a5f7-ed2383e69c9a/messages",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "c4145ef3-b38b-4054-ab1f-390af4b9386d",
+            "groupId": "842cfe11-3e7d-4e38-a5f7-ed2383e69c9a",
+            "senderType": "user",
+            "text": "@AI xem giúp nhóm có lịch nào chưa.",
+            "seq": 3,
+            "replyToId": null
+          },
+          "requestBody": {
+            "text": "@AI xem giúp nhóm có lịch nào chưa."
+          }
+        },
+        {
+          "step": "Kích hoạt AI",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/842cfe11-3e7d-4e38-a5f7-ed2383e69c9a/analysis-runs",
+          "expected": 202,
+          "status": 202,
+          "headers": {
+            "Location": "/api/v1/groups/842cfe11-3e7d-4e38-a5f7-ed2383e69c9a/analysis-runs/968cab7a-f256-4153-ba72-6ca6a2a6a95c"
+          },
+          "response": {
+            "id": "968cab7a-f256-4153-ba72-6ca6a2a6a95c",
+            "status": "queued"
+          },
+          "requestHeaders": {
+            "Idempotency-Key": "defense-no_action-6e8a1958"
+          },
+          "requestBody": {
+            "triggerMessageId": "c4145ef3-b38b-4054-ab1f-390af4b9386d"
+          }
+        },
+        {
+          "step": "Poll Location",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/842cfe11-3e7d-4e38-a5f7-ed2383e69c9a/analysis-runs/968cab7a-f256-4153-ba72-6ca6a2a6a95c",
+          "expected": 200,
+          "status": 200,
+          "headers": {
+            "X-Request-ID": "6ca04d02-e98c-4fcb-bfc8-6d4d5a500b9c"
+          },
+          "response": {
+            "id": "968cab7a-f256-4153-ba72-6ca6a2a6a95c",
+            "status": "processing",
+            "outcome": null,
+            "reminderId": null,
+            "question": null,
+            "errorCode": null,
+            "evidenceMessageIds": []
+          }
+        },
+        {
+          "step": "Poll Location",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/842cfe11-3e7d-4e38-a5f7-ed2383e69c9a/analysis-runs/968cab7a-f256-4153-ba72-6ca6a2a6a95c",
+          "expected": 200,
+          "status": 200,
+          "headers": {
+            "X-Request-ID": "6ca04d02-e98c-4fcb-bfc8-6d4d5a500b9c"
+          },
+          "response": {
+            "id": "968cab7a-f256-4153-ba72-6ca6a2a6a95c",
+            "status": "completed",
+            "outcome": "no_action",
+            "reminderId": null,
+            "question": null,
+            "errorCode": null,
+            "evidenceMessageIds": []
+          }
+        },
+        {
+          "step": "Đối soát không có tin AI",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/842cfe11-3e7d-4e38-a5f7-ed2383e69c9a/messages",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [
+              {
+                "id": "35e8eb8a-d186-4b4a-9a0f-3da5816f548c",
+                "groupId": "842cfe11-3e7d-4e38-a5f7-ed2383e69c9a",
+                "senderType": "user",
+                "text": "Mọi người gửi link slide vào nhóm nhé.",
+                "seq": 1,
+                "replyToId": null
+              },
+              {
+                "id": "953f1942-13b0-4816-b35b-41df1d0ecf18",
+                "groupId": "842cfe11-3e7d-4e38-a5f7-ed2383e69c9a",
+                "senderType": "user",
+                "text": "Mình vừa đẩy bản mới lên Drive rồi.",
+                "seq": 2,
+                "replyToId": null
+              },
+              {
+                "id": "c4145ef3-b38b-4054-ab1f-390af4b9386d",
+                "groupId": "842cfe11-3e7d-4e38-a5f7-ed2383e69c9a",
+                "senderType": "user",
+                "text": "@AI xem giúp nhóm có lịch nào chưa.",
+                "seq": 3,
+                "replyToId": null
+              }
+            ],
+            "nextCursor": null
+          }
+        },
+        {
+          "step": "Đối soát không có lịch",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/842cfe11-3e7d-4e38-a5f7-ed2383e69c9a/reminders",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [],
+            "nextCursor": null
+          }
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "title": "Idempotency",
+      "result": "ĐẠT",
+      "conclusion": "Cùng runId và Location; body khác trả CONFLICT; phòng vẫn chỉ có 1 lịch.",
+      "steps": [
+        {
+          "step": "Gửi lại cùng khóa và body",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/a394d0ec-1de7-445e-817d-8fb17a6bc792/analysis-runs",
+          "expected": 202,
+          "status": 202,
+          "headers": {
+            "Location": "/api/v1/groups/a394d0ec-1de7-445e-817d-8fb17a6bc792/analysis-runs/a1c0e41b-e628-4c2f-acc1-bc971199ffb0"
+          },
+          "response": {
+            "id": "a1c0e41b-e628-4c2f-acc1-bc971199ffb0",
+            "status": "completed"
+          },
+          "requestHeaders": {
+            "Idempotency-Key": "defense-resolved-6e8a1958"
+          },
+          "requestBody": {
+            "triggerMessageId": "328d9af9-56ce-45c6-8a29-107a07adb476"
+          }
+        },
+        {
+          "step": "Dùng lại khóa, thêm focusMessageId",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/a394d0ec-1de7-445e-817d-8fb17a6bc792/analysis-runs",
+          "expected": 409,
+          "status": 409,
+          "headers": {},
+          "response": {
+            "requestId": "f9ee6201-3fa6-4a0c-8cfe-8c211b743547",
+            "code": "CONFLICT",
+            "message": "Cùng Idempotency-Key nhưng payload khác."
+          },
+          "requestHeaders": {
+            "Idempotency-Key": "defense-resolved-6e8a1958"
+          },
+          "requestBody": {
+            "triggerMessageId": "328d9af9-56ce-45c6-8a29-107a07adb476",
+            "focusMessageId": "fbc41ede-2df7-4051-8bce-29764489c871"
+          }
+        },
+        {
+          "step": "Đếm lịch sau retry",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/a394d0ec-1de7-445e-817d-8fb17a6bc792/reminders",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [
+              {
+                "id": "dffe5f04-1e11-4f6d-b75e-0f2f0813b4b5",
+                "groupId": "a394d0ec-1de7-445e-817d-8fb17a6bc792",
+                "title": "Họp nhóm",
+                "startsAt": "2026-12-02T03:00:00+00:00",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "leadMinutes": 15,
+                "status": "active",
+                "version": 1
+              }
+            ],
+            "nextCursor": null
+          }
+        }
+      ]
+    },
+    {
+      "number": 4,
+      "title": "Phân quyền và validation",
+      "result": "ĐẠT",
+      "conclusion": "401/403/422 giữ nguyên body lịch. Owner đổi giờ thành công, ETag v2.",
+      "steps": [
+        {
+          "step": "Tạo phòng Security",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033",
+            "myRole": "owner"
+          },
+          "requestBody": {
+            "name": "Diễn tập Security 6e8a1958"
+          }
+        },
+        {
+          "step": "Tạo lịch thử v1",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033/reminders",
+          "expected": 201,
+          "status": 201,
+          "headers": {
+            "ETag": "\"v1\""
+          },
+          "response": {
+            "id": "4aead3ee-9594-4560-bfa2-e77e34ef5aed",
+            "groupId": "dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033",
+            "title": "Security",
+            "startsAt": "2030-01-02T02:00:00+00:00",
+            "timezone": "Asia/Ho_Chi_Minh",
+            "leadMinutes": 15,
+            "status": "active",
+            "version": 1
+          },
+          "requestBody": {
+            "title": "Security",
+            "startsAt": "2030-01-02T09:00:00+07:00",
+            "timezone": "Asia/Ho_Chi_Minh",
+            "leadMinutes": 15
+          }
+        },
+        {
+          "step": "Thành viên tham gia phòng",
+          "role": "member",
+          "method": "POST",
+          "path": "/api/v1/memberships",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "b441ebb9-b3a7-4208-a0bd-6d38b6af043a",
+            "groupId": "dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033",
+            "role": "member"
+          },
+          "requestBody": {}
+        },
+        {
+          "step": "Đối chứng member được đọc",
+          "role": "member",
+          "method": "GET",
+          "path": "/api/v1/groups/dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033/reminders",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [
+              {
+                "id": "4aead3ee-9594-4560-bfa2-e77e34ef5aed",
+                "groupId": "dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033",
+                "title": "Security",
+                "startsAt": "2030-01-02T02:00:00+00:00",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "leadMinutes": 15,
+                "status": "active",
+                "version": 1
+              }
+            ],
+            "nextCursor": null
+          }
+        },
+        {
+          "step": "Không có Bearer",
+          "role": "none",
+          "method": "PATCH",
+          "path": "/api/v1/groups/dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033/reminders/4aead3ee-9594-4560-bfa2-e77e34ef5aed",
+          "expected": 401,
+          "status": 401,
+          "headers": {},
+          "response": {
+            "requestId": "e7b47fb6-1488-4635-a74b-b06c5116d541",
+            "code": "UNAUTHENTICATED",
+            "message": "Thông tin xác thực không hợp lệ hoặc phiên đã hết hiệu lực."
+          },
+          "requestHeaders": {
+            "If-Match": "\"v1\""
+          },
+          "requestBody": {
+            "startsAt": "2030-01-02T10:00:00+07:00"
+          }
+        },
+        {
+          "step": "Đọc lại sau 401",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033/reminders",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [
+              {
+                "id": "4aead3ee-9594-4560-bfa2-e77e34ef5aed",
+                "groupId": "dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033",
+                "title": "Security",
+                "startsAt": "2030-01-02T02:00:00+00:00",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "leadMinutes": 15,
+                "status": "active",
+                "version": 1
+              }
+            ],
+            "nextCursor": null
+          }
+        },
+        {
+          "step": "Member thử đổi giờ",
+          "role": "member",
+          "method": "PATCH",
+          "path": "/api/v1/groups/dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033/reminders/4aead3ee-9594-4560-bfa2-e77e34ef5aed",
+          "expected": 403,
+          "status": 403,
+          "headers": {},
+          "response": {
+            "requestId": "76035559-0f5c-48a8-81c7-8336a9bfa332",
+            "code": "FORBIDDEN",
+            "message": "Chỉ chủ phòng được đổi giờ hoặc hủy lịch."
+          },
+          "requestHeaders": {
+            "If-Match": "\"v1\""
+          },
+          "requestBody": {
+            "startsAt": "2030-01-02T10:00:00+07:00"
+          }
+        },
+        {
+          "step": "Đọc lại sau 403",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033/reminders",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [
+              {
+                "id": "4aead3ee-9594-4560-bfa2-e77e34ef5aed",
+                "groupId": "dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033",
+                "title": "Security",
+                "startsAt": "2030-01-02T02:00:00+00:00",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "leadMinutes": 15,
+                "status": "active",
+                "version": 1
+              }
+            ],
+            "nextCursor": null
+          }
+        },
+        {
+          "step": "Owner gửi giờ thiếu offset",
+          "role": "owner",
+          "method": "PATCH",
+          "path": "/api/v1/groups/dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033/reminders/4aead3ee-9594-4560-bfa2-e77e34ef5aed",
+          "expected": 422,
+          "status": 422,
+          "headers": {},
+          "response": {
+            "requestId": "8f9ac64c-9630-4794-be14-5508bc340ea0",
+            "code": "VALIDATION_ERROR",
+            "message": "Dữ liệu đầu vào không hợp lệ."
+          },
+          "requestHeaders": {
+            "If-Match": "\"v1\""
+          },
+          "requestBody": {
+            "startsAt": "2030-01-02T10:00:00"
+          }
+        },
+        {
+          "step": "Đọc lại sau 422",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033/reminders",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [
+              {
+                "id": "4aead3ee-9594-4560-bfa2-e77e34ef5aed",
+                "groupId": "dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033",
+                "title": "Security",
+                "startsAt": "2030-01-02T02:00:00+00:00",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "leadMinutes": 15,
+                "status": "active",
+                "version": 1
+              }
+            ],
+            "nextCursor": null
+          }
+        },
+        {
+          "step": "Owner gửi đúng body",
+          "role": "owner",
+          "method": "PATCH",
+          "path": "/api/v1/groups/dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033/reminders/4aead3ee-9594-4560-bfa2-e77e34ef5aed",
+          "expected": 200,
+          "status": 200,
+          "headers": {
+            "ETag": "\"v2\""
+          },
+          "response": {
+            "id": "4aead3ee-9594-4560-bfa2-e77e34ef5aed",
+            "groupId": "dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033",
+            "title": "Security",
+            "startsAt": "2030-01-02T03:00:00+00:00",
+            "timezone": "Asia/Ho_Chi_Minh",
+            "leadMinutes": 15,
+            "status": "active",
+            "version": 2
+          },
+          "requestHeaders": {
+            "If-Match": "\"v1\""
+          },
+          "requestBody": {
+            "startsAt": "2030-01-02T10:00:00+07:00"
+          }
+        },
+        {
+          "step": "Đọc lại sau PATCH của owner",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033/reminders",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [
+              {
+                "id": "4aead3ee-9594-4560-bfa2-e77e34ef5aed",
+                "groupId": "dd33a2b3-4e2e-4ea1-8cb2-e2f53aa2f033",
+                "title": "Security",
+                "startsAt": "2030-01-02T03:00:00+00:00",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "leadMinutes": 15,
+                "status": "active",
+                "version": 2
+              }
+            ],
+            "nextCursor": null
+          }
+        }
+      ]
+    },
+    {
+      "number": 5,
+      "title": "Xung đột phiên bản và hủy lịch",
+      "result": "ĐẠT",
+      "conclusion": "Thiếu header 428. A lên v2. B bị 412, giữ giờ A. Hủy hợp lệ đưa lịch lên v3.",
+      "steps": [
+        {
+          "step": "Tạo phòng ETag",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "9b5bdde5-3442-45e2-af8a-8e7bbba18494",
+            "myRole": "owner"
+          },
+          "requestBody": {
+            "name": "Diễn tập ETag 6e8a1958"
+          }
+        },
+        {
+          "step": "Tạo lịch thử v1",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/9b5bdde5-3442-45e2-af8a-8e7bbba18494/reminders",
+          "expected": 201,
+          "status": 201,
+          "headers": {
+            "ETag": "\"v1\""
+          },
+          "response": {
+            "id": "79ffc183-1d80-4bba-8603-a2862aa27570",
+            "groupId": "9b5bdde5-3442-45e2-af8a-8e7bbba18494",
+            "title": "ETag",
+            "startsAt": "2030-01-02T02:00:00+00:00",
+            "timezone": "Asia/Ho_Chi_Minh",
+            "leadMinutes": 15,
+            "status": "active",
+            "version": 1
+          },
+          "requestBody": {
+            "title": "ETag",
+            "startsAt": "2030-01-02T09:00:00+07:00",
+            "timezone": "Asia/Ho_Chi_Minh",
+            "leadMinutes": 15
+          }
+        },
+        {
+          "step": "Lượt A đọc v1",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/9b5bdde5-3442-45e2-af8a-8e7bbba18494/reminders",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [
+              {
+                "id": "79ffc183-1d80-4bba-8603-a2862aa27570",
+                "groupId": "9b5bdde5-3442-45e2-af8a-8e7bbba18494",
+                "title": "ETag",
+                "startsAt": "2030-01-02T02:00:00+00:00",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "leadMinutes": 15,
+                "status": "active",
+                "version": 1
+              }
+            ],
+            "nextCursor": null
+          }
+        },
+        {
+          "step": "Lượt B đọc cùng v1",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/9b5bdde5-3442-45e2-af8a-8e7bbba18494/reminders",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [
+              {
+                "id": "79ffc183-1d80-4bba-8603-a2862aa27570",
+                "groupId": "9b5bdde5-3442-45e2-af8a-8e7bbba18494",
+                "title": "ETag",
+                "startsAt": "2030-01-02T02:00:00+00:00",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "leadMinutes": 15,
+                "status": "active",
+                "version": 1
+              }
+            ],
+            "nextCursor": null
+          }
+        },
+        {
+          "step": "Bỏ If-Match",
+          "role": "owner",
+          "method": "PATCH",
+          "path": "/api/v1/groups/9b5bdde5-3442-45e2-af8a-8e7bbba18494/reminders/79ffc183-1d80-4bba-8603-a2862aa27570",
+          "expected": 428,
+          "status": 428,
+          "headers": {},
+          "response": {
+            "requestId": "55198a1e-9e74-4058-b50f-d30aba701742",
+            "code": "PRECONDITION_REQUIRED",
+            "message": "Cần gửi If-Match."
+          },
+          "requestBody": {
+            "startsAt": "2030-01-02T10:00:00+07:00"
+          }
+        },
+        {
+          "step": "A đổi giờ với v1",
+          "role": "owner",
+          "method": "PATCH",
+          "path": "/api/v1/groups/9b5bdde5-3442-45e2-af8a-8e7bbba18494/reminders/79ffc183-1d80-4bba-8603-a2862aa27570",
+          "expected": 200,
+          "status": 200,
+          "headers": {
+            "ETag": "\"v2\""
+          },
+          "response": {
+            "id": "79ffc183-1d80-4bba-8603-a2862aa27570",
+            "groupId": "9b5bdde5-3442-45e2-af8a-8e7bbba18494",
+            "title": "ETag",
+            "startsAt": "2030-01-02T03:00:00+00:00",
+            "timezone": "Asia/Ho_Chi_Minh",
+            "leadMinutes": 15,
+            "status": "active",
+            "version": 2
+          },
+          "requestHeaders": {
+            "If-Match": "\"v1\""
+          },
+          "requestBody": {
+            "startsAt": "2030-01-02T10:00:00+07:00"
+          }
+        },
+        {
+          "step": "B thử sửa theo v1 cũ",
+          "role": "owner",
+          "method": "PATCH",
+          "path": "/api/v1/groups/9b5bdde5-3442-45e2-af8a-8e7bbba18494/reminders/79ffc183-1d80-4bba-8603-a2862aa27570",
+          "expected": 412,
+          "status": 412,
+          "headers": {},
+          "response": {
+            "requestId": "53043ee1-63c3-4d3b-805f-cb6e270e1828",
+            "code": "VERSION_MISMATCH",
+            "message": "Phiên bản lịch đã thay đổi."
+          },
+          "requestHeaders": {
+            "If-Match": "\"v1\""
+          },
+          "requestBody": {
+            "startsAt": "2030-01-02T11:00:00+07:00"
+          }
+        },
+        {
+          "step": "Đọc lại sau xung đột",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/9b5bdde5-3442-45e2-af8a-8e7bbba18494/reminders",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [
+              {
+                "id": "79ffc183-1d80-4bba-8603-a2862aa27570",
+                "groupId": "9b5bdde5-3442-45e2-af8a-8e7bbba18494",
+                "title": "ETag",
+                "startsAt": "2030-01-02T03:00:00+00:00",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "leadMinutes": 15,
+                "status": "active",
+                "version": 2
+              }
+            ],
+            "nextCursor": null
+          }
+        },
+        {
+          "step": "Owner hủy lịch với v2",
+          "role": "owner",
+          "method": "PATCH",
+          "path": "/api/v1/groups/9b5bdde5-3442-45e2-af8a-8e7bbba18494/reminders/79ffc183-1d80-4bba-8603-a2862aa27570",
+          "expected": 200,
+          "status": 200,
+          "headers": {
+            "ETag": "\"v3\""
+          },
+          "response": {
+            "id": "79ffc183-1d80-4bba-8603-a2862aa27570",
+            "groupId": "9b5bdde5-3442-45e2-af8a-8e7bbba18494",
+            "title": "ETag",
+            "startsAt": "2030-01-02T03:00:00+00:00",
+            "timezone": "Asia/Ho_Chi_Minh",
+            "leadMinutes": 15,
+            "status": "cancelled",
+            "version": 3
+          },
+          "requestHeaders": {
+            "If-Match": "\"v2\""
+          },
+          "requestBody": {
+            "status": "cancelled"
+          }
+        },
+        {
+          "step": "Đọc theo bộ lọc cancelled",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/groups/9b5bdde5-3442-45e2-af8a-8e7bbba18494/reminders?status=cancelled",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [
+              {
+                "id": "79ffc183-1d80-4bba-8603-a2862aa27570",
+                "groupId": "9b5bdde5-3442-45e2-af8a-8e7bbba18494",
+                "title": "ETag",
+                "startsAt": "2030-01-02T03:00:00+00:00",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "leadMinutes": 15,
+                "status": "cancelled",
+                "version": 3
+              }
+            ],
+            "nextCursor": null
+          }
+        }
+      ]
+    },
+    {
+      "number": 6,
+      "title": "Lịch cá nhân và giờ Việt Nam",
+      "result": "ĐẠT",
+      "conclusion": "Lịch riêng 3cd4071b-d381-49e3-a166-827d4241e7e5 được tạo/sửa/lọc/xóa; member chỉ thấy lịch phòng. 09:00 +07:00 = 02:00 UTC.",
+      "steps": [
+        {
+          "step": "Tạo phòng Lịch cá nhân và phòng",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "4af24b55-8e05-4d45-abf2-20ac0eedfbc6",
+            "myRole": "owner"
+          },
+          "requestBody": {
+            "name": "Diễn tập Lịch cá nhân và phòng 6e8a1958"
+          }
+        },
+        {
+          "step": "Tạo lịch thử v1",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/groups/4af24b55-8e05-4d45-abf2-20ac0eedfbc6/reminders",
+          "expected": 201,
+          "status": 201,
+          "headers": {
+            "ETag": "\"v1\""
+          },
+          "response": {
+            "id": "568b3aa3-a795-48b8-8b2f-4e4475febd5c",
+            "groupId": "4af24b55-8e05-4d45-abf2-20ac0eedfbc6",
+            "title": "Lịch cá nhân và phòng",
+            "startsAt": "2030-01-02T02:00:00+00:00",
+            "timezone": "Asia/Ho_Chi_Minh",
+            "leadMinutes": 15,
+            "status": "active",
+            "version": 1
+          },
+          "requestBody": {
+            "title": "Lịch cá nhân và phòng",
+            "startsAt": "2030-01-02T09:00:00+07:00",
+            "timezone": "Asia/Ho_Chi_Minh",
+            "leadMinutes": 15
+          }
+        },
+        {
+          "step": "Member vào phòng để kiểm tra quyền đọc",
+          "role": "member",
+          "method": "POST",
+          "path": "/api/v1/memberships",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "27537933-c33c-43eb-87ab-d8927d464baf",
+            "groupId": "4af24b55-8e05-4d45-abf2-20ac0eedfbc6",
+            "role": "member"
+          },
+          "requestBody": {}
+        },
+        {
+          "step": "Owner tạo lịch cá nhân",
+          "role": "owner",
+          "method": "POST",
+          "path": "/api/v1/me/calendar-events",
+          "expected": 201,
+          "status": 201,
+          "headers": {},
+          "response": {
+            "id": "3cd4071b-d381-49e3-a166-827d4241e7e5",
+            "groupId": "4af24b55-8e05-4d45-abf2-20ac0eedfbc6",
+            "title": "Việc riêng 6e8a1958",
+            "date": "2030-01-02",
+            "time": "09:00",
+            "timezone": "Asia/Ho_Chi_Minh",
+            "leadMinutes": 15,
+            "done": false
+          },
+          "requestBody": {
+            "title": "Việc riêng 6e8a1958",
+            "date": "2030-01-02",
+            "time": "09:00",
+            "timezone": "Asia/Ho_Chi_Minh",
+            "category": "meeting",
+            "groupId": "4af24b55-8e05-4d45-abf2-20ac0eedfbc6"
+          }
+        },
+        {
+          "step": "Owner đổi giờ và đánh dấu hoàn thành",
+          "role": "owner",
+          "method": "PATCH",
+          "path": "/api/v1/me/calendar-events/3cd4071b-d381-49e3-a166-827d4241e7e5",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "id": "3cd4071b-d381-49e3-a166-827d4241e7e5",
+            "groupId": "4af24b55-8e05-4d45-abf2-20ac0eedfbc6",
+            "title": "Việc riêng 6e8a1958",
+            "date": "2030-01-02",
+            "time": "11:00",
+            "timezone": "Asia/Ho_Chi_Minh",
+            "leadMinutes": 15,
+            "done": true
+          },
+          "requestBody": {
+            "time": "11:00",
+            "done": true
+          }
+        },
+        {
+          "step": "Owner lọc lịch đã hoàn thành",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/me/calendar-events?category=meeting&done=true",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [
+              {
+                "id": "3cd4071b-d381-49e3-a166-827d4241e7e5",
+                "groupId": "4af24b55-8e05-4d45-abf2-20ac0eedfbc6",
+                "title": "Việc riêng 6e8a1958",
+                "date": "2030-01-02",
+                "time": "11:00",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "leadMinutes": 15,
+                "done": true
+              }
+            ],
+            "nextCursor": null
+          }
+        },
+        {
+          "step": "Owner xem lịch tổng hợp",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/me/calendar?source=all&groupId=4af24b55-8e05-4d45-abf2-20ac0eedfbc6",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "personalEvents": [
+              {
+                "id": "3cd4071b-d381-49e3-a166-827d4241e7e5",
+                "groupId": "4af24b55-8e05-4d45-abf2-20ac0eedfbc6",
+                "title": "Việc riêng 6e8a1958",
+                "date": "2030-01-02",
+                "time": "11:00",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "leadMinutes": 15,
+                "done": true
+              }
+            ],
+            "roomReminders": [
+              {
+                "id": "568b3aa3-a795-48b8-8b2f-4e4475febd5c",
+                "groupId": "4af24b55-8e05-4d45-abf2-20ac0eedfbc6",
+                "myRole": "owner",
+                "title": "Lịch cá nhân và phòng",
+                "startsAt": "2030-01-02T02:00:00+00:00",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "leadMinutes": 15,
+                "status": "active",
+                "version": 1,
+                "evidenceMessageIds": [],
+                "origin": "manual",
+                "analysisRunId": null
+              }
+            ]
+          }
+        },
+        {
+          "step": "Member xem cùng phòng",
+          "role": "member",
+          "method": "GET",
+          "path": "/api/v1/me/calendar?source=all&groupId=4af24b55-8e05-4d45-abf2-20ac0eedfbc6",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "personalEvents": [],
+            "roomReminders": [
+              {
+                "id": "568b3aa3-a795-48b8-8b2f-4e4475febd5c",
+                "groupId": "4af24b55-8e05-4d45-abf2-20ac0eedfbc6",
+                "myRole": "member",
+                "title": "Lịch cá nhân và phòng",
+                "startsAt": "2030-01-02T02:00:00+00:00",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "leadMinutes": 15,
+                "status": "active",
+                "version": 1,
+                "evidenceMessageIds": [],
+                "origin": "manual",
+                "analysisRunId": null
+              }
+            ]
+          }
+        },
+        {
+          "step": "Member thử sửa lịch riêng",
+          "role": "member",
+          "method": "PATCH",
+          "path": "/api/v1/me/calendar-events/3cd4071b-d381-49e3-a166-827d4241e7e5",
+          "expected": 404,
+          "status": 404,
+          "headers": {},
+          "response": {
+            "requestId": "328eabf6-f7e5-4a4f-a774-1b4bccf60bf7",
+            "code": "NOT_FOUND",
+            "message": "Không tìm thấy sự kiện lịch."
+          },
+          "requestBody": {
+            "done": false
+          }
+        },
+        {
+          "step": "Người ngoài thử đọc lịch phòng",
+          "role": "outsider",
+          "method": "GET",
+          "path": "/api/v1/me/calendar?source=all&groupId=4af24b55-8e05-4d45-abf2-20ac0eedfbc6",
+          "expected": 403,
+          "status": 403,
+          "headers": {},
+          "response": {
+            "requestId": "abe55ac3-c35e-4a9a-a610-e1cd89a1ade4",
+            "code": "FORBIDDEN",
+            "message": "Cần tư cách thành viên trong phòng."
+          }
+        },
+        {
+          "step": "Owner xóa lịch riêng",
+          "role": "owner",
+          "method": "DELETE",
+          "path": "/api/v1/me/calendar-events/3cd4071b-d381-49e3-a166-827d4241e7e5",
+          "expected": 204,
+          "status": 204,
+          "headers": {},
+          "response": null
+        },
+        {
+          "step": "Kiểm tra sau xóa",
+          "role": "owner",
+          "method": "GET",
+          "path": "/api/v1/me/calendar-events",
+          "expected": 200,
+          "status": 200,
+          "headers": {},
+          "response": {
+            "items": [],
+            "nextCursor": null
+          }
+        }
+      ]
+    }
+  ]
+}
