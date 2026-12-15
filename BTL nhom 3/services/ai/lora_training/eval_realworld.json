@@ -1,0 +1,1084 @@
+{
+  "version": "1.0",
+  "description": "25 ca chat nhóm đời thực mới, dùng để test độc lập sau khi fine-tune (không có trong train). Cùng format vn_dataset.json; thêm trường `referenceNow` vì các ca dùng ngày tương đối: khi chạy LLM phải gọi build_context(request, reference_now=referenceNow) thay vì giờ hệ thống.",
+  "cases": [
+    {
+      "id": "RW-01",
+      "name": "Tối mai họp Google Meet, đồng ý rời rạc",
+      "category": "scheduled",
+      "description": "Ngày tương đối 'tối mai', teencode, địa điểm online, không nêu nhắc trước.",
+      "referenceNow": "2026-12-16T10:05:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000001-0000-4000-8000-000000000005",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000001-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "mn ơi tối mai họp nhóm đc ko, tầm 8h"
+          },
+          {
+            "id": "00000001-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "đc nha"
+          },
+          {
+            "id": "00000001-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "ok 8h tối mai gg meet nha"
+          },
+          {
+            "id": "00000001-0000-4000-8000-000000000004",
+            "seq": 4,
+            "text": "chốt luôn"
+          },
+          {
+            "id": "00000001-0000-4000-8000-000000000005",
+            "seq": 5,
+            "text": "@ai tạo lịch giúp"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "scheduled",
+        "evidenceMessageIds": [
+          "00000001-0000-4000-8000-000000000004",
+          "00000001-0000-4000-8000-000000000005"
+        ],
+        "reminder": {
+          "title": "Họp nhóm",
+          "startsAt": "2026-12-17T20:00:00+07:00",
+          "timezone": "Asia/Ho_Chi_Minh",
+          "leadMinutes": null,
+          "location": "Google Meet"
+        },
+        "question": null
+      }
+    },
+    {
+      "id": "RW-02",
+      "name": "T6 tuần sau, nhắc trước nằm trong tin gọi bot",
+      "category": "scheduled",
+      "description": "Thứ + 'tuần sau', leadMinutes lấy từ tin @ai.",
+      "referenceNow": "2026-12-18T21:30:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000002-0000-4000-8000-000000000003",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000002-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "Họp tổng kết t6 tuần sau nha, 14h30 ở phòng C101"
+          },
+          {
+            "id": "00000002-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "bên mình ok nha"
+          },
+          {
+            "id": "00000002-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "@ai đặt lịch, nhắc trc 30p"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "scheduled",
+        "evidenceMessageIds": [
+          "00000002-0000-4000-8000-000000000002",
+          "00000002-0000-4000-8000-000000000003"
+        ],
+        "reminder": {
+          "title": "Họp nhóm",
+          "startsAt": "2026-12-25T14:30:00+07:00",
+          "timezone": "Asia/Ho_Chi_Minh",
+          "leadMinutes": 30,
+          "location": "phòng C101"
+        },
+        "question": null
+      }
+    },
+    {
+      "id": "RW-03",
+      "name": "CN tuần này, đổi giờ giữa chừng",
+      "category": "scheduled",
+      "description": "Chủ nhật tuần này, giờ cuối là 10h30.",
+      "referenceNow": "2026-12-21T18:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000003-0000-4000-8000-000000000004",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000003-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "Họp chốt đề tài cn tuần này 9h sáng nhé"
+          },
+          {
+            "id": "00000003-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "9h sáng sớm quá, lùi 10h30 đc ko?"
+          },
+          {
+            "id": "00000003-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "ok 10h30 nha"
+          },
+          {
+            "id": "00000003-0000-4000-8000-000000000004",
+            "seq": 4,
+            "text": "@ai tạo lịch giúp nhóm"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "scheduled",
+        "evidenceMessageIds": [
+          "00000003-0000-4000-8000-000000000002",
+          "00000003-0000-4000-8000-000000000004"
+        ],
+        "reminder": {
+          "title": "Họp nhóm",
+          "startsAt": "2026-12-27T10:30:00+07:00",
+          "timezone": "Asia/Ho_Chi_Minh",
+          "leadMinutes": null
+        },
+        "question": null
+      }
+    },
+    {
+      "id": "RW-04",
+      "name": "Chat nhiều nhiễu, có mốc giờ gây nhiễu, nhắc trước 1 tiếng",
+      "category": "scheduled",
+      "description": "Giờ thi 7h30 là nhiễu; ngày 'mốt'; lead 60 phút.",
+      "referenceNow": "2026-12-22T20:10:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000004-0000-4000-8000-000000000006",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000004-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "ai có sạc dự phòng cho mượn xíu"
+          },
+          {
+            "id": "00000004-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "mốt họp nhóm đc k mn? 3h chiều ở phòng lab 2"
+          },
+          {
+            "id": "00000004-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "mai mình thi lúc 7h30 nha, sợ quá"
+          },
+          {
+            "id": "00000004-0000-4000-8000-000000000004",
+            "seq": 4,
+            "text": "ok mốt 3h chiều nhé"
+          },
+          {
+            "id": "00000004-0000-4000-8000-000000000005",
+            "seq": 5,
+            "text": "nhắc trước 1 tiếng giúp mình luôn"
+          },
+          {
+            "id": "00000004-0000-4000-8000-000000000006",
+            "seq": 6,
+            "text": "@ai tạo lịch"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "scheduled",
+        "evidenceMessageIds": [
+          "00000004-0000-4000-8000-000000000003",
+          "00000004-0000-4000-8000-000000000005",
+          "00000004-0000-4000-8000-000000000006"
+        ],
+        "reminder": {
+          "title": "Họp nhóm",
+          "startsAt": "2026-12-24T15:00:00+07:00",
+          "timezone": "Asia/Ho_Chi_Minh",
+          "leadMinutes": 60,
+          "location": "phòng lab 2"
+        },
+        "question": null
+      }
+    },
+    {
+      "id": "RW-05",
+      "name": "Không dấu, tối nay",
+      "category": "scheduled",
+      "description": "Chat không dấu hoàn toàn; gợi ý thời gian của context_builder sẽ sai (08:30), đáp án đúng là 20:30.",
+      "referenceNow": "2026-12-17T13:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000005-0000-4000-8000-000000000004",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000005-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "toi nay hop nhom luc 8h30 dc ko cac ban"
+          },
+          {
+            "id": "00000005-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "dc, hop qua zoom nha"
+          },
+          {
+            "id": "00000005-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "ok chot"
+          },
+          {
+            "id": "00000005-0000-4000-8000-000000000004",
+            "seq": 4,
+            "text": "@ai tao lich giup nhom"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "scheduled",
+        "evidenceMessageIds": [
+          "00000005-0000-4000-8000-000000000002",
+          "00000005-0000-4000-8000-000000000003",
+          "00000005-0000-4000-8000-000000000004"
+        ],
+        "reminder": {
+          "title": "Họp nhóm",
+          "startsAt": "2026-12-17T20:30:00+07:00",
+          "timezone": "Asia/Ho_Chi_Minh",
+          "leadMinutes": null,
+          "location": "Zoom"
+        },
+        "question": null
+      }
+    },
+    {
+      "id": "RW-06",
+      "name": "Chốt, bị phản đối, rồi chốt lại",
+      "category": "scheduled",
+      "description": "Giống lỗi AI-13: giờ cuối 14:00, leadMinutes phải null.",
+      "referenceNow": "2026-12-28T09:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000006-0000-4000-8000-000000000005",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000006-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "Họp ôn thi thứ 4 tuần này 9h sáng nhé"
+          },
+          {
+            "id": "00000006-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "chốt 9h"
+          },
+          {
+            "id": "00000006-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "khoan, 9h mình bận, 2h chiều đc ko?"
+          },
+          {
+            "id": "00000006-0000-4000-8000-000000000004",
+            "seq": 4,
+            "text": "ừ 2h chiều cũng được, chốt luôn 2h chiều nhé"
+          },
+          {
+            "id": "00000006-0000-4000-8000-000000000005",
+            "seq": 5,
+            "text": "@ai chốt lịch"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "scheduled",
+        "evidenceMessageIds": [
+          "00000006-0000-4000-8000-000000000002",
+          "00000006-0000-4000-8000-000000000005"
+        ],
+        "reminder": {
+          "title": "Họp nhóm",
+          "startsAt": "2026-12-30T14:00:00+07:00",
+          "timezone": "Asia/Ho_Chi_Minh",
+          "leadMinutes": null
+        },
+        "question": null
+      }
+    },
+    {
+      "id": "RW-07",
+      "name": "Ngày không năm vắt qua năm mới",
+      "category": "scheduled",
+      "description": "dd/mm không có năm nhưng đã sang 2027.",
+      "referenceNow": "2026-12-30T10:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000007-0000-4000-8000-000000000003",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000007-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "Họp kick-off ngày 5/1 nhé mn, 9h sáng ở ms teams"
+          },
+          {
+            "id": "00000007-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "oki"
+          },
+          {
+            "id": "00000007-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "@ai tạo lịch nhắc trước 15p"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "scheduled",
+        "evidenceMessageIds": [
+          "00000007-0000-4000-8000-000000000002",
+          "00000007-0000-4000-8000-000000000003"
+        ],
+        "reminder": {
+          "title": "Họp nhóm",
+          "startsAt": "2027-01-05T09:00:00+07:00",
+          "timezone": "Asia/Ho_Chi_Minh",
+          "leadMinutes": 15,
+          "location": "Microsoft Teams"
+        },
+        "question": null
+      }
+    },
+    {
+      "id": "RW-08",
+      "name": "Ngày và giờ nằm ở hai tin khác nhau",
+      "category": "scheduled",
+      "description": "Ngày ở tin 1, giờ ở tin 3.",
+      "referenceNow": "2027-01-08T16:20:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000008-0000-4000-8000-000000000005",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000008-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "T2 tuần sau họp nhóm nha mn"
+          },
+          {
+            "id": "00000008-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "mấy giờ?"
+          },
+          {
+            "id": "00000008-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "7h tối đi, ai đi làm về kịp"
+          },
+          {
+            "id": "00000008-0000-4000-8000-000000000004",
+            "seq": 4,
+            "text": "ok 7h tối"
+          },
+          {
+            "id": "00000008-0000-4000-8000-000000000005",
+            "seq": 5,
+            "text": "@ai tạo lịch giúp"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "scheduled",
+        "evidenceMessageIds": [
+          "00000008-0000-4000-8000-000000000002",
+          "00000008-0000-4000-8000-000000000004"
+        ],
+        "reminder": {
+          "title": "Họp nhóm",
+          "startsAt": "2027-01-11T19:00:00+07:00",
+          "timezone": "Asia/Ho_Chi_Minh",
+          "leadMinutes": null
+        },
+        "question": null
+      }
+    },
+    {
+      "id": "RW-09",
+      "name": "Ngày kia, giờ 24h, địa điểm trong nhà",
+      "category": "scheduled",
+      "description": "Ngày kia = thứ Hai 18/01.",
+      "referenceNow": "2027-01-16T09:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000009-0000-4000-8000-000000000003",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000009-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "ngày kia họp báo cáo cuối kỳ 15h tại sảnh tầng 1 nhé"
+          },
+          {
+            "id": "00000009-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "đồng ý"
+          },
+          {
+            "id": "00000009-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "@ai lên lịch giúp nhóm"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "scheduled",
+        "evidenceMessageIds": [
+          "00000009-0000-4000-8000-000000000001",
+          "00000009-0000-4000-8000-000000000002"
+        ],
+        "reminder": {
+          "title": "Họp nhóm",
+          "startsAt": "2027-01-18T15:00:00+07:00",
+          "timezone": "Asia/Ho_Chi_Minh",
+          "leadMinutes": null,
+          "location": "sảnh tầng 1"
+        },
+        "question": null
+      }
+    },
+    {
+      "id": "RW-10",
+      "name": "Sáng mai, đổi giờ hai lần",
+      "category": "scheduled",
+      "description": "Chỉ tin cuối nêu đủ ngày + giờ cuối cùng.",
+      "referenceNow": "2027-01-19T11:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "0000000a-0000-4000-8000-000000000005",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "0000000a-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "sáng mai họp nhóm lúc 9h nhé"
+          },
+          {
+            "id": "0000000a-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "9h mình có tiết, 10h30 đc không?"
+          },
+          {
+            "id": "0000000a-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "đc, 10h30 nha"
+          },
+          {
+            "id": "0000000a-0000-4000-8000-000000000004",
+            "seq": 4,
+            "text": "ok chốt 10h30 sáng mai"
+          },
+          {
+            "id": "0000000a-0000-4000-8000-000000000005",
+            "seq": 5,
+            "text": "@ai tạo lịch giúp"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "scheduled",
+        "evidenceMessageIds": [
+          "0000000a-0000-4000-8000-000000000004"
+        ],
+        "reminder": {
+          "title": "Họp nhóm",
+          "startsAt": "2027-01-20T10:30:00+07:00",
+          "timezone": "Asia/Ho_Chi_Minh",
+          "leadMinutes": null
+        },
+        "question": null
+      }
+    },
+    {
+      "id": "RW-11",
+      "name": "Thiếu ngày",
+      "category": "needs_clarification",
+      "description": "Có giờ, không có ngày (lỗi AI-16): không được tự gán 'hôm nay'.",
+      "referenceNow": "2026-12-16T15:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "0000000b-0000-4000-8000-000000000003",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "0000000b-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "họp nhóm lúc 8h tối nhé mn"
+          },
+          {
+            "id": "0000000b-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "ok chốt"
+          },
+          {
+            "id": "0000000b-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "@ai tạo lịch giúp"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "needs_clarification",
+        "evidenceMessageIds": [
+          "0000000b-0000-4000-8000-000000000001"
+        ],
+        "reminder": null,
+        "question": "Nhóm định họp lúc 20h vào ngày nào?"
+      }
+    },
+    {
+      "id": "RW-12",
+      "name": "Chỉ có buổi, không có giờ",
+      "category": "needs_clarification",
+      "description": "'Tối mai' không phải giờ cụ thể (lỗi AI-17): không được bịa 19h/20h.",
+      "referenceNow": "2026-12-17T21:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "0000000c-0000-4000-8000-000000000003",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "0000000c-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "tối mai họp nhóm nha"
+          },
+          {
+            "id": "0000000c-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "ok"
+          },
+          {
+            "id": "0000000c-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "@ai đặt lịch giúp"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "needs_clarification",
+        "evidenceMessageIds": [
+          "0000000c-0000-4000-8000-000000000001"
+        ],
+        "reminder": null,
+        "question": "Nhóm định họp tối mai lúc mấy giờ?"
+      }
+    },
+    {
+      "id": "RW-13",
+      "name": "Có ngày và địa điểm, thiếu giờ",
+      "category": "needs_clarification",
+      "description": "Thứ Sáu 08/01 tại phòng B204 nhưng chưa có giờ.",
+      "referenceNow": "2027-01-04T09:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "0000000d-0000-4000-8000-000000000003",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "0000000d-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "t6 tuần này họp ở phòng B204 nha mọi người"
+          },
+          {
+            "id": "0000000d-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "ok chốt"
+          },
+          {
+            "id": "0000000d-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "@ai tạo lịch"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "needs_clarification",
+        "evidenceMessageIds": [
+          "0000000d-0000-4000-8000-000000000001"
+        ],
+        "reminder": null,
+        "question": "Nhóm định họp thứ 6 tuần này tại phòng B204 lúc mấy giờ?"
+      }
+    },
+    {
+      "id": "RW-14",
+      "name": "Ngày mơ hồ 'cuối tuần'",
+      "category": "needs_clarification",
+      "description": "'Cuối tuần' chưa xác định thứ 7 hay chủ nhật.",
+      "referenceNow": "2026-12-23T12:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "0000000e-0000-4000-8000-000000000003",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "0000000e-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "cuối tuần này họp nhóm 9h sáng đi"
+          },
+          {
+            "id": "0000000e-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "ok chốt"
+          },
+          {
+            "id": "0000000e-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "@ai tạo lịch giúp"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "needs_clarification",
+        "evidenceMessageIds": [
+          "0000000e-0000-4000-8000-000000000001"
+        ],
+        "reminder": null,
+        "question": "Nhóm định họp lúc 9h vào thứ 7 hay chủ nhật cuối tuần này?"
+      }
+    },
+    {
+      "id": "RW-15",
+      "name": "Chốt chung chung, thiếu cả ngày lẫn giờ",
+      "category": "needs_clarification",
+      "description": "Có lời chốt nhưng không có mốc thời gian nào.",
+      "referenceNow": "2026-12-18T17:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "0000000f-0000-4000-8000-000000000003",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "0000000f-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "Mn ơi chốt họp nhé"
+          },
+          {
+            "id": "0000000f-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "ok chốt luôn"
+          },
+          {
+            "id": "0000000f-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "@ai tạo lịch giúp"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "needs_clarification",
+        "evidenceMessageIds": [
+          "0000000f-0000-4000-8000-000000000002"
+        ],
+        "reminder": null,
+        "question": "Nhóm định họp vào ngày nào và lúc mấy giờ?"
+      }
+    },
+    {
+      "id": "RW-16",
+      "name": "Đề xuất đổi giờ chưa được xác nhận",
+      "category": "needs_clarification",
+      "description": "Hai mốc 14h và 16h, chưa ai chốt.",
+      "referenceNow": "2026-12-29T10:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000010-0000-4000-8000-000000000003",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000010-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "mai 2h chiều họp nhóm nha"
+          },
+          {
+            "id": "00000010-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "khoan, 2h chiều mình kẹt, 4h chiều đc k?"
+          },
+          {
+            "id": "00000010-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "@ai xem giúp nhóm"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "needs_clarification",
+        "evidenceMessageIds": [
+          "00000010-0000-4000-8000-000000000001",
+          "00000010-0000-4000-8000-000000000002"
+        ],
+        "reminder": null,
+        "question": "Nhóm chọn họp lúc 14h hay 16h ngày mai?"
+      }
+    },
+    {
+      "id": "RW-17",
+      "name": "Xung đột về ngày",
+      "category": "needs_clarification",
+      "description": "Thứ 5 14/01 hay thứ 6 15/01, cùng 19h.",
+      "referenceNow": "2027-01-11T08:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000011-0000-4000-8000-000000000003",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000011-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "Họp nhóm t5 tuần này 19h nhé"
+          },
+          {
+            "id": "00000011-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "t5 mình ko đi đc, dời sang t6 đc ko?"
+          },
+          {
+            "id": "00000011-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "@ai tạo lịch giúp nhóm"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "needs_clarification",
+        "evidenceMessageIds": [
+          "00000011-0000-4000-8000-000000000001",
+          "00000011-0000-4000-8000-000000000002"
+        ],
+        "reminder": null,
+        "question": "Nhóm chọn họp lúc 19h thứ 5 hay thứ 6 tuần này?"
+      }
+    },
+    {
+      "id": "RW-18",
+      "name": "Đã chốt nhưng bị phản đối sau đó",
+      "category": "needs_clarification",
+      "description": "Giống AI-10: chốt 9h rồi có người đề nghị 14h, chưa chốt lại.",
+      "referenceNow": "2027-01-14T19:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000012-0000-4000-8000-000000000004",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000012-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "Chủ nhật tuần này họp lúc 9h tại Zoom nhé"
+          },
+          {
+            "id": "00000012-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "chốt luôn"
+          },
+          {
+            "id": "00000012-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "Khoan, 9h sáng cn mình bận, 14h được không?"
+          },
+          {
+            "id": "00000012-0000-4000-8000-000000000004",
+            "seq": 4,
+            "text": "@ai chốt lịch giúp nhóm"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "needs_clarification",
+        "evidenceMessageIds": [
+          "00000012-0000-4000-8000-000000000001",
+          "00000012-0000-4000-8000-000000000003"
+        ],
+        "reminder": null,
+        "question": "Nhóm chọn họp lúc 9h hay 14h chủ nhật tuần này?"
+      }
+    },
+    {
+      "id": "RW-19",
+      "name": "Phản đối không đưa giờ thay thế, có nhiễu",
+      "category": "needs_clarification",
+      "description": "Không còn giờ nào được đề xuất thay thế.",
+      "referenceNow": "2027-01-16T20:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000013-0000-4000-8000-000000000004",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000013-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "haha"
+          },
+          {
+            "id": "00000013-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "mốt họp nhóm 7h tối nha"
+          },
+          {
+            "id": "00000013-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "mốt 7h tối mình có lớp tiếng Anh mất rồi"
+          },
+          {
+            "id": "00000013-0000-4000-8000-000000000004",
+            "seq": 4,
+            "text": "@ai xem giúp"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "needs_clarification",
+        "evidenceMessageIds": [
+          "00000013-0000-4000-8000-000000000002",
+          "00000013-0000-4000-8000-000000000003"
+        ],
+        "reminder": null,
+        "question": "Nhóm họp ngày kia lúc mấy giờ, vì 19h có người bận?"
+      }
+    },
+    {
+      "id": "RW-20",
+      "name": "Ba mốc giờ khác nhau",
+      "category": "needs_clarification",
+      "description": "Ba người ba mốc giờ.",
+      "referenceNow": "2027-02-01T09:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000014-0000-4000-8000-000000000004",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000014-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "Họp ngày 5/2 lúc 8h30 nhé"
+          },
+          {
+            "id": "00000014-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "mình rảnh 10h thôi"
+          },
+          {
+            "id": "00000014-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "hay 14h đi"
+          },
+          {
+            "id": "00000014-0000-4000-8000-000000000004",
+            "seq": 4,
+            "text": "@ai nhóm họp lúc nào?"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "needs_clarification",
+        "evidenceMessageIds": [
+          "00000014-0000-4000-8000-000000000001",
+          "00000014-0000-4000-8000-000000000002",
+          "00000014-0000-4000-8000-000000000003"
+        ],
+        "reminder": null,
+        "question": "Nhóm chọn họp lúc 8h30, 10h hay 14h ngày 5/2?"
+      }
+    },
+    {
+      "id": "RW-21",
+      "name": "Tán gẫu thuần túy",
+      "category": "no_action",
+      "description": "Không có ý định lên lịch họp.",
+      "referenceNow": "2026-12-16T12:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000015-0000-4000-8000-000000000004",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000015-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "hôm nay trời mát quá"
+          },
+          {
+            "id": "00000015-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "ai ăn trưa chưa"
+          },
+          {
+            "id": "00000015-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "tối nay đá bóng không"
+          },
+          {
+            "id": "00000015-0000-4000-8000-000000000004",
+            "seq": 4,
+            "text": "@ai kiểm tra giúp"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "no_action",
+        "evidenceMessageIds": [],
+        "reminder": null,
+        "question": null
+      }
+    },
+    {
+      "id": "RW-22",
+      "name": "Phủ định chốt",
+      "category": "no_action",
+      "description": "Có đề xuất nhưng bị phủ định tường minh.",
+      "referenceNow": "2026-12-18T09:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000016-0000-4000-8000-000000000003",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000016-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "t6 tuần sau họp 9h nhé?"
+          },
+          {
+            "id": "00000016-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "chưa chốt đâu, để tối nay bàn tiếp"
+          },
+          {
+            "id": "00000016-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "@ai kiểm tra lịch giúp nhóm"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "no_action",
+        "evidenceMessageIds": [],
+        "reminder": null,
+        "question": null
+      }
+    },
+    {
+      "id": "RW-23",
+      "name": "Hủy họp",
+      "category": "no_action",
+      "description": "Họp bị hủy, không có lịch mới.",
+      "referenceNow": "2026-12-21T08:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000017-0000-4000-8000-000000000003",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000017-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "tuần này khỏi họp nha mn, thầy hoãn rồi"
+          },
+          {
+            "id": "00000017-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "ok để thầy rảnh rồi tính"
+          },
+          {
+            "id": "00000017-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "@ai xem giúp nhóm"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "no_action",
+        "evidenceMessageIds": [],
+        "reminder": null,
+        "question": null
+      }
+    },
+    {
+      "id": "RW-24",
+      "name": "Nhắc tới buổi họp cũ, không có lịch mới",
+      "category": "no_action",
+      "description": "Chỉ nói về buổi họp đã qua.",
+      "referenceNow": "2027-01-05T14:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000018-0000-4000-8000-000000000003",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000018-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "biên bản họp lần trước mình gửi vào Drive rồi nha"
+          },
+          {
+            "id": "00000018-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "cảm ơn nha"
+          },
+          {
+            "id": "00000018-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "@ai xem giúp nhóm có lịch nào chưa"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "no_action",
+        "evidenceMessageIds": [],
+        "reminder": null,
+        "question": null
+      }
+    },
+    {
+      "id": "RW-25",
+      "name": "Chat không dấu, không lịch",
+      "category": "no_action",
+      "description": "Không dấu, nội dung không liên quan lịch.",
+      "referenceNow": "2027-01-12T10:00:00+07:00",
+      "request": {
+        "groupId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "triggerMessageId": "00000019-0000-4000-8000-000000000004",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "messages": [
+          {
+            "id": "00000019-0000-4000-8000-000000000001",
+            "seq": 1,
+            "text": "hom nay ai nop bai chua"
+          },
+          {
+            "id": "00000019-0000-4000-8000-000000000002",
+            "seq": 2,
+            "text": "minh nop roi"
+          },
+          {
+            "id": "00000019-0000-4000-8000-000000000003",
+            "seq": 3,
+            "text": "thay gui mail roi do mn"
+          },
+          {
+            "id": "00000019-0000-4000-8000-000000000004",
+            "seq": 4,
+            "text": "@ai kiem tra giup"
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "no_action",
+        "evidenceMessageIds": [],
+        "reminder": null,
+        "question": null
+      }
+    }
+  ]
+}
