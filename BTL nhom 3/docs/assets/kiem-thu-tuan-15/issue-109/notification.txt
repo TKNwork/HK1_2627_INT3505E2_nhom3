@@ -1,0 +1,48 @@
+Trích kết quả kiểm thử trên SHA 5c37de35ecf84b56dde156d99fdc5b6adf0550fd.
+
+Applied 001_telegram_links.sql
+Applied 002_reminder_deliveries.sql
+Applied 003_telegram_delivery_attempts.sql
+Applied 002_reminder_deliveries.sql
+Applied 003_telegram_delivery_attempts.sql
+Applied 001_telegram_links.sql
+Applied 002_reminder_deliveries.sql
+Applied 003_telegram_delivery_attempts.sql
+Applied 001_telegram_links.sql
+Applied 002_reminder_deliveries.sql
+Applied 003_telegram_delivery_attempts.sql
+Applied 001_telegram_links.sql
+Applied 002_reminder_deliveries.sql
+Applied 003_telegram_delivery_attempts.sql
+Applied 001_telegram_links.sql
+Applied 002_reminder_deliveries.sql
+Applied 003_telegram_delivery_attempts.sql
+Applied 001_telegram_links.sql
+Applied 002_reminder_deliveries.sql
+Applied 003_telegram_delivery_attempts.sql
+Applied 001_telegram_links.sql
+Applied 002_reminder_deliveries.sql
+Applied 003_telegram_delivery_attempts.sql
+Applied 001_telegram_links.sql
+Applied 002_reminder_deliveries.sql
+Applied 003_telegram_delivery_attempts.sql
+Applied 001_telegram_links.sql
+Applied 002_reminder_deliveries.sql
+Applied 003_telegram_delivery_attempts.sql
+Applied 001_telegram_links.sql
+Applied 002_reminder_deliveries.sql
+Applied 003_telegram_delivery_attempts.sql
+Applied 001_telegram_links.sql
+Applied 002_reminder_deliveries.sql
+Applied 003_telegram_delivery_attempts.sql
+Applied 001_telegram_links.sql
+Applied 002_reminder_deliveries.sql
+Applied 003_telegram_delivery_attempts.sql
+Applied 001_telegram_links.sql
+Applied 002_reminder_deliveries.sql
+Applied 003_telegram_delivery_attempts.sql
+Applied 001_telegram_links.sql
+Applied 002_reminder_deliveries.sql
+Applied 003_telegram_delivery_attempts.sql
+Ran 34 tests in 32.284s
+OK
