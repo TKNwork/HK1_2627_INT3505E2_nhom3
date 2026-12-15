@@ -14,13 +14,14 @@ import json
 import os
 import re
 import urllib.error
+import unicodedata
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Optional
 
 from pydantic import ValidationError
 
-from context_builder import BuiltContext, build_context, resolve_short_ids
+from context_builder import BuiltContext, build_context, normalize_teencode, resolve_short_ids
 from schemas import AnalyzeRequest, AnalyzeResult, validate_pair
 
 DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434/v1"
@@ -148,6 +149,66 @@ def _post_chat_completions(
     return parsed
 
 
+# --- Lớp hậu kiểm chống bịa ngày/giờ (grounding guardrail) -------------------------------------
+# So khớp trên văn bản đã bỏ dấu để vẫn đúng với chat không dấu ("toi nay 8h30", "thu 6").
+_LEAD_PHRASE_RE = re.compile(r"nhac(?:\s+lich)?\s+(?:truoc|trc)\s+\d+\s*(?:phut|ph|p|gio|tieng|h)?\b", re.IGNORECASE)
+_LEAD_PHRASE_ACCENT_RE = re.compile(
+    r"nhắc(?:\s+lịch)?\s+(?:trước|trc)\s+\d+\s*(?:phút|ph|p|giờ|tiếng|h)?\b", re.IGNORECASE
+)
+_BOT_CALL_RE = re.compile(r"@ai\b", re.IGNORECASE)
+_CONCRETE_DATE_RE = re.compile(
+    r"(?<!\d)\d{1,2}\s*[/-]\s*\d{1,2}(?!\d)"  # dd/mm, dd-mm (kể cả có năm)
+    r"|\b(?:hom\s+nay|ngay\s+mai|ngay\s+kia|ngay\s+mot|mai|(?:sang|trua|chieu|toi|dem)\s+nay)\b"
+    r"|\bmốt\b"
+    r"|\b(?:thu\s*[2-7]|chu\s+nhat|t[2-7]|cn)\b",
+    re.IGNORECASE,
+)
+_CONCRETE_TIME_RE = re.compile(
+    r"(?<!\d)\d{1,2}\s*(?:h|gio)\s*\d{0,2}(?!\d)|(?<!\d)\d{1,2}:\d{2}(?!\d)|\b\d{1,2}\s*(?:h|gio)\s+ruoi\b",
+    re.IGNORECASE,
+)
+
+
+def _strip_accents(text: str) -> str:
+    text = text.replace("đ", "d").replace("Đ", "D")
+    return "".join(c for c in unicodedata.normalize("NFD", text) if unicodedata.category(c) != "Mn")
+
+
+def _grounding_text(request: AnalyzeRequest) -> str:
+    """Văn bản gốc để kiểm chứng: chuẩn hóa teencode, bỏ tin gọi @ai, bỏ cụm 'nhắc trước ...'."""
+    parts: list[str] = []
+    for msg in request.messages:
+        if _BOT_CALL_RE.search(msg.text):
+            continue
+        parts.append(_LEAD_PHRASE_RE.sub(" ", _strip_accents(normalize_teencode(msg.text))))
+        # Giữ thêm bản còn dấu để nhận "mốt" (không dấu "mot" trùng "một").
+        parts.append(_LEAD_PHRASE_ACCENT_RE.sub(" ", normalize_teencode(msg.text)))
+    return "\n".join(parts)
+
+
+def _enforce_grounding(request: AnalyzeRequest, result: AnalyzeResult) -> AnalyzeResult:
+    """Chỉ áp dụng cho `scheduled`: thiếu ngày/giờ cụ thể trong hội thoại -> ép về `needs_clarification`."""
+    if result.outcome.value != "scheduled":
+        return result
+    text = _grounding_text(request)
+    has_date = _CONCRETE_DATE_RE.search(text) is not None
+    has_time = _CONCRETE_TIME_RE.search(text) is not None
+    if has_date and has_time:
+        return result
+    if not has_date and not has_time:
+        question = "Nhóm định họp vào ngày nào và lúc mấy giờ?"
+    elif not has_date:
+        question = "Nhóm định họp vào ngày nào?"
+    else:
+        question = "Nhóm định họp lúc mấy giờ?"
+    return AnalyzeResult(
+        outcome="needs_clarification",
+        evidenceMessageIds=list(result.evidenceMessageIds),
+        reminder=None,
+        question=question,
+    )
+
+
 def _parse_llm_payload(
     raw_content: str,
     request: AnalyzeRequest,
@@ -201,6 +262,8 @@ def _parse_llm_payload(
     except (ValidationError, ValueError) as exc:
         raise LLMClientError(f"Đầu ra LLM không khớp AnalyzeResult/validate_pair: {exc}") from exc
 
+    result = _enforce_grounding(request, result)
+    validate_pair(request, result)
     return result
 
 
