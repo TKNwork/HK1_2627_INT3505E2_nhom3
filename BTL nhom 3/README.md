@@ -1,95 +1,83 @@
 # SmartSchedule
 
-SmartSchedule được thiết kế để chuyển cuộc trao đổi trong phòng chat thành lịch nhắc chung. Khi thành viên gọi `@AI`, hệ thống phân tích các đề xuất, thay đổi và lời chốt. Core tạo lịch nhắc khi đủ thông tin hoặc trả về câu hỏi làm rõ. Theo thiết kế, Notification Service gửi thông báo qua Telegram cho các thành viên đã liên kết bot.
+SmartSchedule biến hội thoại nhóm thành lịch nhắc. Khi thành viên gọi `@AI`, Core trả `202 Accepted` và header `Location`. Khi đọc kết quả, người dùng thấy lịch đã tạo, câu hỏi làm rõ hoặc kết quả bỏ qua. Hệ thống kết hợp Web React, Nginx Gateway, Core, AI, PostgreSQL, Redis và Notification.
 
-## Bản bảo vệ tuần 15
+## Chạy bản bảo vệ tuần 15
 
-[Hướng dẫn cho cả nhóm (#103)](docs/13-ban-ung-vien-tuan-15.md) ghim commit `5c37de3`, cách tạo dữ liệu mẫu và chạy kiểm thử qua Gateway bằng Docker Compose. Dùng mốc này khi đối chiếu kết quả giữa các thành viên. Người mới bắt đầu dùng API xem [Quickstart và tổng quan API (#108)](docs/15-quickstart-api.md).
+Dùng commit **`5c37de35ecf84b56dde156d99fdc5b6adf0550fd`** theo [mốc nhóm đã chốt ở #103](docs/13-ban-ung-vien-tuan-15.md). Cần Git, PowerShell và Docker Desktop đang chạy Linux containers. Mở PowerShell ở thư mục chưa có `smartschedule-defense`, rồi chạy:
 
-## Chạy nền tảng tuần 13
-
-Cần Docker Desktop với Docker Compose v2 trở lên và Python 3.12 để chạy bộ kiểm tra từ máy host. Từ bản clone mới, chạy trong PowerShell:
-
-```powershell
+~~~powershell
+$sha = '5c37de35ecf84b56dde156d99fdc5b6adf0550fd'
+git clone --no-checkout https://github.com/TKNwork/HK1_2627_INT3505E2_nhom3.git smartschedule-defense
+if ($LASTEXITCODE) { throw 'Không tạo được checkout demo' }
+Set-Location smartschedule-defense
+git switch --detach $sha
+if ($LASTEXITCODE -ne 0 -or (git rev-parse HEAD) -ne $sha) { throw 'Sai commit demo' }
 Set-Location 'BTL nhom 3'
-Copy-Item .env.example .env
-$secret = python -c "import secrets; print(secrets.token_hex(32))"
-(Get-Content -Raw .env).Replace('CORE_JWT_SECRET=', "CORE_JWT_SECRET=$secret") | Set-Content -Encoding ascii .env
-docker compose config --quiet
-docker compose up -d --build --wait
-docker compose exec -T core python -m app.seed
-python tests/smoke_core.py
-```
 
-Chỉ sao chép `.env.example` khi thiết lập lần đầu. Khoá JWT nên giữ ổn định giữa các lần chạy để phiên hiện tại còn hiệu lực. Compose tự chạy [migration Core](services/core/migrations/) trước khi mở API. Để chạy lại migration, dùng `docker compose exec -T core python -m app.migrate`. Seed có thể chạy nhiều lần và in ID để dùng trong API thêm thành viên. Ba email mẫu là `owner@smartschedule.example.com`, `member@smartschedule.example.com` và `outsider@smartschedule.example.com`. Mật khẩu demo mặc định là `SmartSchedule-demo-13`. Khi đổi mật khẩu trong `.env` trước lần seed đầu, đặt cùng giá trị vào `$env:DEMO_PASSWORD` để bộ test sử dụng. Seed giữ nguyên tài khoản đã có.
+$env:CORE_JWT_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+$env:DEMO_PASSWORD = 'SmartSchedule-demo-13'
+$env:AI_ENGINE = 'rule'
+$env:AI_TIMEOUT_SECONDS = '15'
+$env:GATEWAY_PORT = '19480'
+$env:CORE_PORT = '19481'
+$env:AI_PORT = '19482'
+$env:WEB_PORT = '19488'
+$dc = @('compose', '--env-file', '.env.example', '-p', 'ss-defense-swagger')
+docker @dc up -d --build --wait gateway ai
+if ($LASTEXITCODE) { throw 'Kiểm tra docker @dc ps và logs' }
+docker @dc exec -T core python -m app.seed
+if ($LASTEXITCODE) { throw 'Không tạo được tài khoản demo' }
+Invoke-RestMethod http://127.0.0.1:19480/health
+~~~
 
-| Thành phần | Địa chỉ từ máy host | Địa chỉ nội bộ |
-|---|---|---|
-| Web React | [127.0.0.1:5173](http://127.0.0.1:5173/) | `web:5173` |
-| API Gateway | [Swagger backend thật](http://127.0.0.1:8080/docs) | `gateway:8080` |
-| Core | [Core health](http://127.0.0.1:8000/health) | `core:8000` |
-| AI | [AI health](http://127.0.0.1:8001/health) | `ai:8001` |
-| Notification | [Notification health](http://127.0.0.1:8003/health) | `notification:8003` |
-| PostgreSQL Core và Notification | Qua `docker compose exec` | `core-db:5432`, `notification-db:5432` |
-| Redis | Qua `docker compose exec` | `redis:6379` |
+Mở **[Swagger thật qua Gateway](http://127.0.0.1:19480/docs)** hoặc [OpenAPI live](http://127.0.0.1:19480/openapi.json). Bản ứng viên có 23 thao tác live. Nếu cần mở giao diện để đối chiếu với Swagger, chạy `docker @dc up -d --build --wait web` rồi vào [Web demo](http://127.0.0.1:19488/).
 
-Swagger qua Gateway hiển thị các thao tác Core đã triển khai. Đăng nhập bằng tài khoản demo và nhập access token vào **Authorize** để chạy thao tác phòng. [Bộ kiểm tra Core](tests/smoke_core.py) tự lấy ID từ phản hồi và tạo dữ liệu thử cho mỗi lần chạy. Có thể truyền `--base-url http://127.0.0.1:<GATEWAY_PORT>` nếu đổi cổng. Xem [kết quả và lệnh chạy trên database riêng](docs/06-kiem-thu-core-tuan-13.md).
+Ba tài khoản seed là `owner@smartschedule.example.com`, `member@smartschedule.example.com` và `outsider@smartschedule.example.com`, cùng dùng mật khẩu demo trong lệnh trên. Lệnh seed giữ nguyên tài khoản đã tồn tại. Project Compose riêng giữ dữ liệu PostgreSQL trong volume khi dừng bằng `docker @dc down`.
 
-Để kiểm tra phụ thuộc của Notification riêng, dùng `docker compose exec -T notification python -m worker`. Các dịch vụ nền tảng khởi động khi chưa có khóa AI hoặc token Telegram. Dừng môi trường bằng `docker compose down`. Dữ liệu PostgreSQL và Redis nằm trong volume Compose.
+## Demo Swagger thật · Chat → @AI → lịch
 
-Để kiểm thử với Telegram, xem [liên kết hai tài khoản cho issue #29](docs/05-trien-khai-song-song.md#liên-kết-tài-khoản-với-telegram-w13-16) và [gửi tin thử cho issue #30](docs/05-trien-khai-song-song.md#gửi-tin-thử-telegram-w13-17).
+Trong Swagger, chọn server `/api/v1`. Mở từng thao tác và bấm **Try it out → Execute**. Dùng các ID trả về trong lần chạy hiện tại.
 
-Các thành viên xem [điểm bắt đầu, phụ thuộc và tiêu chí nghiệm thu](docs/05-trien-khai-song-song.md) trước khi mở nhánh riêng.
+1. **Đăng nhập.** Gọi `POST /sessions` với `{"email":"owner@smartschedule.example.com","password":"SmartSchedule-demo-13"}`. Nhận `201`, sao chép `accessToken` vào **Authorize**. Swagger tự thêm tiền tố `Bearer`. Gọi `GET /me` để xác nhận đang dùng đúng tài khoản.
+2. **Tạo phòng.** Gọi `POST /groups` với `{"name":"Demo bảo vệ SOA"}`. Nhận `201` và lưu `id` làm `groupId`.
+3. **Gửi hội thoại.** Gọi `POST /groups/{groupId}/messages` bốn lần với body `{"text":"…"}`, mỗi lần một dòng dưới đây. Giữ `id` của tin cuối làm `triggerMessageId`. Đây là hội thoại cố định để tái lập.
 
-## Skill Codex dùng chung
+   ~~~text
+   Họp ngày 02/12/2026 lúc 8h30 nhé?
+   Chuyển sang 10h được không?
+   Chốt 10h ngày 02/12, nhắc trước 15 phút.
+   @AI tạo lịch giúp nhóm.
+   ~~~
 
-Mở repo hoặc thư mục `BTL nhom 3` trong Codex. Với issue đã chốt, dùng `Dùng $smartschedule-dev để thực hiện issue #23.` Khi cần rà soát, dùng `Dùng $smartschedule-dev để review diff theo checklist của issue #23.` Thay số issue theo phần việc được giao. [Skill SmartSchedule](../.agents/skills/smartschedule-dev/SKILL.md)
+4. **Gọi AI.** Gửi `POST /groups/{groupId}/analysis-runs` với `{"triggerMessageId":"ID_TIN_CUOI"}`. Điền `Idempotency-Key` chưa dùng, ví dụ `defense-ai-luot-01` cho lần chạy đầu trong phòng. Nhận `202`, lưu `id` của lượt và header `Location`.
+5. **Đối chiếu lịch.** Dùng `GET /groups/{groupId}/analysis-runs/{runId}` theo `Location` đến khi thấy `completed/scheduled`. Gọi `GET /groups/{groupId}/reminders?status=active`, kiểm tra `reminderId` trùng với lịch đã lưu, giờ họp **10:00 Việt Nam** và `leadMinutes: 15`. API có thể trả `03:00 UTC` cho cùng thời điểm.
 
-## Tài liệu dự án
+Xem [Quickstart và tổng quan API](docs/15-quickstart-api.md) để có lệnh PowerShell chạy trọn luồng, ví dụ đổi giờ với `If-Match` và bảng mã lỗi. Xem [hướng dẫn bản ứng viên](docs/13-ban-ung-vien-tuan-15.md) để chạy smoke test qua Gateway. Khi thử refresh hoặc logout với nhiều vai trò, dùng các phiên trình duyệt độc lập.
 
-- [Quickstart và tổng quan API (#108)](docs/15-quickstart-api.md) hướng dẫn người mới khởi động bản ứng viên `5c37de3`, xác thực, gọi `@AI`, theo `Location` và đọc lịch; kèm đối tượng sử dụng, use case, giá trị, KPI và lộ trình phát triển.
-- [Rà soát bảo mật và demo phân quyền tuần 15](docs/15-ra-soat-bao-mat-tuan-15.md) ghi ca 401, 403, 422 qua Gateway và cách đối chiếu lịch trước và sau khi bị từ chối.
-- [Chuyển API danh sách lịch từ v1 sang v2](docs/14-chuyen-doi-api-v1-v2.md) minh họa tác động lên Web khi đổi `startsAt` thành `startTime`. Chạy `node tests/check_api_versioning.mjs` từ `BTL nhom 3` để xem sáu ca tương thích ngoại tuyến.
-- [Project brief](docs/01-project-brief.md) mô tả bài toán, người dùng, bên sử dụng API, các use case và phạm vi MVP.
-- [Resource model và kiến trúc](docs/02-thiet-ke.md) mô tả tài nguyên API, kiến trúc hệ thống và công nghệ. Tài liệu có sơ đồ kiến trúc, sơ đồ tài nguyên, ERD của Core DB và Notification DB, cùng lược đồ bảng của hai cơ sở dữ liệu.
-- [Hợp đồng API](docs/03-api-contract.md) mô tả các endpoint của Core Service, quyền truy cập, cấu trúc phản hồi, mã lỗi và quy ước phân trang.
-- [Lưu trữ Core tuần 14 · issue #46](docs/07-luu-tru-core-tuan-14.md) ghi schema lần phân tích/lịch nhắc, ranh giới giao dịch và bằng chứng kiểm thử PostgreSQL trước/sau nâng cấp.
-- [Tiếp nhận phân tích Core tuần 14 · issue #47](docs/08-tiep-nhan-phan-tich-core-tuan-14.md) ghi thiết kế chống trùng 3 lớp, hàng đợi PostgreSQL `SKIP LOCKED` có lease/fencing và bằng chứng kiểm thử đồng thời qua Gateway.
-- [Kế hoạch triển khai tuần 13–15](docs/04.ke-hoach.md.md) trình bày phân công, các mốc triển khai và kiểm thử, cùng phương án xử lý rủi ro.
-- [Backlog](docs/backlog.csv) liệt kê các đầu việc, tuần dự kiến, người phụ trách đề xuất, phụ thuộc và tiêu chí nghiệm thu.
+## Tài liệu và bằng chứng
 
-## Tài liệu demo API
+| Nội dung | Tài liệu |
+| --- | --- |
+| Phạm vi, thiết kế và hợp đồng | [Project brief](docs/01-project-brief.md) · [Kiến trúc và mô hình dữ liệu](docs/02-thiet-ke.md) · [Hợp đồng API](docs/03-api-contract.md) · [OpenAPI](docs/api/openapi.yaml) |
+| Kiểm thử, hiệu năng và bảo mật | [Báo cáo tuần 14](docs/11-bao-cao-kiem-thu-tuan-14.md) · [Đo tải Gateway](docs/assets/kiem-thu-tuan-15/issue-104/README.md) · [Rà soát bảo mật và demo phân quyền](docs/15-ra-soat-bao-mat-tuan-15.md) |
+| AI và tích hợp | [Bàn giao Hybrid Qwen và fallback](docs/12-kiem-thu-ai-tuan-15.md) · [Độ trễ bất đồng bộ](docs/13-do-thoi-gian-xu-ly-ai-tuan-15.md) · [Liên kết và gửi thử Telegram](docs/05-trien-khai-song-song.md#liên-kết-tài-khoản-với-telegram-w13-16) |
+| Vòng đời và phát triển | [Minh họa chuyển API v1 → v2](docs/14-chuyen-doi-api-v1-v2.md) · [Kế hoạch triển khai](docs/04.ke-hoach.md.md) · [Backlog](docs/backlog.csv) · [Skill SmartSchedule](../.agents/skills/smartschedule-dev/SKILL.md) |
 
-Thư mục `docs/api/` chứa đặc tả OpenAPI 3.1.1 và bản Swagger UI dùng cho cả backend thật tại `http://127.0.0.1:8080/docs` (27 thao tác live trên nhánh hiện tại; 23 thao tác live trên mốc ứng viên `5c37de3`) lẫn chế độ mock ngoại tuyến với Prism tại `http://127.0.0.1:8012/docs/api/`.
+Để chạy toàn bộ dịch vụ khi phát triển, xem [hướng dẫn thiết lập stack](docs/13-ban-ung-vien-tuan-15.md#2-khởi-động-và-tạo-dữ-liệu-mẫu). Kiểm tra và tạo fixture trên stack demo riêng trước khi dùng token Telegram.
 
-- [docs/api/index.html](docs/api/index.html) là trang Swagger UI cho chế độ mock Prism (có bộ chọn **Kịch bản AI**). Xem cách mở ở phần bên dưới.
-- [docs/api/openapi.yaml](docs/api/openapi.yaml) là đặc tả OpenAPI của Core Service được cả Core (`/openapi.json`, `/docs`) và Swagger UI demo nạp để trình bày các endpoint và ví dụ.
+## Swagger mock ngoại tuyến với Prism
 
-## Chạy mock và mở Swagger UI trên Windows
+Dùng phần này để xem ví dụ từ OpenAPI khi không chạy Docker. Prism trả dữ liệu mẫu với ID cố định. Để xác minh quyền, dữ liệu đã lưu và kết quả AI, dùng Swagger qua Gateway ở trên.
 
-Từ thư mục gốc của repo, mở hai cửa sổ PowerShell. Cần Node.js/npm và Python 3.9 trở lên.
+Từ thư mục `BTL nhom 3` trên `main`, mở hai cửa sổ PowerShell:
 
-Chạy Prism trong cửa sổ thứ nhất. Lần đầu, npm cần tải Prism.
+~~~powershell
+# Cửa sổ 1
+npx.cmd --yes --package=@stoplight/prism-cli@5.16.0 prism mock -h 127.0.0.1 -p 4010 'docs/api/openapi.yaml'
 
-```powershell
-npx.cmd --yes --package=@stoplight/prism-cli@5.16.0 prism mock -h 127.0.0.1 -p 4010 'BTL nhom 3/docs/api/openapi.yaml'
-```
+# Cửa sổ 2
+python docs/api/serve_demo.py
+~~~
 
-Chạy Swagger UI trong cửa sổ thứ hai.
-
-```powershell
-python 'BTL nhom 3/docs/api/serve_demo.py'
-```
-
-Có thể dùng `py` thay cho `python`. Mở [Swagger UI](http://127.0.0.1:8012/docs/api/), chọn **Authorize** và nhập `demo-owner`. Swagger tự thêm tiền tố `Bearer`. Trang và các request `/api/v1` dùng cùng địa chỉ, sau đó máy chủ demo chuyển request API đến Prism.
-
-## Luồng demo tuần 12
-
-Dùng `groupId` là `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa` cho tất cả các bước. Mở từng endpoint và bấm **Try it out → Execute** sau khi nhập dữ liệu.
-
-1. **Gửi tin.** Gọi `POST /groups/{groupId}/messages` với `{"text":"@AI nhắc cả nhóm họp lúc 10h, trước 15 phút."}`. Phản hồi `201` trả `id` của tin nhắn.
-2. **Gọi AI.** Gọi `POST /groups/{groupId}/analysis-runs` với header `Idempotency-Key: demo-review-12` và body có `triggerMessageId` bằng `id` ở bước 1. Phản hồi `202` trả `id` của lần phân tích và header `Location`.
-3. **Xem hai kết quả.** Gọi `GET /groups/{groupId}/analysis-runs/{runId}` với `runId` bằng `id` ở bước 2. Chọn **Đã chốt giờ** trong bộ chọn **Kịch bản AI** ở đầu trang rồi bấm **Execute** để nhận `200` với `outcome: scheduled`. Chuyển sang **Cần làm rõ** và bấm **Execute** lần nữa để nhận `200` với `outcome: needs_clarification`.
-4. **Chủ phòng thêm thành viên.** Gọi `POST /groups/{groupId}/memberships` với `{"userId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}`. Phản hồi `201` trả `Membership` với `role: member`.
-
-Prism trả phản hồi mô phỏng theo OpenAPI với ID cố định. Token minh họa cách truyền Bearer. Demo chạy độc lập với backend, cơ sở dữ liệu, AI và Telegram. Các quy tắc nghiệp vụ như quyền chủ phòng và xử lý thêm trùng cần được kiểm thử trên backend thật.
+Mở [Swagger mock](http://127.0.0.1:8012/docs/api/), chọn **Authorize** và nhập `demo-owner`. Có thể đổi kết quả mẫu bằng bộ chọn **Kịch bản AI**.
